@@ -59,16 +59,21 @@ function createServer({ port = 0, dict = dictionary.load(), logDir = path.join(_
     room.touched = now;
   }
 
+  // 라운드 안의 시점마다 상태를 다시 보낸다:
+  //   betStartsAt (초성 공개·베팅 시작) → startsAt (쓰기 시작) → endsAt+유예 (마감)
   function schedule(room) {
     clearTimeout(timers.get(room.code));
     if (room.phase !== 'round') return;
-    const wait = Math.max(0, room.round.endsAt + GRACE_MS - Date.now() + 20);
+    const r = room.round;
+    const now = Date.now();
+    const next = [r.betStartsAt, r.startsAt, r.endsAt + GRACE_MS].find((t) => t > now) ?? now;
     timers.set(
       room.code,
       setTimeout(() => {
-        if (room.close(Date.now())) broadcast(room);
-        else schedule(room);
-      }, wait),
+        room.close(Date.now());
+        broadcast(room);
+        schedule(room);
+      }, Math.max(0, next - now) + 20),
     );
   }
 
@@ -164,6 +169,14 @@ function createServer({ port = 0, dict = dictionary.load(), logDir = path.join(_
       const room = playerRoom();
       if (!room) return reply(ack, { error: '방에 들어와 있지 않습니다.' });
       const r = room.submit(socket.data.pid, text, Date.now());
+      reply(ack, r);
+      if (!r.error) broadcast(room);
+    });
+
+    socket.on('player:bet', ({ amount } = {}, ack) => {
+      const room = playerRoom();
+      if (!room) return reply(ack, { error: '방에 들어와 있지 않습니다.' });
+      const r = room.placeBet(socket.data.pid, amount, Date.now());
       reply(ack, r);
       if (!r.error) broadcast(room);
     });

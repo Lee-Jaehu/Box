@@ -46,6 +46,10 @@
             <option value="custom">직접 출제</option>
           </select>
         </div>
+        <div class="row" style="align-items:flex-end">
+          <label class="row" style="margin:0;color:var(--ink);flex:2"><input type="checkbox" id="s-bet" /> <span><b>예측 베팅</b> — 초성을 본 뒤 '나만 쓸 단어 수'를 0~5로 걸기 (맞히면 +, 못 미치면 −)</span></label>
+          <div style="flex:1"><label for="s-betsec">베팅 시간(초)</label><input type="number" id="s-betsec" min="3" max="60" /></div>
+        </div>
         <div id="customBox" class="hidden">
           <label for="s-custom">출제할 초성 (공백으로 구분, 순서대로)</label>
           <input type="text" id="s-custom" placeholder="ㅅㄱ ㄱㅊ ㅎㅅ" />
@@ -66,7 +70,7 @@
       <div class="bar" id="bar"><i></i></div>
       <div class="timer" id="timer"></div>
       <div class="chips" id="roundPlayers" style="justify-content:center"></div>
-      <p class="small muted" style="text-align:center">참가자가 쓴 단어는 마감 후 검토 단계에서 공개됩니다.</p>
+      <p class="small muted" style="text-align:center" id="roundHint">참가자가 쓴 단어는 마감 후 검토 단계에서 공개됩니다.</p>
     </section>
 
     <!-- 검토 -->

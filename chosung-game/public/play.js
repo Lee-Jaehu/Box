@@ -1,6 +1,6 @@
 // 참가자 화면
 (function () {
-  const { socket, emit, $, esc, toast, store, remaining, ranks } = App;
+  const { socket, emit, $, esc, toast, store, remaining, ranks, signed } = App;
   const code = decodeURIComponent(location.pathname.split('/').pop() || '').toUpperCase();
   const KEY = 'chosung:player:' + code;
   let me = store.get(KEY); // { token, id, name }
@@ -139,20 +139,41 @@
     input.focus();
   });
 
+  // ---------- 베팅 ----------
+  function renderBet() {
+    const r = state.round;
+    const mine = state.myBet;
+    $('#betBtns').innerHTML = Array.from({ length: r.maxBet + 1 }, (_, i) => `<button class="btn ${mine === i ? 'sel' : ''}" data-bet="${i}" aria-pressed="${mine === i}">${i}</button>`).join('');
+    const tag = $('#myBetTag');
+    tag.classList.toggle('hidden', !r.betting);
+    tag.textContent = `베팅 ${mine ?? 0}`;
+  }
+  $('#betBtns').addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-bet]');
+    if (!b) return;
+    const r = await emit('player:bet', { amount: Number(b.dataset.bet) });
+    if (r.error) toast(r.error);
+  });
+
   // ---------- 타이머 ----------
   let tick;
+  let lastStage;
   function runTimer() {
     clearInterval(tick);
+    lastStage = null;
     const draw = () => {
       if (!state || state.phase !== 'round') return clearInterval(tick);
       const t = remaining(state.round);
-      const open = t.pre === 0 && t.left > 0;
-      $('#pattern').textContent = t.pre ? t.pre : state.round.pattern;
-      $('#timer').textContent = t.pre ? '준비' : Math.ceil(t.left / 1000) + '초';
+      const open = t.stage === 'write' && t.left > 0;
+      $('#pattern').textContent = t.stage === 'countdown' ? t.pre : state.round.pattern || '…';
+      $('#timer').textContent = t.stage === 'countdown' ? '준비' : t.stage === 'bet' ? `베팅 ${Math.ceil(t.left / 1000)}초` : Math.ceil(t.left / 1000) + '초';
       $('#bar').firstElementChild.style.width = t.frac * 100 + '%';
       $('#bar').classList.toggle('low', t.left < 5000);
+      $('#betBox').classList.toggle('hidden', t.stage !== 'bet');
+      input.classList.toggle('hidden', t.stage === 'bet');
       input.disabled = !open;
-      if (open && document.activeElement !== input) input.focus();
+      if (open && lastStage !== 'write') input.focus();
+      lastStage = t.stage;
     };
     draw();
     tick = setInterval(draw, 200);
@@ -185,7 +206,8 @@
       case 'lobby':
         show('lobby');
         $('#hello').textContent = `${me.name}님, 환영합니다`;
-        $('#lobbyCount').textContent = lobbyText;
+        $('#lobbyCount').textContent = lobbyText + (s.settings.betting ? ' · 예측 베팅 켜짐' : '');
+        $('#ruleBet').classList.toggle('hidden', !s.settings.betting);
         break;
       case 'round':
         show('round');
@@ -196,6 +218,7 @@
           runTimer();
         }
         renderMine(s.myWords);
+        renderBet();
         break;
       case 'review': {
         show('review');
@@ -220,7 +243,12 @@
         const res = s.result;
         const my = res.rows.find((r) => r.id === me.id);
         $('#revealTitle').textContent = `${s.round.no}라운드 · ${res.pattern}`;
-        $('#myScore').textContent = my ? `+${my.score}` : '';
+        $('#myScore').textContent = my ? signed(my.score) : '';
+        $('#myScore').classList.toggle('neg', !!my && my.score < 0);
+        $('#myBetResult').innerHTML =
+          my && res.betting
+            ? `나만 쓴 단어 <b>${my.base}</b> · 베팅 <b>${my.bet}</b> ${my.bet === 0 ? '' : my.bonus > 0 ? `<span class="tag good">성공 ${signed(my.bonus)}</span>` : `<span class="tag bad">실패 ${signed(my.bonus)}</span>`}`
+            : '';
         $('#myResult').innerHTML = my
           ? my.words.map((w) => `<span class="w ${w.status}">${esc(w.word)}${w.status === 'dup' ? `<sup>${res.byWord[w.canonical].length}</sup>` : ''}</span>`).join('') || '<span class="muted">적은 단어가 없어요</span>'
           : '<span class="muted">이번 라운드에는 참여하지 않았어요</span>';

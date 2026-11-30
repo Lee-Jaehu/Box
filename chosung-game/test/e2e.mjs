@@ -23,7 +23,7 @@ const path = require('path');
 const dict = dictionary.load();
 const srv = createServer({ port: 0, dict, logDir: path.join(os.tmpdir(), 'chosung-e2e-logs'), publicUrl: undefined, quiet: true });
 const port = await srv.listen();
-const BASE = `http://localhost:${port}`;
+const URL0 = `http://localhost:${port}`;
 const log = (...a) => console.log('  ·', ...a);
 let failures = 0;
 async function step(name, fn) {
@@ -50,17 +50,24 @@ const browser = await chromium.launch();
 //   소금 P2 · 세균 P3 · 상가 P4 · 서기 P4 · 선거 P5 · 사극 P6 · 송곳 P7 → 각 1점
 //   사귐 P5 (사전 X, 사회자 인정) → 1점 · 삼겹 P2 (사전 X, 그대로 기각) → 0점
 //   바나나 P1 (초성 불일치) → 제출 안 됨
+// 예측 베팅 (bets: 누른 순서, 마지막 값이 최종. 세찌는 안 누름 → 0)
+//   나만 쓴 단어(base) → 베팅 → 라운드 점수
+//   하나 0 · 1 실패 −1 → −1      두리 1 · 1 성공 +1 → 2      세찌 1 · 0 → 1
+//   네찌 2 · 3 실패 −3 → −1      다섯 2 · 2 성공 +2 → 4      여섯 1 · 0(직접 누름) → 1
+//   일곱 1 · 2→1로 바꿈 성공 +1 → 2                            여덟 0 · 5 실패 −5 → −5
 const PLAYERS = [
-  { name: '하나', inputs: ['사과', '수건', '시계', '바나나'] },
-  { name: '두리', inputs: ['사과, 소금, 삼겹'] },
-  { name: '세찌', inputs: ['사 과!', 'NFD:세균'] },
-  { name: '네찌', inputs: ['IME_CHROME:상가', 'IME_SAFARI:서기'] },
-  { name: '다섯', inputs: ['선거', '사귐'] },
-  { name: '여섯', inputs: ['수건', '사극'] },
-  { name: '일곱', inputs: ['시계', 'RELOAD', '송곳'] },
-  { name: '여덟', inputs: [] },
+  { name: '하나', bets: [1], inputs: ['사과', '수건', '시계', '바나나'] },
+  { name: '두리', bets: [1], inputs: ['사과, 소금, 삼겹'] },
+  { name: '세찌', bets: [], inputs: ['사 과!', 'NFD:세균'] },
+  { name: '네찌', bets: [3], inputs: ['IME_CHROME:상가', 'IME_SAFARI:서기'] },
+  { name: '다섯', bets: [2], inputs: ['선거', '사귐'] },
+  { name: '여섯', bets: [0], inputs: ['수건', '사극'] },
+  { name: '일곱', bets: [2, 1], inputs: ['시계', 'RELOAD', '송곳'] },
+  { name: '여덟', bets: [5], inputs: [] },
 ];
-const EXPECTED = { 하나: 0, 두리: 1, 세찌: 1, 네찌: 2, 다섯: 2, 여섯: 1, 일곱: 1, 여덟: 0 };
+const BASE = { 하나: 0, 두리: 1, 세찌: 1, 네찌: 2, 다섯: 2, 여섯: 1, 일곱: 1, 여덟: 0 };
+const EXPECTED = { 하나: -1, 두리: 2, 세찌: 1, 네찌: -1, 다섯: 4, 여섯: 1, 일곱: 2, 여덟: -5 };
+const num = (t) => Number(t.trim().replace('−', '-').replace('+', ''));
 
 const hostCtx = await browser.newContext();
 const host = await hostCtx.newPage();
@@ -70,7 +77,7 @@ let code;
 const players = [];
 
 await step('사회자 방 만들기 + QR', async () => {
-  await host.goto(BASE + '/host');
+  await host.goto(URL0 + '/host');
   await host.waitForFunction(() => /^[A-Z]{4}$/.test(document.querySelector('#roomCode')?.textContent || ''));
   code = await host.textContent('#roomCode');
   assert.ok((await host.innerHTML('#qr')).includes('<svg'));
@@ -83,7 +90,7 @@ await step('참가자 8명 입장 (이름 중복 거부 포함)', async () => {
     const ctx = await browser.newContext();
     const page = await ctx.newPage();
     page.on('pageerror', (e) => pageErrors.push(p.name + ': ' + e.message));
-    await page.goto(`${BASE}/join/${code}`);
+    await page.goto(`${URL0}/join/${code}`);
     await page.fill('#name', p.name);
     await page.click('#nameForm button');
     await page.waitForSelector('#v-lobby:not(.hidden)');
@@ -92,7 +99,7 @@ await step('참가자 8명 입장 (이름 중복 거부 포함)', async () => {
   // 같은 이름으로 한 명 더
   const ctx = await browser.newContext();
   const dup = await ctx.newPage();
-  await dup.goto(`${BASE}/join/${code}`);
+  await dup.goto(`${URL0}/join/${code}`);
   await dup.fill('#name', '하나');
   await dup.click('#nameForm button');
   await dup.waitForFunction(() => document.querySelector('#joinErr').textContent.includes('이미 사용'));
@@ -100,7 +107,9 @@ await step('참가자 8명 입장 (이름 중복 거부 포함)', async () => {
   await host.waitForFunction(() => document.querySelector('#pcount').textContent.startsWith('8 /'));
 });
 
-await step('설정 적용 후 시작 (직접 출제 ㅅㄱ, 20초)', async () => {
+await step('설정 적용 후 시작 (직접 출제 ㅅㄱ, 베팅 6초, 20초)', async () => {
+  assert.equal(await host.isChecked('#s-bet'), true, '베팅 기본 켜짐');
+  await host.fill('#s-betsec', '6');
   await host.fill('#s-sec', '20');
   await host.fill('#s-rounds', '1');
   await host.selectOption('#s-diff', 'custom');
@@ -108,9 +117,30 @@ await step('설정 적용 후 시작 (직접 출제 ㅅㄱ, 20초)', async () =>
   await host.click('#startBtn');
   await host.waitForSelector('#v-round:not(.hidden)');
   for (const p of players) await p.page.waitForSelector('#v-round:not(.hidden)');
-  // 카운트다운이 끝나 입력창이 열릴 때까지
-  for (const p of players) await p.page.waitForFunction(() => !document.querySelector('#word').disabled, null, { timeout: 6000 });
+});
+
+await step('예측 베팅: 초성 공개 후 베팅, 사회자 화면엔 ✓만, 베팅 중 입력 잠김', async () => {
+  for (const p of players) await p.page.waitForSelector('#betBox:not(.hidden)', { timeout: 6000 });
   assert.equal(await players[0].page.textContent('#pattern'), 'ㅅㄱ');
+  assert.equal(await players[0].page.isDisabled('#word'), true);
+  const early = await players[0].page.evaluate(() => App.emit('player:submit', { text: '사과' }));
+  assert.ok(early.closed, '베팅 중 단어 제출 거부');
+  for (const p of players) {
+    for (const b of p.bets) {
+      await p.page.click(`[data-bet="${b}"]`);
+      await p.page.waitForSelector(`[data-bet="${b}"].sel`);
+    }
+  }
+  await host.waitForFunction(() => document.querySelector('#roundHint').textContent.includes('7/8'));
+  const chips = await host.$$eval('#roundPlayers .chip', (x) => x.map((c) => c.textContent.replace(/\s+/g, ' ').trim()));
+  assert.ok(chips.includes('세찌 …') && chips.includes('하나 ✓'), chips.join(','));
+  assert.ok(!/[0-9]/.test(chips.join('')), '사회자 화면에 베팅 금액이 없다');
+  // 베팅이 끝나 입력창이 열릴 때까지
+  for (const p of players) await p.page.waitForFunction(() => !document.querySelector('#word').disabled, null, { timeout: 10000 });
+  assert.equal(await players[6].page.textContent('#myBetTag'), '베팅 1');
+  await players[0].page.waitForTimeout(800); // 유예(0.7초)가 지난 뒤
+  const late = await players[0].page.evaluate(() => App.emit('player:bet', { amount: 5 }));
+  assert.ok(late.closed, '쓰기 시작 후 베팅 거부');
 });
 
 // 한글 조합(IME) 이벤트 순서를 브라우저별로 재현
@@ -216,13 +246,15 @@ await step('결과 공개: 모든 화면의 점수 = 손으로 계산한 기대�
   await host.waitForSelector('#v-reveal:not(.hidden)');
   await host.click('#allBtn');
   const hostScores = Object.fromEntries(
-    await host.$$eval('#revealRows .rank', (rows) => rows.map((r) => [r.querySelector('b').textContent, Number(r.querySelector('.score').textContent.replace('+', ''))])),
+    (await host.$$eval('#revealRows .rank', (rows) => rows.map((r) => [r.querySelector('b').textContent, r.querySelector('.score').textContent]))).map(([n, t]) => [n, num(t)]),
   );
   assert.deepEqual(hostScores, EXPECTED, '사회자 화면');
   for (const p of players) {
     await p.page.waitForSelector('#v-reveal:not(.hidden)');
-    const mine = Number((await p.page.textContent('#myScore')).replace('+', ''));
+    const mine = num(await p.page.textContent('#myScore'));
     assert.equal(mine, EXPECTED[p.name], p.name + ' 화면');
+    const br = await p.page.textContent('#myBetResult');
+    assert.ok(br.includes(`나만 쓴 단어 ${BASE[p.name]}`), p.name + ' 베팅 내역: ' + br);
     const ranks = Object.fromEntries(
       await p.page.$$eval('#revealRank .rank', (rows) => rows.map((r) => [r.querySelector('b').textContent, Number(r.querySelector('.score').textContent)])),
     );
@@ -239,7 +271,7 @@ await step('최종 결과', async () => {
   await host.click('#nextBtn');
   await host.waitForSelector('#v-final:not(.hidden)');
   await players[3].page.waitForSelector('#v-final:not(.hidden)');
-  assert.equal(await host.textContent('#finalRank .rank:first-child .score'), '2');
+  assert.equal(await host.textContent('#finalRank .rank:first-child .score'), '4', '다섯 4점이 1등');
 });
 
 await step('브라우저 콘솔 에러 0', async () => assert.deepEqual(pageErrors, []));
@@ -250,11 +282,11 @@ const BOTS = Number(process.env.BOTS) || 30;
 await step(`봇 ${BOTS}명 동시 제출 — 서버 점수 = 기대값, 모든 봇이 같은 결과`, async () => {
   const emit = (s, ev, arg) => new Promise((res) => s.emit(ev, arg, res));
   const connect = () => new Promise((res) => {
-    const s = ioc(BASE, { transports: ['websocket'], forceNew: true });
+    const s = ioc(URL0, { transports: ['websocket'], forceNew: true });
     s.on('connect', () => res(s));
   });
   const hostS = await connect();
-  const { code } = await emit(hostS, 'host:create', { maxPlayers: BOTS, roundSeconds: 10, difficulty: 'custom', customPatterns: 'ㅅㄱ' });
+  const { code } = await emit(hostS, 'host:create', { maxPlayers: BOTS, roundSeconds: 10, difficulty: 'custom', customPatterns: 'ㅅㄱ', betting: true, betSeconds: 3 });
   // 공통 단어 3개(모두 겹침) + 봇마다 고유 단어 1개 (사전에 있는 ㅅㄱ 단어에서 뽑음)
   const pool = dict.pools ? [...require('fs').readFileSync(path.join(path.dirname(require.resolve('../src/dictionary.js')), '..', 'data', 'words.txt'), 'utf8').split('\n')].filter((w) => w.length === 2 && require('../public/shared/hangul.js').chosung(w) === 'ㅅㄱ' && !['사과', '수건', '시계'].includes(w)) : [];
   assert.ok(pool.length >= BOTS, '고유 단어 후보');
@@ -267,6 +299,10 @@ await step(`봇 ${BOTS}명 동시 제출 — 서버 점수 = 기대값, 모든 �
   assert.match(over.error, /정원/, '정원 초과 거부');
   await emit(hostS, 'host:start', {});
   await new Promise((r) => setTimeout(r, 3100));
+  // 짝수 봇은 1을 걸고(성공 → 1+1=2), 홀수 봇은 2를 건다(실패 → 1−2=−1). 동시에.
+  const bets = await Promise.all(bots.map((b, i) => emit(b, 'player:bet', { amount: i % 2 ? 2 : 1 })));
+  assert.ok(bets.every((r) => r.ok), JSON.stringify(bets.find((r) => !r.ok)));
+  await new Promise((r) => setTimeout(r, 3000));
   // 모두 같은 순간에 쏟아 붓는다
   const t0 = Date.now();
   const res = await Promise.all(bots.map((b, i) => emit(b, 'player:submit', { text: ['사과', '수건', '시계', pool[i]].join(',') })));
@@ -276,9 +312,9 @@ await step(`봇 ${BOTS}명 동시 제출 — 서버 점수 = 기대값, 모든 �
   await emit(hostS, 'host:reveal', {});
   await new Promise((r) => setTimeout(r, 300));
   const room = srv.rooms.get(code);
-  const totals = Object.values(room.totals());
-  assert.equal(totals.length, BOTS);
-  assert.ok(totals.every((t) => t === 1), '봇마다 고유 단어 1점, 공통 단어 0점');
+  const totals = room.totals();
+  assert.equal(Object.keys(totals).length, BOTS);
+  joined.forEach((j, i) => assert.equal(totals[j.id], i % 2 ? -1 : 2, `bot${i}: 고유 단어 1점 + 베팅 정산`));
   const views = [...states.values()].map((s) => JSON.stringify(s.result.rows.map((r) => [r.name, r.score])));
   assert.equal(states.size, BOTS);
   assert.equal(new Set(views).size, 1, '모든 봇이 같은 결과');

@@ -1,13 +1,13 @@
 // 방 상태 머신 테스트 — 시계를 직접 넣어서 마감·지연 제출을 검증한다.
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { Room, GRACE_MS, COUNTDOWN_MS } = require('../src/game');
+const { Room, GRACE_MS, COUNTDOWN_MS, MAX_BET } = require('../src/game');
 const dictionary = require('../src/dictionary');
 
 const dict = dictionary.load();
 
 function room(settings = {}) {
-  return new Room({ code: 'TEST', dict, rng: () => 0, settings: { roundSeconds: 30, ...settings } });
+  return new Room({ code: 'TEST', dict, rng: () => 0, settings: { roundSeconds: 30, betting: false, ...settings } });
 }
 
 test('실제 사전: 흔한 단어는 있고, 비표준 표기는 없다', () => {
@@ -132,4 +132,84 @@ test('라운드 중 사회자 스냅샷에 단어가 새지 않는다', () => {
   assert.ok(!hostView.includes('사과'));
   assert.equal(r.publicState(COUNTDOWN_MS, 'host').players[0].count, 1);
   assert.deepEqual(r.publicState(COUNTDOWN_MS, A).myWords, [{ word: '사과', inDict: true }]);
+});
+
+// ───────────── 예측 베팅 ─────────────
+test('베팅 시간: 카운트다운 중 X, 초성 공개~쓰기 시작(+유예) O, 그 뒤 X', () => {
+  const r = room({ betting: true, betSeconds: 10 });
+  const A = r.join({ name: 'A' }).player.id;
+  r.start(0, 'ㅅㄱ');
+  assert.equal(r.round.startsAt, COUNTDOWN_MS + 10000, '쓰기는 베팅 10초 뒤 시작');
+  assert.ok(r.placeBet(A, 2, COUNTDOWN_MS - 1).closed, '카운트다운 중');
+  assert.ok(r.placeBet(A, 2, COUNTDOWN_MS).ok);
+  assert.ok(r.placeBet(A, 3, r.round.startsAt + GRACE_MS).ok, '바꿀 수 있음, 유예 안');
+  assert.ok(r.placeBet(A, 1, r.round.startsAt + GRACE_MS + 1).closed, '쓰기 시작 후');
+  assert.equal(r.round.bets.get(A), 3);
+  assert.ok(r.submit(A, '사과', COUNTDOWN_MS + 5000).closed, '베팅 중엔 단어 제출 불가');
+});
+
+test('베팅 값 검증', () => {
+  const r = room({ betting: true });
+  const A = r.join({ name: 'A' }).player.id;
+  r.start(0, 'ㅅㄱ');
+  for (const bad of [-1, MAX_BET + 1, 1.5, 'x', null, '', true, undefined]) assert.ok(r.placeBet(A, bad, COUNTDOWN_MS).error, String(bad));
+  assert.ok(r.placeBet(A, '2', COUNTDOWN_MS).ok, '숫자 문자열은 허용');
+  const off = room({ betting: false });
+  const B = off.join({ name: 'B' }).player.id;
+  off.start(0, 'ㅅㄱ');
+  assert.ok(off.placeBet(B, 1, COUNTDOWN_MS).error, '베팅 꺼짐');
+});
+
+test('베팅 금액은 공개 전까지 비밀, 초성은 카운트다운 동안 비밀', () => {
+  const r = room({ betting: true });
+  const A = r.join({ name: 'A' }).player.id;
+  const B = r.join({ name: 'B' }).player.id;
+  r.start(0, 'ㅅㄱ');
+  assert.equal(r.publicState(100, 'host').round.pattern, null);
+  assert.equal(r.publicState(COUNTDOWN_MS, 'host').round.pattern, 'ㅅㄱ');
+  r.placeBet(A, 4, COUNTDOWN_MS);
+  const host = r.publicState(COUNTDOWN_MS, 'host');
+  assert.deepEqual(host.players.map((p) => p.betPlaced), [true, false]);
+  assert.ok(!JSON.stringify(host).includes('"bet"'));
+  assert.equal(r.publicState(COUNTDOWN_MS, A).myBet, 4);
+  assert.equal(r.publicState(COUNTDOWN_MS, B).myBet, null, '남의 베팅은 안 보임');
+});
+
+// 기대값은 손으로 계산: 라운드 점수 = 나만 쓴 단어 수 + (성공 +베팅 / 실패 −베팅)
+test('베팅 정산 고정 케이스', () => {
+  const { settleBet } = require('../src/scoring');
+  const CASES = [
+    [0, 0, 0], [3, 0, 0], [3, 3, 3], [4, 3, 3], [2, 3, -3], [0, 5, -5], [5, 5, 5], [1, 1, 1], [0, 1, -1],
+  ];
+  for (const [base, bet, bonus] of CASES) assert.equal(settleBet(base, bet), bonus, `${base}/${bet}`);
+});
+
+test('베팅 전체 흐름: 성공·실패·안 건 사람·늦게 온 사람, 다시 검토하면 재정산', () => {
+  const r = room({ betting: true, betSeconds: 5 });
+  const A = r.join({ name: 'A' }).player.id;
+  const B = r.join({ name: 'B' }).player.id;
+  const C = r.join({ name: 'C' }).player.id;
+  r.start(0, 'ㅅㄱ');
+  const bet = COUNTDOWN_MS + 1000;
+  r.placeBet(A, 2, bet); // A: 사과 수건 (나만) → 2 ≥ 2 성공
+  r.placeBet(B, 2, bet); // B: 시계 사귐 — 사귐은 사전 X → 1 < 2 실패
+  // C: 안 걸음 (0)
+  const D = r.join({ name: 'D' }).player.id; // 베팅 끝난 뒤 들어옴 → 0
+  const w = r.round.startsAt + 1000;
+  r.submit(A, '사과, 수건', w);
+  r.submit(B, '시계, 사귐', w);
+  r.submit(C, '소금', w);
+  r.submit(D, '세균', w);
+  r.forceClose(w + 1);
+  r.reveal();
+  // A 2+2=4 · B 1−2=−1 · C 1 · D 1
+  assert.deepEqual(r.totals(), { [A]: 4, [B]: -1, [C]: 1, [D]: 1 });
+  const rows = Object.fromEntries(r.publicState(w, 'host').result.rows.map((x) => [x.name, [x.base, x.bet, x.bonus, x.score]]));
+  assert.deepEqual(rows, { A: [2, 2, 2, 4], B: [1, 2, -2, -1], C: [1, 0, 0, 1], D: [1, 0, 0, 1] });
+  assert.deepEqual(r.logRecord().bets.B, { base: 1, bet: 2, bonus: -2, score: -1 });
+  // 사회자가 사귐을 인정하면 B는 2 ≥ 2 성공으로 바뀐다
+  r.reopen();
+  r.decide('사귐', true);
+  r.reveal();
+  assert.equal(r.totals()[B], 4);
 });

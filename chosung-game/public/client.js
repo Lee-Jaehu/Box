@@ -63,17 +63,24 @@
     del(k) { try { localStorage.removeItem(k); } catch {} },
   };
 
+  // 라운드 안의 단계: countdown(3·2·1) → bet(초성 공개, 베팅) → write(단어 쓰기)
   function remaining(round) {
     const t = now();
-    if (t < round.startsAt) return { pre: Math.ceil((round.startsAt - t) / 1000), left: round.endsAt - round.startsAt, frac: 1 };
+    if (t < round.betStartsAt) return { stage: 'countdown', pre: Math.ceil((round.betStartsAt - t) / 1000), left: round.endsAt - round.startsAt, frac: 1 };
+    if (t < round.startsAt) {
+      const left = round.startsAt - t;
+      return { stage: 'bet', pre: 0, left, frac: left / (round.startsAt - round.betStartsAt) };
+    }
     const left = Math.max(0, round.endsAt - t);
-    return { pre: 0, left, frac: left / (round.endsAt - round.startsAt) };
+    return { stage: 'write', pre: 0, left, frac: left / (round.endsAt - round.startsAt) };
   }
+
+  const signed = (n) => (n > 0 ? '+' + n : n < 0 ? '−' + Math.abs(n) : '0');
 
   // 공동 순위 (점수가 같으면 같은 등수: 1, 2, 2, 2, 5)
   function ranks(rows) {
     return rows.map((r, i) => (i > 0 && rows[i - 1].score === r.score ? null : i + 1)).reduce((acc, v, i) => (acc.push(v ?? acc[i - 1]), acc), []);
   }
 
-  window.App = { socket, now, emit, $, esc, toast, store, remaining, syncClock, ranks };
+  window.App = { socket, now, emit, $, esc, toast, store, remaining, syncClock, ranks, signed };
 })();

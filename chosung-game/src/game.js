@@ -1,16 +1,17 @@
 // 방 하나의 상태 머신. 시간은 항상 인자(now)로 받아서 테스트에서 시계를 조작할 수 있다.
 //
 //   lobby ──start──▶ round ──(시간 종료)──▶ review ──reveal──▶ reveal ──next──▶ round …
-//                     (시작 전 3초 카운트다운 포함)    ▲            │
+//                     (3초 카운트다운 → 베팅 → 쓰기)   ▲            │
 //                                                    └──reopen────┘        마지막 라운드 후 ▶ final
 const crypto = require('crypto');
 const Hangul = require('../public/shared/hangul');
-const { score, resolve } = require('./scoring');
+const { score, resolve, settleBet } = require('./scoring');
 
 const GRACE_MS = 700; // 마감 직후 네트워크 지연분은 받아준다
 const COUNTDOWN_MS = 3000;
 const MAX_WORDS = 200;
 const MAX_RAW = 200;
+const MAX_BET = 5;
 
 const token = () => crypto.randomBytes(12).toString('base64url');
 
@@ -20,6 +21,8 @@ const DEFAULT_SETTINGS = {
   rounds: 5,
   difficulty: 'normal', // easy | normal | hard | three | custom
   customPatterns: [], // difficulty=custom 일 때 순서대로 출제
+  betting: true, // 예측 베팅: 초성을 본 뒤 '안 겹치는 단어 수'를 0~5로 건다
+  betSeconds: 10,
 };
 
 class Room {
@@ -64,6 +67,8 @@ class Room {
     if ('roundSeconds' in s) next.roundSeconds = n(s.roundSeconds, 10, 300, next.roundSeconds);
     if ('rounds' in s) next.rounds = n(s.rounds, 1, 30, next.rounds);
     if ('difficulty' in s && ['easy', 'normal', 'hard', 'three', 'custom'].includes(s.difficulty)) next.difficulty = s.difficulty;
+    if ('betting' in s) next.betting = s.betting === true || s.betting === 'true';
+    if ('betSeconds' in s) next.betSeconds = n(s.betSeconds, 3, 60, next.betSeconds);
     if ('customPatterns' in s) {
       next.customPatterns = String(s.customPatterns)
         .split(/[\s,]+/)
@@ -93,11 +98,16 @@ class Room {
     this.used.add(p);
     this.roundNo += 1;
     this.phase = 'round';
+    const betStartsAt = now + COUNTDOWN_MS;
+    const startsAt = betStartsAt + (this.settings.betting ? this.settings.betSeconds * 1000 : 0);
     this.round = {
       no: this.roundNo,
       pattern: p,
-      startsAt: now + COUNTDOWN_MS,
-      endsAt: now + COUNTDOWN_MS + this.settings.roundSeconds * 1000,
+      betting: this.settings.betting,
+      betStartsAt, // 초성 공개 + 베팅 시작
+      startsAt, // 쓰기 시작
+      endsAt: startsAt + this.settings.roundSeconds * 1000,
+      bets: new Map(), // playerId -> 0..MAX_BET (안 고르면 0)
       entries: new Map(), // playerId -> [{word, at}]
       rejected: [], // {pid, raw, word, status, at} — 로그용 원본
       raw: [], // 모든 원본 입력 (정규화 규칙 조정용)
@@ -130,6 +140,19 @@ class Room {
       out.push({ raw: piece, word: c.word, status });
     }
     return { results: out, words: this.myList(pid) };
+  }
+
+  // 베팅: 초성이 공개된 뒤부터 쓰기 시작 직전(+유예)까지, 몇 번이든 바꿀 수 있다
+  placeBet(pid, amount, now) {
+    if (!this.players.has(pid)) return { error: '참가자가 아닙니다.' };
+    const r = this.round;
+    if (this.phase !== 'round' || !r.betting) return { error: '지금은 베팅할 수 없습니다.' };
+    if (now < r.betStartsAt || now > r.startsAt + GRACE_MS) return { error: '베팅 시간이 아닙니다.', closed: true };
+    // null·''·true 같은 값이 Number()로 0/1이 되지 않도록 정수나 숫자 문자열만 받는다
+    const v = typeof amount === 'number' || (typeof amount === 'string' && /^\d+$/.test(amount)) ? Number(amount) : NaN;
+    if (!Number.isInteger(v) || v < 0 || v > MAX_BET) return { error: `0~${MAX_BET} 사이로 걸 수 있습니다.` };
+    r.bets.set(pid, v);
+    return { ok: true, bet: v };
   }
 
   myList(pid) {
@@ -216,10 +239,19 @@ class Room {
     const t = this.tally();
     const written = new Set(Object.keys(t.byWord));
     for (const a of Object.keys(this.round.merges)) written.add(a);
+    // 라운드 점수 = 나만 쓴 단어 수(base) + 베팅 정산(bonus)
+    const detail = {};
+    for (const [pid, v] of Object.entries(t.perPlayer)) {
+      const bet = this.round.betting ? this.round.bets.get(pid) || 0 : 0;
+      const bonus = settleBet(v.score, bet);
+      detail[pid] = { base: v.score, bet, bonus, score: v.score + bonus };
+    }
     this.round.result = {
       no: this.round.no,
       pattern: this.round.pattern,
-      scores: Object.fromEntries(Object.entries(t.perPlayer).map(([pid, v]) => [pid, v.score])),
+      betting: this.round.betting,
+      detail,
+      scores: Object.fromEntries(Object.entries(detail).map(([pid, d]) => [pid, d.score])),
       tally: t,
       examples: this.dict.examples(this.round.pattern, written),
     };
@@ -290,6 +322,8 @@ class Room {
       total: totals[p.id] || 0,
       // 라운드 중엔 단어 수만 공개 (사회자 화면은 프로젝터에 비치므로 단어를 보여주지 않는다)
       count: r && r.entries.get(p.id) ? r.entries.get(p.id).length : 0,
+      // 베팅 금액은 공개 전까지 비밀. 걸었는지 여부만 보인다.
+      betPlaced: !!(r && r.bets.has(p.id)),
     }));
     const s = {
       code: this.code,
@@ -302,8 +336,13 @@ class Room {
       poolSizes: Object.fromEntries(Object.entries(this.dict.pools).map(([k, v]) => [k, v.length])),
     };
     if (r) {
-      s.round = { no: r.no, pattern: r.pattern, startsAt: r.startsAt, endsAt: r.endsAt };
-      if (!isHost) s.myWords = this.myList(viewer);
+      s.round = { no: r.no, pattern: r.pattern, betting: r.betting, betStartsAt: r.betStartsAt, startsAt: r.startsAt, endsAt: r.endsAt, maxBet: MAX_BET };
+      // 카운트다운 중에는 초성도 숨긴다 (베팅 시작과 동시에 공개)
+      if (now < r.betStartsAt && this.phase === 'round') s.round.pattern = null;
+      if (!isHost) {
+        s.myWords = this.myList(viewer);
+        s.myBet = r.bets.has(viewer) ? r.bets.get(viewer) : null;
+      }
       if (this.phase === 'review') {
         s.review = this.reviewList();
         if (!isHost) s.myChallenges = [...r.challenges].filter(([, set]) => set.has(viewer)).map(([w]) => w);
@@ -312,9 +351,10 @@ class Room {
         const name = (id) => this.players.get(id)?.name || '?';
         s.result = {
           pattern: r.result.pattern,
+          betting: r.result.betting,
           examples: r.result.examples,
           rows: Object.entries(r.result.tally.perPlayer)
-            .map(([pid, v]) => ({ id: pid, name: name(pid), score: v.score, words: v.words }))
+            .map(([pid, v]) => ({ id: pid, name: name(pid), ...r.result.detail[pid], words: v.words }))
             .sort((a, b) => b.score - a.score || a.name.localeCompare(b.name, 'ko')),
           byWord: Object.fromEntries(Object.entries(r.result.tally.byWord).map(([w, i]) => [w, i.players.map(name)])),
         };
@@ -338,9 +378,10 @@ class Room {
       decisions: Object.fromEntries(r.decisions),
       merges: r.merges,
       challenges: Object.fromEntries([...r.challenges].map(([w, s]) => [w, [...s].map(name)])),
+      bets: r.betting ? Object.fromEntries([...this.players.keys()].map((pid) => [name(pid), r.result.detail[pid]])) : null,
       scores: Object.fromEntries(Object.entries(r.result.scores).map(([pid, v]) => [name(pid), v])),
     };
   }
 }
 
-module.exports = { Room, GRACE_MS, COUNTDOWN_MS, DEFAULT_SETTINGS };
+module.exports = { Room, GRACE_MS, COUNTDOWN_MS, MAX_BET, DEFAULT_SETTINGS };

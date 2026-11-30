@@ -1,6 +1,6 @@
 // 사회자(프로젝터) 화면
 (function () {
-  const { socket, emit, $, esc, toast, store, remaining, ranks } = App;
+  const { socket, emit, $, esc, toast, store, remaining, ranks, signed } = App;
   const KEY = 'chosung:host';
   let state = null;
   let revealed = 0; // 공개 단계에서 지금까지 보여준 사람 수 (사회자 화면에서만)
@@ -49,6 +49,8 @@
     $('#s-rounds').value = s.rounds;
     $('#s-diff').value = s.difficulty;
     $('#s-custom').value = s.customPatterns.join(' ');
+    $('#s-bet').checked = s.betting;
+    $('#s-betsec').value = s.betSeconds;
     $('#customBox').classList.toggle('hidden', s.difficulty !== 'custom');
   }
   $('#s-diff').addEventListener('change', () => $('#customBox').classList.toggle('hidden', $('#s-diff').value !== 'custom'));
@@ -58,6 +60,8 @@
     rounds: $('#s-rounds').value,
     difficulty: $('#s-diff').value,
     customPatterns: $('#s-custom').value,
+    betting: $('#s-bet').checked,
+    betSeconds: $('#s-betsec').value,
   });
   $('#settings').addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -74,20 +78,34 @@
   // ---------- 라운드 ----------
   $('#closeBtn').onclick = () => confirm('지금 라운드를 마감할까요?') && cmd('host:close');
   let tick;
+  let lastStage;
+  function renderRoundPlayers() {
+    const betting = remaining(state.round).stage === 'bet';
+    // 베팅 중에는 금액 대신 '걸었는지'만 보여준다
+    $('#roundPlayers').innerHTML = state.players
+      .map((p) => `<span class="chip ${p.connected ? '' : 'off'}">${esc(p.name)} <span class="n">${betting ? (p.betPlaced ? '✓' : '…') : p.count}</span></span>`)
+      .join('');
+    $('#roundHint').textContent = betting
+      ? `베팅 중 — 각자 이 초성으로 '나만 쓸 단어'를 몇 개 쓸지 겁니다 (${state.players.filter((p) => p.betPlaced).length}/${state.players.length}명). 금액은 결과 공개 때 공개됩니다.`
+      : '참가자가 쓴 단어는 마감 후 검토 단계에서 공개됩니다.';
+  }
   function runTimer() {
     clearInterval(tick);
+    lastStage = null;
     const draw = () => {
       if (!state || state.phase !== 'round') return clearInterval(tick);
       const t = remaining(state.round);
-      if (t.pre) {
+      if (t.stage === 'countdown') {
         $('#pattern').innerHTML = `<span class="countdown">${t.pre}</span>`;
         $('#timer').textContent = '';
       } else {
-        $('#pattern').textContent = state.round.pattern;
-        $('#timer').textContent = Math.ceil(t.left / 1000) + '초';
+        $('#pattern').textContent = state.round.pattern || '…';
+        $('#timer').textContent = (t.stage === 'bet' ? '베팅 ' : '') + Math.ceil(t.left / 1000) + '초';
       }
       $('#bar').firstElementChild.style.width = t.frac * 100 + '%';
       $('#bar').classList.toggle('low', t.left < 5000);
+      if (t.stage !== lastStage) renderRoundPlayers();
+      lastStage = t.stage;
     };
     draw();
     tick = setInterval(draw, 200);
@@ -162,7 +180,12 @@
         const words = r.words
           .map((w) => `<span class="w ${w.status}">${esc(w.word)}${w.status === 'dup' ? `<sup>×${res.byWord[w.canonical].length}</sup>` : ''}</span>`)
           .join('');
-        return `<div class="rank ${hidden ? 'hidden' : ''}"><div class="pos">${pos[i]}</div><div><b>${esc(r.name)}</b><div>${words || '<span class="muted small">단어 없음</span>'}</div></div><div class="score">+${r.score}</div></div>`;
+        const bet = !res.betting
+          ? ''
+          : r.bet === 0
+            ? '<span class="tag">베팅 0</span>'
+            : `<span class="tag ${r.bonus > 0 ? 'good' : 'bad'}">베팅 ${r.bet} ${r.bonus > 0 ? '성공' : '실패'} ${signed(r.bonus)}</span>`;
+        return `<div class="rank ${hidden ? 'hidden' : ''}"><div class="pos">${pos[i]}</div><div><b>${esc(r.name)}</b> ${bet}<div>${words || '<span class="muted small">단어 없음</span>'}</div></div><div class="score ${r.score < 0 ? 'neg' : ''}">${signed(r.score)}</div></div>`;
       })
       .join('') || '<p class="muted">이번 라운드에 제출된 단어가 없습니다.</p>';
     $('#stepBtn').disabled = $('#allBtn').disabled = revealed >= n;
@@ -216,9 +239,7 @@
         show('round');
         $('#roundLabel').textContent = `${s.round.no} / ${s.settings.rounds} 라운드 · 참가 코드 ${s.code}`;
         if (prev?.phase !== 'round' || prev?.round?.no !== s.round.no) runTimer();
-        $('#roundPlayers').innerHTML = s.players
-          .map((p) => `<span class="chip ${p.connected ? '' : 'off'}">${esc(p.name)} <span class="n">${p.count}</span></span>`)
-          .join('');
+        renderRoundPlayers();
         break;
       case 'review':
         show('review');
