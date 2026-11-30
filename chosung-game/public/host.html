@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="ko" data-theme="dark">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>초성 게임 · 사회자</title>
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <main class="wrap stack">
+    <header class="row spread">
+      <div class="row"><h1 style="margin:0">초성 게임</h1><span class="muted" id="phaseLabel"></span></div>
+      <div class="row small muted"><span id="dictInfo"></span><button class="btn tiny" id="themeBtn" type="button">밝게</button></div>
+    </header>
+
+    <!-- 대기실 -->
+    <section id="v-lobby" class="hidden grid2">
+      <div class="panel stack">
+        <h2>참가 방법</h2>
+        <div class="row" style="align-items:flex-start">
+          <div class="qr" id="qr" aria-label="참가 QR 코드"></div>
+          <div class="stack">
+            <div class="code" id="roomCode"></div>
+            <div class="small muted">노트북 브라우저에서</div>
+            <div><b id="joinUrl"></b></div>
+            <div class="small muted" id="otherUrls"></div>
+          </div>
+        </div>
+        <h2 style="margin-top:20px">참가자 <span class="muted" id="pcount"></span></h2>
+        <div class="chips" id="lobbyPlayers"></div>
+      </div>
+      <form class="panel stack" id="settings" action="#">
+        <h2>설정</h2>
+        <div class="row" style="align-items:flex-end">
+          <div style="flex:1"><label for="s-max">최대 인원</label><input type="number" id="s-max" min="2" max="100" /></div>
+          <div style="flex:1"><label for="s-sec">라운드 시간(초)</label><input type="number" id="s-sec" min="10" max="300" /></div>
+          <div style="flex:1"><label for="s-rounds">라운드 수</label><input type="number" id="s-rounds" min="1" max="30" /></div>
+        </div>
+        <div>
+          <label for="s-diff">난이도 (그 초성으로 만들 수 있는 기초 명사 수 기준)</label>
+          <select id="s-diff">
+            <option value="easy">쉬움 — 기초 명사 35개 이상 (잘 안 겹침)</option>
+            <option value="normal">보통 — 15~34개</option>
+            <option value="hard">어려움 — 7~14개 (많이 겹침)</option>
+            <option value="three">세 글자 초성</option>
+            <option value="custom">직접 출제</option>
+          </select>
+        </div>
+        <div id="customBox" class="hidden">
+          <label for="s-custom">출제할 초성 (공백으로 구분, 순서대로)</label>
+          <input type="text" id="s-custom" placeholder="ㅅㄱ ㄱㅊ ㅎㅅ" />
+        </div>
+        <div class="row">
+          <button class="btn" type="submit">설정 적용</button>
+          <span class="small muted" id="settingsMsg"></span>
+        </div>
+        <hr style="border:0;border-top:1px solid var(--line);width:100%" />
+        <button class="btn primary big" type="button" id="startBtn">1라운드 시작</button>
+      </form>
+    </section>
+
+    <!-- 라운드 -->
+    <section id="v-round" class="hidden stack">
+      <div class="row spread"><span class="muted" id="roundLabel"></span><button class="btn tiny" id="closeBtn">지금 마감</button></div>
+      <div class="pattern" id="pattern"></div>
+      <div class="bar" id="bar"><i></i></div>
+      <div class="timer" id="timer"></div>
+      <div class="chips" id="roundPlayers" style="justify-content:center"></div>
+      <p class="small muted" style="text-align:center">참가자가 쓴 단어는 마감 후 검토 단계에서 공개됩니다.</p>
+    </section>
+
+    <!-- 검토 -->
+    <section id="v-review" class="hidden stack">
+      <div class="panel row spread">
+        <div>
+          <h2 id="reviewTitle"></h2>
+          <div class="small muted">사전에 없는 단어는 기본 <b>기각</b>입니다. 맞는 단어면 <b>인정</b>을 누르세요. 표기만 다른 같은 단어(워크샵/워크숍)는 <b>묶기</b>로 합칩니다.</div>
+        </div>
+        <button class="btn primary big" id="revealBtn">결과 공개 →</button>
+      </div>
+      <div class="row small"><label class="row" style="margin:0;color:var(--ink)"><input type="checkbox" id="onlyIssues" checked /> 확인이 필요한 단어만 (사전 X · 이의 · 사회자 판정)</label><span class="muted" id="reviewCount"></span></div>
+      <div class="panel tablewrap"><table id="reviewTable"></table></div>
+    </section>
+
+    <!-- 공개 -->
+    <section id="v-reveal" class="hidden stack">
+      <div class="row spread">
+        <h2 id="revealTitle" style="margin:0"></h2>
+        <div class="row">
+          <button class="btn" id="reopenBtn">← 다시 검토</button>
+          <button class="btn" id="stepBtn">한 명씩 공개</button>
+          <button class="btn" id="allBtn">모두 공개</button>
+          <button class="btn primary" id="nextBtn"></button>
+        </div>
+      </div>
+      <div class="panel" id="revealRows"></div>
+      <p class="muted" id="examples"></p>
+    </section>
+
+    <!-- 최종 -->
+    <section id="v-final" class="hidden panel stack">
+      <h1>최종 순위</h1>
+      <div id="finalRank"></div>
+      <div class="row"><button class="btn" id="resetBtn">같은 참가자로 새 게임</button></div>
+    </section>
+  </main>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script src="/shared/hangul.js"></script>
+  <script src="/client.js"></script>
+  <script src="/host.js"></script>
+</body>
+</html>

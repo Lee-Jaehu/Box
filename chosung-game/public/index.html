@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>초성 게임</title>
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <main class="wrap narrow stack">
+    <h1>초성 게임</h1>
+    <p class="muted">화면에 뜬 초성으로 단어를 최대한 많이 적으세요. <b>나만 쓴 단어는 1점</b>, 남과 겹친 단어는 0점입니다.</p>
+
+    <form class="panel stack" action="#" id="joinForm">
+      <h2>참가하기</h2>
+      <div>
+        <label for="code">방 코드</label>
+        <input type="text" id="code" maxlength="4" autocomplete="off" autocapitalize="characters" placeholder="예: KQXT" required />
+      </div>
+      <button class="btn primary big" type="submit">입장</button>
+    </form>
+
+    <div class="panel stack">
+      <h2>사회자</h2>
+      <p class="muted small">프로젝터에 띄울 화면입니다. 방을 만들면 참가용 QR 코드가 나옵니다.</p>
+      <a class="btn" href="/host">방 만들기 →</a>
+    </div>
+  </main>
+  <script>
+    document.getElementById('joinForm').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const c = document.getElementById('code').value.trim().toUpperCase();
+      if (c) location.href = '/join/' + encodeURIComponent(c);
+    });
+  </script>
+</body>
+</html>

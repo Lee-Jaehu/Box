@@ -1,0 +1,25 @@
+{
+  "name": "chosung-game",
+  "version": "1.0.0",
+  "private": true,
+  "description": "워크샵용 초성 단어 게임 — 겹치면 0점, 나만 쓰면 1점",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "test": "node --test test/*.test.js",
+    "e2e": "node test/e2e.mjs",
+    "build-dict": "python3 scripts/build-dict.py"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "license": "MIT",
+  "dependencies": {
+    "express": "^4.22.3",
+    "qrcode": "^1.5.4",
+    "socket.io": "^4.8.4"
+  },
+  "devDependencies": {
+    "socket.io-client": "^4.8.4"
+  }
+}
