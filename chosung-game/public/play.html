@@ -3,85 +3,104 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="theme-color" content="#f5f6fb" />
   <title>초성 게임</title>
+  <link rel="preload" href="/fonts/SUIT-Variable.woff2" as="font" type="font/woff2" crossorigin />
   <link rel="stylesheet" href="/style.css" />
 </head>
-<body>
-  <main class="wrap narrow stack">
+<body class="paper">
+  <header class="p-top">
+    <div class="wordmark"><span class="mark">ㅊㅅ</span><span>초성 게임</span></div>
+    <div class="who" id="who"></div>
+  </header>
+
+  <main class="p-main">
     <!-- 입장 -->
     <section id="v-join" class="hidden">
-      <form class="panel stack" id="nameForm" action="#">
-        <h1>초성 게임 <span class="muted" id="joinCode"></span></h1>
-        <div>
-          <label for="name">이름 (다른 사람과 겹치면 안 돼요)</label>
-          <input type="text" id="name" maxlength="12" autocomplete="nickname" required />
+      <form class="card join-card" id="nameForm" action="#">
+        <h1>이름을 알려주세요</h1>
+        <div class="field">
+          <label for="name">게임에서 쓸 이름</label>
+          <input class="input" type="text" id="name" maxlength="12" autocomplete="nickname" required placeholder="예: 김민수" style="min-height:56px;font-size:20px" />
+          <span class="help">방 <b id="joinCode" style="color:var(--cobalt-700);letter-spacing:.08em"></b>에 들어가요. 다른 참가자와 같은 이름은 쓸 수 없어요.</span>
         </div>
-        <p class="feedback"><span class="bad" id="joinErr"></span></p>
-        <button class="btn primary big" type="submit">입장</button>
+        <p class="err" id="joinErr" role="alert"></p>
+        <button class="btn btn-primary btn-lg" type="submit">입장하기</button>
       </form>
     </section>
 
     <!-- 대기 -->
-    <section id="v-lobby" class="hidden panel stack">
-      <h1 id="hello"></h1>
-      <p class="muted">사회자가 시작하면 초성이 나타납니다. 이 창을 열어 두세요.</p>
-      <p><b id="lobbyCount"></b></p>
-      <details class="small muted">
-        <summary>규칙</summary>
-        <ul>
-          <li>초성에 맞는 단어를 생각나는 대로 적고 <b>Enter</b>. 쉼표로 여러 개를 한 번에 적어도 됩니다.</li>
-          <li>띄어쓰기·문장부호는 무시합니다 (<code>김치 찌개</code> = <code>김치찌개</code>).</li>
-          <li>표준국어대사전에 없는 단어는 사회자가 인정해야 점수가 됩니다.</li>
-          <li>나만 쓴 단어 1점, 둘 이상이 쓴 단어 0점.</li>
-          <li id="ruleBet">예측 베팅: 초성이 뜨면 쓰기 전에 '나만 쓸 단어 수'를 0~5로 겁니다. 맞히면 +, 못 미치면 −.</li>
-        </ul>
-      </details>
+    <section id="v-lobby" class="hidden">
+      <div class="wait">
+        <span id="meAvatar"></span>
+        <h1 id="hello"></h1>
+        <p class="sub">사회자가 시작하면 이 화면에 초성이 나타나요.</p>
+        <span class="live-dot" id="lobbyCount"></span>
+        <ol class="howto">
+          <li><div><b>초성이 나오면</b><span>예를 들어 ㅅㄱ이면 사과, 수건, 시계…</span></div></li>
+          <li><div><b>화면 가운데 입력칸에 단어를 쓰고 Enter</b><span>시간이 끝날 때까지 몇 개든 쓸 수 있어요. 쉼표로 여러 개를 한 번에 써도 돼요.</span></div></li>
+          <li><div><b>나만 쓴 단어가 1점</b><span>다른 사람도 쓴 단어는 0점. 남들이 안 떠올릴 단어를 노리세요.</span></div></li>
+        </ol>
+      </div>
     </section>
 
     <!-- 라운드 -->
-    <section id="v-round" class="hidden stack">
-      <div class="row spread"><span class="muted" id="roundLabel"></span><span class="row small"><span class="tag warn hidden" id="myBetTag"></span><span class="muted" id="myCount"></span></span></div>
-      <div class="pattern small" id="pattern" aria-live="polite"></div>
-      <div class="bar" id="bar"><i></i></div>
-      <div class="timer" id="timer"></div>
-      <div id="betBox" class="panel stack hidden">
-        <div><b>나만 쓸 단어</b>를 몇 개 이상 쓸 수 있을까요?</div>
-        <div class="betbtns" id="betBtns" role="group" aria-label="베팅"></div>
-        <div class="small muted">맞히면 건 만큼 <b>+</b>, 못 미치면 건 만큼 <b>−</b>. 안 고르면 0. 베팅은 공개 때까지 아무도 모릅니다.</div>
+    <section id="v-round" class="hidden">
+      <div class="play">
+        <div class="play-head"><span id="roundLabel"></span><span class="t num" id="timer"></span></div>
+        <div id="glyph" aria-live="polite"></div>
+        <div class="p-band" id="bar"><i></i></div>
+        <div class="composer">
+          <div class="bar locked" id="composerBar">
+            <input type="text" id="word" disabled autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="초성이 나오면 여기에 입력" aria-label="단어 입력" enterkeyhint="send" />
+            <button class="btn btn-primary" id="addBtn" type="button" disabled><svg class="ic" aria-hidden="true"><use href="/icons.svg#i-plus"/></svg>추가</button>
+          </div>
+          <div class="help"><span><kbd>Enter</kbd> 로 추가 · 쉼표로 여러 개</span><span>띄어쓰기·문장부호는 무시돼요</span></div>
+          <p class="fb" id="feedback" aria-live="polite"></p>
+        </div>
+        <div>
+          <div class="mine-head"><span class="section-title">내가 쓴 단어</span><span class="n num" id="myCount"></span></div>
+          <div class="mine" id="myWords"></div>
+        </div>
       </div>
-      <input type="text" class="wordinput" id="word" disabled autocomplete="off" autocorrect="off" spellcheck="false" placeholder="단어 입력 후 Enter" aria-label="단어 입력" />
-      <p class="feedback" id="feedback" aria-live="polite"></p>
-      <div class="chips" id="myWords"></div>
+      <div class="veil-p hidden" id="pausedVeil"><div><h2>잠깐 멈췄어요</h2><p>사회자가 이어서 시작하면 남은 시간부터 다시 쓸 수 있어요.</p></div></div>
     </section>
 
     <!-- 검토 -->
-    <section id="v-review" class="hidden stack">
-      <div class="panel stack">
-        <h2>사회자가 단어를 검토하고 있어요</h2>
-        <p class="muted small">이상한 단어가 있으면 <b>⚑ 이의</b>를 누르세요. 사회자 화면에 표시됩니다.</p>
+    <section id="v-review" class="hidden">
+      <div class="card" style="margin-top:8px">
+        <h1 style="font-size:26px;font-weight:800">사회자가 단어를 확인하고 있어요</h1>
+        <p style="margin-top:8px;color:var(--ink-2);font-weight:600">말이 안 되는 단어가 보이면 <b>이의</b>를 누르세요. 사회자 화면에 표시돼요.</p>
+        <div class="p-list" id="reviewList"></div>
       </div>
-      <div class="panel tablewrap"><table id="reviewTable"></table></div>
     </section>
 
     <!-- 결과 -->
-    <section id="v-reveal" class="hidden stack">
-      <div class="panel stack">
-        <div class="row spread"><h2 id="revealTitle"></h2><div class="myscore" id="myScore"></div></div>
-        <div class="small" id="myBetResult"></div>
-        <div id="myResult"></div>
-        <p class="small muted">초록 = 나만 쓴 단어(1점) · 회색 = 겹침 · 빨강 = 불인정</p>
+    <section id="v-reveal" class="hidden">
+      <div class="card" style="margin-top:8px">
+        <div class="score-hero">
+          <span class="cap" id="revealTitle"></span>
+          <span class="big" id="myScore">0</span>
+          <span class="cap">점을 얻었어요</span>
+        </div>
+        <div class="pw" id="myResult"></div>
+        <p class="help" style="text-align:center;margin-top:14px;color:var(--ink-3);font-weight:600;font-size:13px">파랑 = 나만 쓴 단어 · 회색 = 겹친 단어 · 빨강 = 인정 안 됨</p>
       </div>
-      <div class="panel" id="revealRank"></div>
-      <p class="small muted" id="examples"></p>
+      <div class="card" style="margin-top:14px">
+        <h2 class="section-title">누적 순위</h2>
+        <div class="p-rank" id="revealRank"></div>
+      </div>
     </section>
 
     <!-- 최종 -->
-    <section id="v-final" class="hidden panel stack">
-      <h1>최종 결과</h1>
-      <div id="finalRank"></div>
+    <section id="v-final" class="hidden">
+      <div class="card" style="margin-top:8px">
+        <div class="final-me"><span class="cap" style="color:var(--ink-2);font-weight:700">최종 결과</span><span class="place" id="myPlace"></span><span id="myTotal" style="font-weight:700;color:var(--ink-2)"></span></div>
+        <div class="p-rank" id="finalRank"></div>
+      </div>
     </section>
 
-    <section id="v-kicked" class="hidden panel"><h2>방에서 나가졌습니다.</h2><p><a href="/">처음으로</a></p></section>
+    <section id="v-kicked" class="hidden"><div class="card wait"><h1>방에서 나가졌어요</h1><p class="sub">다시 참가하려면 방 코드로 들어오세요.</p><a class="btn btn-primary" href="/">처음으로</a></div></section>
   </main>
 
   <script src="/socket.io/socket.io.js"></script>

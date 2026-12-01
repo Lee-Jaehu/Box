@@ -3,28 +3,25 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="theme-color" content="#f5f6fb" />
   <title>초성 게임</title>
+  <link rel="preload" href="/fonts/SUIT-Variable.woff2" as="font" type="font/woff2" crossorigin />
   <link rel="stylesheet" href="/style.css" />
 </head>
-<body>
-  <main class="wrap narrow stack">
-    <h1>초성 게임</h1>
-    <p class="muted">화면에 뜬 초성으로 단어를 최대한 많이 적으세요. <b>나만 쓴 단어는 1점</b>, 남과 겹친 단어는 0점입니다.</p>
-
-    <form class="panel stack" action="#" id="joinForm">
-      <h2>참가하기</h2>
-      <div>
+<body class="paper">
+  <main class="landing">
+    <div class="wordmark" style="font-size:18px"><span class="mark" style="background:var(--cobalt-700);color:#fff">ㅊㅅ</span><span>초성 게임</span></div>
+    <h1>남들이 안 쓸 단어를 찾으세요</h1>
+    <p class="lead">화면에 뜬 초성으로 단어를 적어요. 나만 쓴 단어는 1점, 남과 겹치면 0점.</p>
+    <form class="card" id="joinForm" action="#" style="display:grid;gap:14px">
+      <div class="field">
         <label for="code">방 코드</label>
-        <input type="text" id="code" maxlength="4" autocomplete="off" autocapitalize="characters" placeholder="예: KQXT" required />
+        <input class="input code-input" type="text" id="code" maxlength="4" autocomplete="off" autocapitalize="characters" placeholder="ABCD" required />
+        <span class="help">사회자 화면에 보이는 네 글자예요.</span>
       </div>
-      <button class="btn primary big" type="submit">입장</button>
+      <button class="btn btn-primary btn-lg" type="submit">참가하기</button>
     </form>
-
-    <div class="panel stack">
-      <h2>사회자</h2>
-      <p class="muted small">프로젝터에 띄울 화면입니다. 방을 만들면 참가용 QR 코드가 나옵니다.</p>
-      <a class="btn" href="/host">방 만들기 →</a>
-    </div>
+    <a class="host-link" href="/host"><span>사회자로 방 만들기<small>프로젝터에 띄울 화면이에요</small></span><svg class="ic" aria-hidden="true"><use href="/icons.svg#i-chevron-right"/></svg></a>
   </main>
   <script>
     document.getElementById('joinForm').addEventListener('submit', (e) => {

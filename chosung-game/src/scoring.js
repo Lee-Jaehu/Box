@@ -67,14 +67,4 @@ function score(entries, verdict, merges = {}) {
   return { perPlayer, byWord };
 }
 
-// 예측 베팅 정산.
-//   bet = 0      → 보너스 없음
-//   base ≥ bet   → +bet (예측 성공)
-//   base < bet   → −bet (예측 실패)
-// base는 이번 라운드에 '나만 쓴 단어' 수(= 베팅 전 점수).
-function settleBet(base, bet) {
-  if (!bet) return 0;
-  return base >= bet ? bet : -bet;
-}
-
-module.exports = { score, resolve, settleBet };
+module.exports = { score, resolve };

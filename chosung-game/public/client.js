@@ -18,10 +18,12 @@
   }
 
   const now = () => Date.now() + offset;
-  const emit = (ev, arg) => new Promise((res) => socket.timeout(8000).emit(ev, arg, (err, v) => res(err ? { error: '서버 응답이 없습니다.' } : v)));
+  const emit = (ev, arg) => new Promise((res) => socket.timeout(8000).emit(ev, arg, (err, v) => res(err ? { error: '서버 응답이 없습니다. 연결을 확인하세요.' } : v)));
 
   const $ = (sel, el = document) => el.querySelector(sel);
+  const $$ = (sel, el = document) => [...el.querySelectorAll(sel)];
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+  const icon = (name, cls = '') => `<svg class="ic ${cls}" aria-hidden="true"><use href="/icons.svg#i-${name}"/></svg>`;
 
   let toastTimer;
   function toast(msg) {
@@ -29,14 +31,14 @@
     if (!el) {
       el = document.createElement('div');
       el.id = 'toast';
-      el.className = 'toast';
       el.setAttribute('role', 'status');
       document.body.appendChild(el);
     }
+    el.className = 'toast';
     el.textContent = msg;
     el.classList.remove('hidden');
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => el.classList.add('hidden'), 2600);
+    toastTimer = setTimeout(() => el.classList.add('hidden'), 2800);
   }
 
   // 연결 상태 표시
@@ -45,8 +47,9 @@
     if (!el) {
       el = document.createElement('div');
       el.id = 'conn';
-      el.className = 'status hidden';
-      el.textContent = '연결 끊김 · 다시 연결하는 중…';
+      el.className = 'conn hidden';
+      el.setAttribute('role', 'status');
+      el.textContent = '연결이 끊겼어요. 다시 연결하는 중…';
       document.body.appendChild(el);
     }
     return el;
@@ -63,24 +66,69 @@
     del(k) { try { localStorage.removeItem(k); } catch {} },
   };
 
-  // 라운드 안의 단계: countdown(3·2·1) → bet(초성 공개, 베팅) → write(단어 쓰기)
+  // 라운드 단계: countdown(3·2·1) → write. 일시정지 중에는 멈춘 시각 기준으로 계산해 화면이 멈춘다.
   function remaining(round) {
-    const t = now();
-    if (t < round.betStartsAt) return { stage: 'countdown', pre: Math.ceil((round.betStartsAt - t) / 1000), left: round.endsAt - round.startsAt, frac: 1 };
-    if (t < round.startsAt) {
-      const left = round.startsAt - t;
-      return { stage: 'bet', pre: 0, left, frac: left / (round.startsAt - round.betStartsAt) };
-    }
+    const t = round.pausedAt != null ? round.pausedAt : now();
+    if (t < round.startsAt) return { stage: 'countdown', pre: Math.ceil((round.startsAt - t) / 1000), left: round.endsAt - round.startsAt, frac: 1, paused: round.pausedAt != null };
     const left = Math.max(0, round.endsAt - t);
-    return { stage: 'write', pre: 0, left, frac: left / (round.endsAt - round.startsAt) };
+    return { stage: 'write', pre: 0, left, frac: left / (round.endsAt - round.startsAt), paused: round.pausedAt != null };
   }
-
-  const signed = (n) => (n > 0 ? '+' + n : n < 0 ? '−' + Math.abs(n) : '0');
 
   // 공동 순위 (점수가 같으면 같은 등수: 1, 2, 2, 2, 5)
   function ranks(rows) {
     return rows.map((r, i) => (i > 0 && rows[i - 1].score === r.score ? null : i + 1)).reduce((acc, v, i) => (acc.push(v ?? acc[i - 1]), acc), []);
   }
 
-  window.App = { socket, now, emit, $, esc, toast, store, remaining, syncClock, ranks, signed };
+  // 이름 → 아바타 색(6색 중 하나)과 첫 글자. 같은 이름은 어느 화면에서나 같은 색.
+  // 들어온 순서대로 여섯 색을 돌려 쓴다 → 여섯 명까지는 모두 다른 색. 금색은 점수 전용이라 쓰지 않는다.
+  const HUES = ['#ff8a5b', '#4fd1a5', '#5ec8ff', '#b892ff', '#ff7eb6', '#a8e05f'];
+  const order = new Map();
+  function setRoster(players) {
+    players.forEach((p, i) => order.set(p.name, i));
+  }
+  function avatar(name, size = '') {
+    let i = order.get(name);
+    if (i == null) {
+      i = 0;
+      for (const ch of String(name)) i = (i * 31 + ch.codePointAt(0)) >>> 0;
+    }
+    const first = [...String(name).trim()][0] || '?';
+    return `<span class="av ${size}" style="--h:${HUES[i % HUES.length]}" aria-hidden="true">${esc(first)}</span>`;
+  }
+
+  // 확인 대화상자. 되돌릴 수 없는 동작 앞에서만 쓴다.
+  function confirmBox({ title, body, ok, danger }) {
+    return new Promise((resolve) => {
+      const d = document.createElement('dialog');
+      d.innerHTML = `<form method="dialog" class="sheet">
+        <h2>${esc(title)}</h2><p>${esc(body)}</p>
+        <div class="acts"><button class="btn btn-quiet" value="no">취소</button><button class="btn ${danger ? 'btn-danger' : 'btn-go'}" value="yes">${esc(ok)}</button></div>
+      </form>`;
+      document.body.appendChild(d);
+      d.addEventListener('close', () => {
+        resolve(d.returnValue === 'yes');
+        d.remove();
+      });
+      d.showModal();
+      d.querySelector('[value="yes"]').focus();
+    });
+  }
+
+  // 숫자 올라가기 (결과 공개 때만)
+  function countUp(el, to, ms = 700) {
+    const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (reduce || to === 0) {
+      el.textContent = to;
+      return;
+    }
+    const t0 = performance.now();
+    const step = (t) => {
+      const p = Math.min(1, (t - t0) / ms);
+      el.textContent = Math.round(to * (1 - Math.pow(1 - p, 3)));
+      if (p < 1) requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  }
+
+  window.App = { socket, now, emit, $, $$, esc, icon, toast, store, remaining, syncClock, ranks, avatar, setRoster, confirmBox, countUp };
 })();

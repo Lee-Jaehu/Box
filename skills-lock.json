@@ -1,125 +1,139 @@
 {
-  "version": 1,
+  "version": 2,
   "skills": {
     "architecture-decision-records": {
       "source": "wshobson/agents",
       "sourceType": "github",
       "skillPath": "plugins/documentation-generation/skills/architecture-decision-records/SKILL.md",
-      "computedHash": "9bf1914cbe0e0d8ded47c2e952adfafae2ffcf97ba8ebf0474619dbc141e8cdf"
+      "computedHash": ""
     },
     "backend-patterns": {
       "source": "affaan-m/ecc",
       "sourceType": "github",
       "skillPath": "skills/backend-patterns/SKILL.md",
-      "computedHash": "45bf0c6abd0549b56142690f49437bc59c7b4f55b62dc7717ef295ec6ed6617f"
+      "computedHash": ""
     },
     "baoyu-slide-deck": {
       "source": "jimliu/baoyu-skills",
       "sourceType": "github",
       "skillPath": "skills/baoyu-slide-deck/SKILL.md",
-      "computedHash": "ebccd43adb8bf92b172a740a455d4c88b5499e7dd1dc3f645d6087f6e76f03d0"
+      "computedHash": "98ab20b425c3e6b2bc57a828f84a86789a12757f221525de9bca088a700e2573"
     },
     "cross-critique": {
       "source": "warpdotdev/common-skills",
       "sourceType": "github",
       "skillPath": ".agents/skills/cross-critique/SKILL.md",
-      "computedHash": "eba85912da3e1fba5e698aed0932de110deb9ef8af71ba8bdd7161cba97c8471"
+      "computedHash": ""
     },
     "design-review": {
       "source": "jezweb/claude-skills",
       "sourceType": "github",
       "skillPath": "plugins/frontend/skills/design-review/SKILL.md",
-      "computedHash": "cc635fd742634e8c688d9caa52f930146488ff556f3d16207993ea7e8cde6ce9"
+      "computedHash": ""
+    },
+    "find-animation-opportunities": {
+      "source": "emilkowalski/skills",
+      "commit": "cdc447ac47ade70daa931b5134a56f9ba0b26e95",
+      "sourceType": "github",
+      "skillPath": "skills/find-animation-opportunities/SKILL.md",
+      "computedHash": "9ec1c8c622b2c3caf9bda1712440e25dd4f9bc6da1207db4fa80b784aa319186"
     },
     "find-skills": {
       "source": "vercel-labs/skills",
       "sourceType": "github",
       "skillPath": "skills/find-skills/SKILL.md",
-      "computedHash": "913b9d37d0d54047dd65222bb8c67b2bf04e3cb87dcad1729068d7a8b2c8c396"
+      "computedHash": "7bc223e2aafbdbf6e50ea243ba6ef67fe432bb069ab439fea0390795dac0bf7f"
+    },
+    "frontend-design": {
+      "source": "anthropics/skills",
+      "commit": "e4bb5d960d87126ff3b3a8af1a104b7db67560ba",
+      "sourceType": "github",
+      "skillPath": "skills/frontend-design/SKILL.md",
+      "computedHash": "83485963700bcf11d5bf78118facb301676b69d918fee2e45a95e7f1a2840f6c"
     },
     "impeccable": {
       "source": "pbakaus/impeccable",
       "sourceType": "github",
       "skillPath": ".agents/skills/impeccable/SKILL.md",
-      "computedHash": "84572f92d75b1cac952f347e97ff01a82f476f2dbf5e0ec46418de24e62a5071"
+      "computedHash": ""
     },
     "markitdown": {
       "source": "davila7/claude-code-templates",
       "sourceType": "github",
       "skillPath": "cli-tool/components/skills/scientific/markitdown/SKILL.md",
-      "computedHash": "2f5a663e88f112dea8e7bdae3cfb4c57e03fd2ff82d7bf1a6e1e6d2b0c3a6fc2"
+      "computedHash": "403dd500add139bc6a617e4dbb58de40f60596afd4dc7331958e26f3a6060df9"
     },
     "powerpoint-automation": {
       "source": "aktsmm/agent-skills",
       "sourceType": "github",
       "skillPath": "powerpoint-automation/SKILL.md",
-      "computedHash": "161a21011f34e525158120027c5daef25aef430dafbbd3b5e1231c1b57576656"
+      "computedHash": "0f080f766699e97c9253f312b76e72059d1962f7c62bd350ea044e2b4d1f6ad9"
     },
     "pptx": {
       "source": "anthropics/skills",
       "sourceType": "github",
       "skillPath": "skills/pptx/SKILL.md",
-      "computedHash": "82eaf5daede5a1779aa17ccf06597cb209a0c2bd41d3a2f18bd45e0301a387fb"
+      "computedHash": "f4113381a33ec4e215451fdfb322ef7f36f128b3864627bb3fc5ba2327261f00"
     },
     "pptx-generator": {
       "source": "minimax-ai/skills",
       "sourceType": "github",
       "skillPath": "skills/pptx-generator/SKILL.md",
-      "computedHash": "956dcd3e9c6d0b4f174f65ae0046dc51217df2436a38aea08a91f75701db6b52"
+      "computedHash": "24b3ddb758e27dbfecb4fea6de0330bef46cd092c1f5e710e548b22a343f8016"
     },
     "pptx-manipulation": {
       "source": "claude-office-skills/skills",
       "sourceType": "github",
       "skillPath": "pptx-manipulation/SKILL.md",
-      "computedHash": "86e57f8a26c136c02ace6d0f1218c87d0568c256d5e51f58a8a1694f6d4d3fd7"
+      "computedHash": "c84ec34894f998f1e0e93ab4016e21e23b31b99e0e568568d6de6db9fe0c92f5"
     },
     "technical-video-script": {
       "source": "samber/developer-relations-skills",
       "sourceType": "github",
       "skillPath": "skills/technical-video-script/SKILL.md",
-      "computedHash": "ae1e752134140ccb53ae13e3dbd8dcd1b662c4acf9e3aedec7189377ddc7e0dc"
+      "computedHash": ""
     },
     "ui-ux-pro-max": {
       "source": "nextlevelbuilder/ui-ux-pro-max-skill",
       "sourceType": "github",
       "skillPath": ".claude/skills/ui-ux-pro-max/SKILL.md",
-      "computedHash": "27b1e8c953e26f962e3314281601959b04787edf3fd7fccadce176ff844c688d"
+      "computedHash": ""
     },
     "ux-audit": {
       "source": "jezweb/claude-skills",
       "sourceType": "github",
       "skillPath": "plugins/dev-tools/skills/ux-audit/SKILL.md",
-      "computedHash": "154f60e2331a26d5776dec0254342f0a516ce8b3deb7fec094d1c33d3069e22a"
+      "computedHash": ""
     },
     "ux-heuristics": {
       "source": "wondelai/skills",
       "sourceType": "github",
       "skillPath": "ux-heuristics/SKILL.md",
-      "computedHash": "078959463a4d191d3ff17fd7a0b036697c79da3e86102251c98f76ffa9e66a28"
+      "computedHash": ""
     },
     "video-content-analysis": {
       "source": "gasserane/personal-skills",
       "sourceType": "github",
       "skillPath": "skills/video-content-analysis/SKILL.md",
-      "computedHash": "a6b20d491d1ce692e42682445bbcc6295d6ac06a040a91698808851a97613066"
+      "computedHash": ""
     },
     "web-design-guidelines": {
       "source": "vercel-labs/agent-skills",
       "sourceType": "github",
       "skillPath": "skills/web-design-guidelines/SKILL.md",
-      "computedHash": "a6a44d5498f7e8f68289902f3dedfc6f38ae0cee1e96527c80724cf27f727c2a"
+      "computedHash": ""
     },
     "web-design-reviewer": {
       "source": "github/awesome-copilot",
       "sourceType": "github",
       "skillPath": "skills/web-design-reviewer/SKILL.md",
-      "computedHash": "4a05e32553a1dc916ee4f68f709d478c17de6b8ce184932f56f2b8646f3d4986"
+      "computedHash": ""
     },
     "youtube-scriptwriting": {
       "source": "cdeistopened/skill-stack",
       "sourceType": "github",
       "skillPath": ".claude/skills/youtube-scriptwriting/SKILL.md",
-      "computedHash": "4fc5cb87a4214eb745603a4c6ed7c4381645c310b300e705dcdfc9f0e5c66064"
+      "computedHash": ""
     }
   }
 }

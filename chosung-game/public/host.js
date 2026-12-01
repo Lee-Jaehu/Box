@@ -1,22 +1,12 @@
 // 사회자(프로젝터) 화면
 (function () {
-  const { socket, emit, $, esc, toast, store, remaining, ranks, signed } = App;
+  const { socket, emit, $, $$, esc, icon, toast, store, remaining, ranks, avatar, setRoster, confirmBox, countUp } = App;
   const KEY = 'chosung:host';
   let state = null;
   let revealed = 0; // 공개 단계에서 지금까지 보여준 사람 수 (사회자 화면에서만)
   let revealRound = 0;
-  let settingsFilled = false;
-
-  // 테마: 프로젝터 기본은 어둡게, 밝은 방이면 전환
-  const theme = store.get('chosung:theme') || 'dark';
-  document.documentElement.dataset.theme = theme;
-  $('#themeBtn').textContent = theme === 'dark' ? '밝게' : '어둡게';
-  $('#themeBtn').onclick = () => {
-    const t = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
-    document.documentElement.dataset.theme = t;
-    store.set('chosung:theme', t);
-    $('#themeBtn').textContent = t === 'dark' ? '밝게' : '어둡게';
-  };
+  const pinned = new Set(); // 검토 단계에서 사회자가 직접 골라 판정 목록에 올린 단어
+  const DIFF = { easy: '쉬움', normal: '보통', hard: '어려움', three: '세 글자', custom: '직접 출제' };
 
   // ---------- 방 만들기 / 이어하기 ----------
   socket.on('connect', async () => {
@@ -28,7 +18,6 @@
     }
     const r = await emit('host:create', null);
     store.set(KEY, { code: r.code, hostToken: r.hostToken });
-    settingsFilled = false;
     if (fresh) history.replaceState(null, '', '/host');
   });
 
@@ -40,119 +29,304 @@
 
   const views = ['lobby', 'round', 'review', 'reveal', 'final'];
   const show = (v) => views.forEach((x) => $('#v-' + x).classList.toggle('hidden', x !== v));
-  const PHASE = { lobby: '대기실', round: '진행 중', review: '검토', reveal: '결과', final: '최종' };
+
+  // ---------- 진행 관리 메뉴 ----------
+  const ACTIONS = {
+    pause: { label: '일시정지', icon: 'pause', run: () => cmd('host:pause') },
+    resume: { label: '이어서 하기', icon: 'play', run: () => cmd('host:unpause') },
+    close: { label: '지금 마감하고 검토로', icon: 'fast-forward', run: () => cmd('host:close') },
+    cancel: {
+      label: '이 라운드 취소', icon: 'undo-2', danger: true,
+      run: async () => (await confirmBox({ title: '이 라운드를 취소할까요?', body: '이번 라운드에 쓴 단어는 모두 버려지고 점수에 들어가지 않아요. 대기실로 돌아가 같은 라운드를 다시 시작할 수 있어요.', ok: '라운드 취소', danger: true })) && cmd('host:cancel'),
+    },
+    end: {
+      label: '지금 게임 끝내기', icon: 'trophy',
+      run: async () => (await confirmBox({ title: '게임을 지금 끝낼까요?', body: '진행 중인 라운드는 버리고, 지금까지 공개된 점수로 최종 순위를 보여줘요.', ok: '최종 순위 보기' })) && cmd('host:finish'),
+    },
+    reset: {
+      label: '점수 초기화하고 처음부터', icon: 'rotate-ccw', danger: true,
+      run: async () => (await confirmBox({ title: '점수를 모두 지울까요?', body: '참가자는 그대로 두고 모든 라운드와 점수를 지운 뒤 대기실로 돌아가요. 되돌릴 수 없어요.', ok: '초기화', danger: true })) && cmd('host:reset'),
+    },
+    newroom: {
+      label: '새 방 만들기', icon: 'door-open', danger: true,
+      run: async () => {
+        if (!(await confirmBox({ title: '새 방을 만들까요?', body: '새 방 코드가 생기고, 참가자는 새 QR로 다시 접속해야 해요. 지금 방의 점수는 사라져요.', ok: '새 방 만들기', danger: true }))) return;
+        store.del(KEY);
+        location.href = '/host?new';
+      },
+    },
+    settings: { label: '게임 설정', icon: 'settings-2', run: () => openSettings() },
+  };
+
+  function menuItems(s) {
+    const p = s.phase;
+    const paused = p === 'round' && s.round.pausedAt != null;
+    const main = [];
+    if (p === 'round') main.push(paused ? 'resume' : 'pause', 'close', 'cancel');
+    if (p === 'review') main.push('cancel');
+    if (p === 'lobby' || p === 'final') main.push('settings');
+    const game = [];
+    if (p !== 'final' && (p !== 'lobby' || s.roundNo > 0)) game.push('end');
+    if (s.roundNo > 0 || p === 'final') game.push('reset');
+    game.push('newroom');
+    return { main, game };
+  }
+
+  function renderMenu() {
+    const { main, game } = menuItems(state);
+    const btn = (k) => `<button role="menuitem" type="button" data-act="${k}" class="${ACTIONS[k].danger ? 'danger' : ''}">${icon(ACTIONS[k].icon)}${ACTIONS[k].label}</button>`;
+    $('#menu').innerHTML =
+      (main.length ? `<div class="hint">이번 라운드</div>${main.map(btn).join('')}<hr />` : '') + `<div class="hint">게임 전체</div>${game.map(btn).join('')}`;
+  }
+  function setMenu(open) {
+    $('#menu').classList.toggle('hidden', !open);
+    $('#menuBtn').setAttribute('aria-expanded', String(open));
+    if (open) {
+      renderMenu();
+      $('#menu button')?.focus();
+    }
+  }
+  $('#menuBtn').onclick = (e) => {
+    e.stopPropagation();
+    setMenu($('#menu').classList.contains('hidden'));
+  };
+  $('#menu').addEventListener('click', (e) => {
+    const k = e.target.closest('[data-act]')?.dataset.act;
+    if (!k) return;
+    setMenu(false);
+    ACTIONS[k].run();
+  });
+  document.addEventListener('click', (e) => {
+    if (!e.target.closest('.menu-wrap')) setMenu(false);
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') setMenu(false);
+  });
 
   // ---------- 설정 ----------
+  const dlg = $('#settings');
   function fillSettings(s) {
     $('#s-max').value = s.maxPlayers;
     $('#s-sec').value = s.roundSeconds;
     $('#s-rounds').value = s.rounds;
-    $('#s-diff').value = s.difficulty;
+    $$('input[name="diff"]').forEach((r) => (r.checked = r.value === s.difficulty));
     $('#s-custom').value = s.customPatterns.join(' ');
-    $('#s-bet').checked = s.betting;
-    $('#s-betsec').value = s.betSeconds;
     $('#customBox').classList.toggle('hidden', s.difficulty !== 'custom');
+    for (const [k, n] of Object.entries(state.poolSizes)) {
+      const el = $(`[data-pool="${k}"]`);
+      if (el) el.textContent = `초성 ${n}개`;
+    }
+    $('#settingsErr').textContent = '';
   }
-  $('#s-diff').addEventListener('change', () => $('#customBox').classList.toggle('hidden', $('#s-diff').value !== 'custom'));
+  function openSettings() {
+    if (!['lobby', 'final'].includes(state.phase)) return toast('설정은 대기실에서 바꿀 수 있어요.');
+    fillSettings(state.settings);
+    dlg.showModal();
+  }
+  $('#settingsLink').onclick = openSettings;
+  $('#diffChoices').addEventListener('change', () => $('#customBox').classList.toggle('hidden', $('input[name="diff"]:checked')?.value !== 'custom'));
+  dlg.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-step]');
+    if (b) {
+      const [id, d] = b.dataset.step.split(':');
+      $('#' + id).value = (Number($('#' + id).value) || 0) + Number(d);
+    }
+    if (e.target === dlg) dlg.close();
+  });
   const readSettings = () => ({
     maxPlayers: $('#s-max').value,
     roundSeconds: $('#s-sec').value,
     rounds: $('#s-rounds').value,
-    difficulty: $('#s-diff').value,
+    difficulty: $('input[name="diff"]:checked')?.value,
     customPatterns: $('#s-custom').value,
-    betting: $('#s-bet').checked,
-    betSeconds: $('#s-betsec').value,
   });
-  $('#settings').addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const r = await cmd('host:settings', readSettings());
-    $('#settingsMsg').textContent = r.error ? '' : '적용됨';
-    setTimeout(() => ($('#settingsMsg').textContent = ''), 2000);
-  });
-  $('#startBtn').onclick = async () => {
-    // 저장 안 한 설정도 시작 전에 적용
-    const r = await cmd('host:settings', readSettings());
-    if (!r.error) cmd('host:start');
+  $('#saveSettings').onclick = async () => {
+    const r = await emit('host:settings', readSettings());
+    if (r.error) return ($('#settingsErr').textContent = r.error);
+    dlg.close();
+    toast('설정을 저장했어요.');
   };
 
-  // ---------- 라운드 ----------
-  $('#closeBtn').onclick = () => confirm('지금 라운드를 마감할까요?') && cmd('host:close');
-  let tick;
-  let lastStage;
-  function renderRoundPlayers() {
-    const betting = remaining(state.round).stage === 'bet';
-    // 베팅 중에는 금액 대신 '걸었는지'만 보여준다
-    $('#roundPlayers').innerHTML = state.players
-      .map((p) => `<span class="chip ${p.connected ? '' : 'off'}">${esc(p.name)} <span class="n">${betting ? (p.betPlaced ? '✓' : '…') : p.count}</span></span>`)
-      .join('');
-    $('#roundHint').textContent = betting
-      ? `베팅 중 — 각자 이 초성으로 '나만 쓸 단어'를 몇 개 쓸지 겁니다 (${state.players.filter((p) => p.betPlaced).length}/${state.players.length}명). 금액은 결과 공개 때 공개됩니다.`
-      : '참가자가 쓴 단어는 마감 후 검토 단계에서 공개됩니다.';
+  $('#startBtn').onclick = () => cmd('host:start');
+
+  // ---------- 대기실 ----------
+  let lastCode = null;
+  const seenPlayers = new Set();
+  async function renderLobby(s) {
+    if (lastCode !== s.code) {
+      lastCode = s.code;
+      const info = await fetch('/api/info').then((r) => r.json());
+      $('#joinUrl').innerHTML = `${esc(info.baseUrl)}<wbr>/join/${esc(s.code)}`; // 줄바꿈은 /join/ 앞에서만
+      $('#otherUrls').textContent = info.lanUrls.length > 1 ? '접속이 안 되면: ' + info.lanUrls.slice(1).map((u) => `${u}/join/${s.code}`).join(' · ') : '';
+      $('#qr').innerHTML = await fetch('/api/qr/' + s.code).then((r) => r.text());
+      $('#codeKeys').innerHTML = [...s.code].map((c) => `<span class="key">${esc(c)}</span>`).join('');
+    }
+    const s2 = s.settings;
+    $('#summary').textContent = `${DIFF[s2.difficulty]} · ${s2.roundSeconds}초 · ${s2.rounds}라운드 · 최대 ${s2.maxPlayers}명`;
+    const mid = s.roundNo > 0;
+    $('#startBtn span').textContent = mid ? `${s.roundNo + 1}라운드 시작` : '게임 시작';
+    $('#startBtn').disabled = s.players.length === 0;
+    if (mid) {
+      // 라운드를 취소하고 돌아온 중간 대기실: 지금까지 순위
+      $('#rosterTitle').textContent = `중간 순위 · ${s.roundNo}/${s.settings.rounds}라운드`;
+      $('#pcount').textContent = `${s.players.length}명`;
+      $('#rosterBox').innerHTML = standingsHtml(s.players);
+      return;
+    }
+    $('#rosterTitle').textContent = '참가자';
+    $('#pcount').textContent = `${s.players.length} / ${s.settings.maxPlayers}`;
+    if (!s.players.length) {
+      $('#rosterBox').innerHTML = '<div class="roster-empty">첫 참가자를 기다리는 중이에요</div>';
+      return;
+    }
+    $('#rosterBox').innerHTML =
+      '<div class="roster">' +
+      s.players
+        .map((p) => {
+          const isNew = !seenPlayers.has(p.id);
+          seenPlayers.add(p.id);
+          return `<div class="player-tile ${p.connected ? '' : 'off'} ${isNew ? 'enter' : ''}">${avatar(p.name)}<span class="name">${esc(p.name)}</span><button class="kick" type="button" data-kick="${p.id}" aria-label="${esc(p.name)} 내보내기">${icon('x')}</button></div>`;
+        })
+        .join('') +
+      '</div>';
   }
+  $('#rosterBox').addEventListener('click', async (e) => {
+    const id = e.target.closest('[data-kick]')?.dataset.kick;
+    if (!id) return;
+    const p = state.players.find((x) => x.id === id);
+    if (await confirmBox({ title: `${p?.name || ''}님을 내보낼까요?`, body: '내보낸 사람은 다시 이름을 입력해 들어올 수 있어요.', ok: '내보내기', danger: true })) cmd('host:kick', { id });
+  });
+
+  function standingsHtml(players) {
+    const rows = players.map((p) => ({ name: p.name, score: p.total })).sort((a, b) => b.score - a.score);
+    const pos = ranks(rows);
+    return `<div class="standings">${rows
+      .map((r, i) => `<div class="stand-row ${pos[i] === 1 && r.score > 0 ? 'top' : ''}"><span class="rk num">${pos[i]}</span>${avatar(r.name)}<span class="nm">${esc(r.name)}</span><span class="pt">${r.score}</span></div>`)
+      .join('')}</div>`;
+  }
+
+  // ---------- 라운드 ----------
+  let tick;
+  let lastStage = null;
+  let lastPre = null;
+  const lastCounts = new Map();
   function runTimer() {
     clearInterval(tick);
     lastStage = null;
+    lastPre = null;
     const draw = () => {
       if (!state || state.phase !== 'round') return clearInterval(tick);
-      const t = remaining(state.round);
+      const r = state.round;
+      const t = remaining(r);
       if (t.stage === 'countdown') {
-        $('#pattern').innerHTML = `<span class="countdown">${t.pre}</span>`;
-        $('#timer').textContent = '';
+        if (lastPre !== t.pre) {
+          $('#glyphWrap').innerHTML = `<div><div class="count-num tick">${t.pre}</div><div class="count-cap">곧 초성이 나와요</div></div>`;
+          lastPre = t.pre;
+        }
+        $('#secs').textContent = Math.ceil(t.left / 1000);
       } else {
-        $('#pattern').textContent = state.round.pattern || '…';
-        $('#timer').textContent = (t.stage === 'bet' ? '베팅 ' : '') + Math.ceil(t.left / 1000) + '초';
+        if (lastStage !== 'write' && r.pattern) {
+          $('#glyphWrap').innerHTML = `<div class="glyph land" aria-live="polite">${esc(r.pattern)}</div>`;
+        } else if (!r.pattern) {
+          $('#glyphWrap').innerHTML = '';
+        }
+        $('#secs').textContent = Math.ceil(t.left / 1000);
       }
-      $('#bar').firstElementChild.style.width = t.frac * 100 + '%';
-      $('#bar').classList.toggle('low', t.left < 5000);
-      if (t.stage !== lastStage) renderRoundPlayers();
-      lastStage = t.stage;
+      if (r.pattern || t.stage === 'countdown') lastStage = t.stage;
+      $('#band').firstElementChild.style.transform = `scaleX(${t.frac})`;
+      const low = t.stage === 'write' && t.left < 10000;
+      $('#band').classList.toggle('low', low);
+      $('#clock').classList.toggle('low', low);
+      $('#pausedVeil').classList.toggle('hidden', !t.paused);
+      $('#pauseBtn').innerHTML = t.paused ? `${icon('play')}이어서 하기` : `${icon('pause')}일시정지`;
     };
     draw();
     tick = setInterval(draw, 200);
   }
+  $('#pauseBtn').onclick = () => cmd(state.round.pausedAt != null ? 'host:unpause' : 'host:pause');
+  $('#resumeBtn').onclick = () => cmd('host:unpause');
+  $('#cancelFromPause').onclick = () => ACTIONS.cancel.run();
+  $('#closeBtn').onclick = async () => {
+    if (await confirmBox({ title: '지금 마감할까요?', body: '남은 시간과 상관없이 입력을 닫고 검토로 넘어가요.', ok: '지금 마감' })) cmd('host:close');
+  };
 
-  // ---------- 검토 ----------
-  $('#onlyIssues').addEventListener('change', () => renderReview(state));
-  const needsLook = (r) => !r.inDict || r.challenges.length || r.decision !== null || r.aliases.length;
-
-  function renderReview(s) {
-    // 묶기 드롭다운을 고르는 도중이면 다시 그리지 않는다
-    if (document.activeElement && document.activeElement.matches('#reviewTable select')) return;
-    const all = s.review;
-    const rows = $('#onlyIssues').checked ? all.filter(needsLook) : all;
-    $('#reviewTitle').textContent = `${s.round.no}라운드 · ${s.round.pattern} — 단어 ${all.length}개`;
-    $('#reviewCount').textContent = `${rows.length}개 표시 · 사전 X ${all.filter((r) => !r.inDict).length} · 이의 ${all.filter((r) => r.challenges.length).length}`;
-    const words = all.map((r) => r.word);
-    const btn = (r, v, label, cls) =>
-      `<button class="btn tiny ${r.decision === v ? cls : ''}" data-decide="${esc(r.word)}" data-v="${v}">${label}</button>`;
-    $('#reviewTable').innerHTML = rows.length
-      ? '<tr><th>단어</th><th>쓴 사람</th><th>사전</th><th>이의</th><th>판정</th><th>같은 단어로 묶기</th></tr>' +
-        rows
-          .map(
-            (r) => `<tr>
-          <td><b style="font-size:20px">${esc(r.word)}</b> ${r.accepted ? '<span class="tag good">인정</span>' : '<span class="tag bad">기각</span>'}
-            ${r.aliases.map((a) => `<div class="small muted">= ${esc(a)} <button class="btn tiny" data-unmerge="${esc(a)}" title="묶음 풀기">풀기</button></div>`).join('')}</td>
-          <td class="small"><b>${r.count}명</b> ${r.players.map(esc).join(', ')}</td>
-          <td>${r.inDict ? '<span class="tag good">O</span>' : '<span class="tag warn">X</span>'}</td>
-          <td>${r.challenges.length ? `<span class="tag bad" title="${r.challenges.map(esc).join(', ')}">⚑ ${r.challenges.length}</span>` : ''}</td>
-          <td><div class="row" style="gap:4px;flex-wrap:nowrap">${btn(r, true, '인정', 'on-good')}${btn(r, false, '기각', 'on-bad')}${r.decision !== null ? `<button class="btn tiny" data-decide="${esc(r.word)}" data-v="null">사전대로</button>` : ''}</div></td>
-          <td><select data-merge="${esc(r.word)}" aria-label="${esc(r.word)}을(를) 묶을 대표 단어"><option value="">—</option>${words
-            .filter((w) => w !== r.word)
-            .map((w) => `<option>${esc(w)}</option>`)
-            .join('')}</select></td>
-        </tr>`,
-          )
-          .join('')
-      : '<tr><td class="muted">확인이 필요한 단어가 없습니다. 바로 결과를 공개해도 됩니다.</td></tr>';
+  // 단어 수가 늘어난 사람만 살짝 튀어오르고 +1이 떠오른다. 단어 내용은 보여주지 않는다.
+  function renderActivity(s) {
+    const box = $('#activity');
+    const existing = new Map($$('.act', box).map((el) => [el.dataset.id, el]));
+    for (const p of s.players) {
+      let el = existing.get(p.id);
+      if (!el) {
+        el = document.createElement('div');
+        el.className = 'act';
+        el.dataset.id = p.id;
+        el.innerHTML = `${avatar(p.name)}<span>${esc(p.name)}</span><span class="n num"></span>`;
+        box.appendChild(el);
+      }
+      existing.delete(p.id);
+      el.classList.toggle('off', !p.connected);
+      el.querySelector('.n').textContent = p.count;
+      const prev = lastCounts.get(p.id) ?? p.count;
+      if (p.count > prev) {
+        el.classList.remove('bump');
+        void el.offsetWidth;
+        el.classList.add('bump');
+        const plus = document.createElement('span');
+        plus.className = 'plus1';
+        plus.textContent = `+${p.count - prev}`;
+        el.appendChild(plus);
+        setTimeout(() => plus.remove(), 950);
+      }
+      lastCounts.set(p.id, p.count);
+    }
+    for (const el of existing.values()) el.remove();
   }
 
-  $('#reviewTable').addEventListener('click', (e) => {
+  // ---------- 검토 ----------
+  const needsLook = (r) => !r.inDict || r.challenges.length || r.decision !== null || r.aliases.length || pinned.has(r.word);
+
+  function renderReview(s) {
+    if (document.activeElement && document.activeElement.matches('#issues select')) return; // 고르는 중엔 다시 그리지 않음
+    const all = s.review;
+    const issues = all.filter(needsLook);
+    $('#reviewTitle').innerHTML = `${s.round.no}라운드 검토 <span class="g">${esc(s.round.pattern)}</span>`;
+    $('#issueCount').textContent = issues.length;
+    $('#allCount').textContent = all.length;
+    const words = all.map((r) => r.word);
+    $('#issues').innerHTML = issues.length
+      ? `<div class="issue-list">${issues
+          .map((r) => {
+            const seg = `<div class="seg" role="group" aria-label="${esc(r.word)} 판정">
+              <button type="button" data-decide="${esc(r.word)}" data-v="true" class="${r.accepted ? 'on-ok' : ''}" aria-pressed="${r.accepted}">${icon('check')}인정</button>
+              <button type="button" data-decide="${esc(r.word)}" data-v="false" class="${!r.accepted ? 'on-no' : ''}" aria-pressed="${!r.accepted}">${icon('ban')}기각</button></div>`;
+            const merge = `<select class="merge-sel" data-merge="${esc(r.word)}" aria-label="${esc(r.word)}를 같은 단어로 묶기"><option value="">같은 단어로 묶기</option>${words
+              .filter((w) => w !== r.word)
+              .map((w) => `<option>${esc(w)}</option>`)
+              .join('')}</select>`;
+            const tags = [
+              !r.inDict ? `<span class="tag miss">사전에 없음</span>` : '',
+              r.challenges.length ? `<span class="tag flag" title="${esc(r.challenges.join(', '))}">${icon('flag')}이의 ${r.challenges.length}</span>` : '',
+              r.decision !== null ? `<span class="tag ${r.decision ? 'ok' : 'no'}">사회자 ${r.decision ? '인정' : '기각'}</span> <button class="btn btn-ghost btn-sm" type="button" data-decide="${esc(r.word)}" data-v="null">사전대로</button>` : '',
+            ].join('');
+            const aliases = r.aliases.map((a) => `<span class="tag ok">= ${esc(a)} <button type="button" class="btn-sm" style="border:0;background:none;color:inherit;padding:0" data-unmerge="${esc(a)}" aria-label="${esc(a)} 묶음 풀기">${icon('x')}</button></span>`).join('');
+            return `<div class="issue"><span class="w">${esc(r.word)}</span><div class="acts">${seg}${merge}</div>
+              <div class="meta">${tags}${aliases}<span>${r.count}명: ${r.players.map(esc).join(', ')}</span></div></div>`;
+          })
+          .join('')}</div>`
+      : `<div class="empty-note">${icon('circle-check')}모든 단어가 사전에 있고 이의도 없어요. 바로 결과를 공개해도 됩니다.</div>`;
+    $('#cloud').innerHTML = all
+      .slice()
+      .sort((a, b) => b.count - a.count || a.word.localeCompare(b.word, 'ko'))
+      .map((r) => `<button type="button" class="wchip ${r.accepted ? '' : 'rej'} ${pinned.has(r.word) ? 'pinned' : ''}" data-pin="${esc(r.word)}" aria-pressed="${pinned.has(r.word)}">${esc(r.word)}${r.count > 1 ? `<span class="x">${r.count}</span>` : ''}</button>`)
+      .join('');
+  }
+  $('#issues').addEventListener('click', (e) => {
     const d = e.target.closest('[data-decide]');
     if (d) return cmd('host:decide', { word: d.dataset.decide, value: JSON.parse(d.dataset.v) });
     const u = e.target.closest('[data-unmerge]');
     if (u) return cmd('host:unmerge', { alias: u.dataset.unmerge });
   });
-  $('#reviewTable').addEventListener('change', async (e) => {
+  $('#issues').addEventListener('change', async (e) => {
     const sel = e.target.closest('[data-merge]');
     if (!sel || !sel.value) return;
     const alias = sel.dataset.merge;
@@ -161,85 +335,179 @@
     await cmd('host:merge', { alias, canonical });
     renderReview(state);
   });
+  $('#cloud').addEventListener('click', (e) => {
+    const w = e.target.closest('[data-pin]')?.dataset.pin;
+    if (!w) return;
+    pinned.has(w) ? pinned.delete(w) : pinned.add(w);
+    renderReview(state);
+  });
   $('#revealBtn').onclick = () => cmd('host:reveal');
 
   // ---------- 공개 ----------
-  function renderReveal(s) {
+  function renderReveal(s, animateFrom = Infinity) {
     const res = s.result;
     if (revealRound !== s.round.no) {
       revealRound = s.round.no;
       revealed = 0;
+      animateFrom = 0;
     }
     const n = res.rows.length;
     const pos = ranks(res.rows);
-    $('#revealTitle').textContent = `${s.round.no}라운드 결과 · ${res.pattern}`;
-    // 낮은 점수부터 한 명씩 공개 → 1등이 마지막
-    $('#revealRows').innerHTML = res.rows
-      .map((r, i) => {
-        const hidden = i < n - revealed;
-        const words = r.words
-          .map((w) => `<span class="w ${w.status}">${esc(w.word)}${w.status === 'dup' ? `<sup>×${res.byWord[w.canonical].length}</sup>` : ''}</span>`)
-          .join('');
-        const bet = !res.betting
-          ? ''
-          : r.bet === 0
-            ? '<span class="tag">베팅 0</span>'
-            : `<span class="tag ${r.bonus > 0 ? 'good' : 'bad'}">베팅 ${r.bet} ${r.bonus > 0 ? '성공' : '실패'} ${signed(r.bonus)}</span>`;
-        return `<div class="rank ${hidden ? 'hidden' : ''}"><div class="pos">${pos[i]}</div><div><b>${esc(r.name)}</b> ${bet}<div>${words || '<span class="muted small">단어 없음</span>'}</div></div><div class="score ${r.score < 0 ? 'neg' : ''}">${signed(r.score)}</div></div>`;
-      })
-      .join('') || '<p class="muted">이번 라운드에 제출된 단어가 없습니다.</p>';
-    $('#stepBtn').disabled = $('#allBtn').disabled = revealed >= n;
-    $('#examples').textContent = res.examples.length ? `아무도 안 쓴 단어: ${res.examples.join(', ')}` : '';
-    $('#nextBtn').textContent = s.lastRound ? '최종 결과 →' : `${s.round.no + 1}라운드 시작 →`;
+    const totals = Object.fromEntries(s.players.map((p) => [p.id, p.total]));
+    $('#revealTitle').innerHTML = `${s.round.no}라운드 결과 <span class="g">${esc(res.pattern)}</span>`;
+    $('#rows').classList.toggle('two', n > 8);
+    const allShown = revealed >= n;
+    // 점수가 낮은 사람부터 한 명씩 → 1등이 마지막
+    if (allShown && animateFrom !== Infinity) scrollTo({ top: 0, behavior: 'smooth' });
+    $('#rows').innerHTML =
+      res.rows
+        .map((r, i) => {
+          const shown = i >= n - revealed;
+          const words = r.words
+            .map((w) => {
+              if (w.status === 'dup') {
+                const others = res.byWord[w.canonical].filter((x) => x !== r.name);
+                return `<span class="sw dup" title="${esc(others.join(', '))}도 씀"><span class="t">${esc(w.word)}</span><span class="with">${others.slice(0, 4).map((o) => avatar(o, 'sm')).join('')}</span></span>`;
+              }
+              return `<span class="sw ${w.status}"><span class="t">${esc(w.word)}</span></span>`;
+            })
+            .join('');
+          const fresh = shown && i === n - revealed && animateFrom !== Infinity;
+          return `<div class="rrow ${shown ? 'shown' : 'veiled'} ${allShown && pos[i] === 1 && r.score > 0 ? 'first' : ''}" ${fresh ? 'data-fresh' : ''} style="${shown && !fresh ? 'animation:none' : ''}">
+            <span class="rk">${pos[i]}</span>${avatar(r.name, 'lg')}
+            <div><div class="who"><b>${esc(r.name)}</b><span>누적 ${totals[r.id] ?? 0}점</span></div><div class="words">${words || '<span style="color:var(--fg-3);font-weight:600">적은 단어가 없어요</span>'}</div></div>
+            <span class="pts ${r.score ? '' : 'zero'}" data-score="${r.score}">${fresh ? 0 : r.score}</span></div>`;
+        })
+        .join('') || '<div class="empty-note">이번 라운드에 제출된 단어가 없어요.</div>';
+    const fresh = $('[data-fresh] .pts');
+    if (fresh) {
+      countUp(fresh, Number(fresh.dataset.score));
+      // 아래쪽(낮은 순위)부터 공개되므로 방금 공개한 줄이 화면 안에 오게 한다
+      $('[data-fresh]').scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+    }
+    $('#stepBtn').classList.toggle('hidden', allShown);
+    $('#allBtn').classList.toggle('hidden', allShown);
+    $('#nextBtn').classList.toggle('hidden', !allShown);
+    $('#nextBtn').innerHTML = s.lastRound ? `${icon('trophy')}최종 순위 보기` : `${icon('play')}${s.round.no + 1}라운드 시작`;
+    $('#missed').innerHTML = allShown && res.examples.length ? `아무도 안 쓴 단어: <b>${res.examples.map(esc).join(', ')}</b>` : '';
   }
-  $('#stepBtn').onclick = () => {
+  function step() {
+    if (!state?.result || revealed >= state.result.rows.length) return;
     revealed++;
-    renderReveal(state);
-  };
+    renderReveal(state, revealed);
+  }
+  $('#stepBtn').onclick = step;
   $('#allBtn').onclick = () => {
     revealed = state.result.rows.length;
     renderReveal(state);
+    scrollTo({ top: 0, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); // 1등부터 보이게
   };
   $('#reopenBtn').onclick = () => cmd('host:reopen');
   $('#nextBtn').onclick = () => cmd(state.lastRound ? 'host:finish' : 'host:start');
-  $('#resetBtn').onclick = () => cmd('host:reset');
+  document.addEventListener('keydown', (e) => {
+    if (state?.phase !== 'reveal' || e.target.closest('input, select, textarea, dialog')) return;
+    if (e.key === ' ' || e.key === 'ArrowRight') {
+      e.preventDefault();
+      if (revealed < state.result.rows.length) step();
+    }
+  });
+
+  // ---------- 최종 ----------
+  let confettiDone = false;
+  function renderFinal(s) {
+    const rows = s.players.map((p) => ({ name: p.name, score: p.total })).sort((a, b) => b.score - a.score);
+    const pos = ranks(rows);
+    const top = rows.slice(0, 3);
+    const order = [1, 0, 2].filter((i) => top[i]);
+    $('#podium').innerHTML = order
+      .map((i) => `<div class="pod r${pos[i]}">${avatar(top[i].name, 'xl')}<div class="nm">${esc(top[i].name)}</div><div class="pt">${top[i].score}점</div><div class="block">${pos[i]}</div></div>`)
+      .join('');
+    $('#rest').innerHTML = rows
+      .slice(3)
+      .map((r, j) => `<div class="stand-row"><span class="rk num">${pos[j + 3]}</span>${avatar(r.name)}<span class="nm">${esc(r.name)}</span><span class="pt">${r.score}</span></div>`)
+      .join('');
+    if (!confettiDone && rows.length) {
+      confettiDone = true;
+      confetti();
+    }
+  }
+  $('#againBtn').onclick = () => cmd('host:reset');
+
+  // 최종 순위 때 한 번만 터지는 색종이 (드문 순간에만 쓰는 연출)
+  function confetti() {
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const c = $('#confetti');
+    c.classList.remove('hidden');
+    const ctx = c.getContext('2d');
+    const dpr = Math.min(2, devicePixelRatio || 1);
+    c.width = innerWidth * dpr;
+    c.height = innerHeight * dpr;
+    ctx.scale(dpr, dpr);
+    const colors = ['#ffc83d', '#ffffff', '#ff6b5e', '#3fd6a4', '#9aa6ff'];
+    const parts = Array.from({ length: 160 }, () => ({
+      x: innerWidth / 2 + (Math.random() - 0.5) * 200,
+      y: innerHeight * 0.35,
+      vx: (Math.random() - 0.5) * 16,
+      vy: -Math.random() * 16 - 6,
+      r: Math.random() * Math.PI,
+      vr: (Math.random() - 0.5) * 0.3,
+      w: 8 + Math.random() * 8,
+      h: 4 + Math.random() * 6,
+      c: colors[(Math.random() * colors.length) | 0],
+    }));
+    const t0 = performance.now();
+    const frame = (t) => {
+      ctx.clearRect(0, 0, innerWidth, innerHeight);
+      for (const p of parts) {
+        p.vy += 0.35;
+        p.vx *= 0.99;
+        p.x += p.vx;
+        p.y += p.vy;
+        p.r += p.vr;
+        ctx.save();
+        ctx.translate(p.x, p.y);
+        ctx.rotate(p.r);
+        ctx.fillStyle = p.c;
+        ctx.fillRect(-p.w / 2, -p.h / 2, p.w, p.h);
+        ctx.restore();
+      }
+      if (t - t0 < 4000) requestAnimationFrame(frame);
+      else c.classList.add('hidden');
+    };
+    requestAnimationFrame(frame);
+  }
 
   // ---------- 상태 수신 ----------
-  socket.on('state', async (s) => {
+  socket.on('state', (s) => {
     const prev = state;
     state = s;
-    $('#phaseLabel').textContent = PHASE[s.phase] + (s.round && s.phase !== 'lobby' ? ` · ${s.round.no}/${s.settings.rounds}라운드` : '');
-    $('#dictInfo').textContent = `사전 ${s.dictSize.toLocaleString()}단어`;
-    if (!settingsFilled || s.phase === 'final') {
-      fillSettings(s.settings);
-      settingsFilled = true;
-    }
-    for (const k of ['easy', 'normal', 'hard', 'three']) {
-      const o = $(`#s-diff option[value="${k}"]`);
-      o.textContent = o.textContent.replace(/ · 초성 \d+개$/, '') + ` · 초성 ${s.poolSizes[k]}개`;
-    }
+    setRoster(s.players);
+    const p = s.phase;
+    $('#codePill').classList.remove('hidden');
+    $('#codePill').innerHTML = `${icon('users')}<b>${s.players.length}</b>명 · 코드 <b>${esc(s.code)}</b>`;
+    const inGame = s.round && ['round', 'review', 'reveal'].includes(p);
+    $('#roundPill').classList.toggle('hidden', !inGame);
+    if (inGame) $('#roundPill').innerHTML = `라운드 <b class="num">${s.round.no} / ${s.settings.rounds}</b>`;
+    if (!$('#menu').classList.contains('hidden')) renderMenu();
+    if (p !== 'round') $('#pausedVeil').classList.add('hidden');
+    if (p !== 'final') confettiDone = false;
+    if (p !== 'review') pinned.clear();
 
-    switch (s.phase) {
-      case 'lobby': {
+    switch (p) {
+      case 'lobby':
         show('lobby');
-        if (!prev || prev.code !== s.code) {
-          const info = await fetch('/api/info').then((r) => r.json());
-          $('#joinUrl').textContent = `${info.baseUrl}/join/${s.code}`;
-          $('#otherUrls').textContent = info.lanUrls.length > 1 ? '다른 주소: ' + info.lanUrls.slice(1).map((u) => `${u}/join/${s.code}`).join(' · ') : '';
-          $('#qr').innerHTML = await fetch('/api/qr/' + s.code).then((r) => r.text());
-          $('#roomCode').textContent = s.code;
-        }
-        $('#pcount').textContent = `${s.players.length} / ${s.settings.maxPlayers}`;
-        $('#lobbyPlayers').innerHTML =
-          s.players.map((p) => `<span class="chip ${p.connected ? '' : 'off'}">${esc(p.name)}<button data-kick="${p.id}" aria-label="${esc(p.name)} 내보내기">×</button></span>`).join('') ||
-          '<span class="muted">아직 아무도 없어요</span>';
+        renderLobby(s);
         break;
-      }
       case 'round':
         show('round');
-        $('#roundLabel').textContent = `${s.round.no} / ${s.settings.rounds} 라운드 · 참가 코드 ${s.code}`;
-        if (prev?.phase !== 'round' || prev?.round?.no !== s.round.no) runTimer();
-        renderRoundPlayers();
+        if (prev?.phase !== 'round' || prev?.round?.no !== s.round.no) {
+          lastCounts.clear();
+          $('#activity').innerHTML = '';
+          runTimer();
+        } else if (!prev.round.pattern && s.round.pattern) {
+          lastStage = null; // 초성이 막 도착했으면 등장 연출
+        }
+        renderActivity(s);
         break;
       case 'review':
         show('review');
@@ -249,20 +517,10 @@
         show('reveal');
         renderReveal(s);
         break;
-      case 'final': {
+      case 'final':
         show('final');
-        const rows = s.players.map((p) => ({ name: p.name, score: p.total })).sort((a, b) => b.score - a.score);
-        const pos = ranks(rows);
-        $('#finalRank').innerHTML = rows
-          .map((r, i) => `<div class="rank"><div class="pos">${pos[i]}</div><div><b style="font-size:22px">${esc(r.name)}</b></div><div class="score">${r.score}</div></div>`)
-          .join('');
+        renderFinal(s);
         break;
-      }
     }
-  });
-
-  $('#lobbyPlayers').addEventListener('click', (e) => {
-    const id = e.target.closest('[data-kick]')?.dataset.kick;
-    if (id && confirm('이 참가자를 내보낼까요?')) cmd('host:kick', { id });
   });
 })();

@@ -60,13 +60,13 @@ function createServer({ port = 0, dict = dictionary.load(), logDir = path.join(_
   }
 
   // 라운드 안의 시점마다 상태를 다시 보낸다:
-  //   betStartsAt (초성 공개·베팅 시작) → startsAt (쓰기 시작) → endsAt+유예 (마감)
+  //   startsAt (초성 공개·쓰기 시작) → endsAt+유예 (마감). 일시정지 중에는 멈춘다.
   function schedule(room) {
     clearTimeout(timers.get(room.code));
-    if (room.phase !== 'round') return;
+    if (room.phase !== 'round' || room.round.pausedAt != null) return;
     const r = room.round;
     const now = Date.now();
-    const next = [r.betStartsAt, r.startsAt, r.endsAt + GRACE_MS].find((t) => t > now) ?? now;
+    const next = [r.startsAt, r.endsAt + GRACE_MS].find((t) => t > now) ?? now;
     timers.set(
       room.code,
       setTimeout(() => {
@@ -91,12 +91,25 @@ function createServer({ port = 0, dict = dictionary.load(), logDir = path.join(_
 
   io.on('connection', (socket) => {
     const reply = (ack, v) => typeof ack === 'function' && ack(v);
+    // 모든 이벤트 공통: 인자가 객체가 아니면(null·문자열 등) 빈 객체로, 처리 중 예외는 그 요청만 실패시킨다.
+    // 잘못된 메시지 하나로 서버 전체가 죽지 않게 한다.
+    const on = (ev, fn) =>
+      socket.on(ev, (arg, ack) => {
+        if (typeof arg === 'function') [arg, ack] = [undefined, arg];
+        if (process.env.DEBUG_ARGS && (arg === null || typeof arg !== 'object')) console.error('ARG', ev, JSON.stringify(arg));
+        try {
+          fn(arg && typeof arg === 'object' ? arg : {}, ack);
+        } catch (e) {
+          if (!quiet) console.error(`[${ev}]`, e);
+          reply(ack, { error: '서버에서 처리하지 못했습니다. 다시 시도해 주세요.' });
+        }
+      });
     const hostRoom = () => (socket.data.role === 'host' ? rooms.get(socket.data.code) : null);
     const playerRoom = () => (socket.data.role === 'player' ? rooms.get(socket.data.code) : null);
 
-    socket.on('time', (_, ack) => reply(ack, Date.now()));
+    on('time', (_, ack) => reply(ack, Date.now()));
 
-    socket.on('host:create', (settings, ack) => {
+    on('host:create', (settings, ack) => {
       const room = new Room({ code: newCode(), dict, settings: {} });
       if (settings) room.updateSettings(settings);
       rooms.set(room.code, room);
@@ -106,7 +119,7 @@ function createServer({ port = 0, dict = dictionary.load(), logDir = path.join(_
       broadcast(room);
     });
 
-    socket.on('host:resume', ({ code, hostToken } = {}, ack) => {
+    on('host:resume', ({ code, hostToken } = {}, ack) => {
       const room = rooms.get(String(code || '').toUpperCase());
       if (!room || room.hostToken !== hostToken) return reply(ack, { error: '방을 찾을 수 없습니다.' });
       socket.data = { role: 'host', code: room.code };
@@ -117,7 +130,7 @@ function createServer({ port = 0, dict = dictionary.load(), logDir = path.join(_
 
     // 사회자 명령: 결과를 그대로 돌려주고 바뀐 상태를 모두에게 보낸다
     const hostCmd = (event, fn) =>
-      socket.on(event, (arg, ack) => {
+      on(event, (arg, ack) => {
         const room = hostRoom();
         if (!room) return reply(ack, { error: '사회자 권한이 없습니다.' });
         const r = fn(room, arg || {}) || { ok: true };
@@ -140,6 +153,9 @@ function createServer({ port = 0, dict = dictionary.load(), logDir = path.join(_
     });
     hostCmd('host:reopen', (room) => room.reopen());
     hostCmd('host:finish', (room) => room.finish());
+    hostCmd('host:pause', (room) => room.pause(Date.now()));
+    hostCmd('host:unpause', (room) => room.resume(Date.now()));
+    hostCmd('host:cancel', (room) => room.cancelRound());
     hostCmd('host:reset', (room) => room.resetGame());
     hostCmd('host:kick', (room, { id }) => {
       room.kick(id);
@@ -153,7 +169,7 @@ function createServer({ port = 0, dict = dictionary.load(), logDir = path.join(_
       }
     });
 
-    socket.on('player:join', ({ code, name, token } = {}, ack) => {
+    on('player:join', ({ code, name, token } = {}, ack) => {
       const room = rooms.get(String(code || '').trim().toUpperCase());
       if (!room) return reply(ack, { error: '없는 방 코드입니다.' });
       const r = room.join({ name, playerToken: token });
@@ -165,7 +181,7 @@ function createServer({ port = 0, dict = dictionary.load(), logDir = path.join(_
       broadcast(room);
     });
 
-    socket.on('player:submit', ({ text } = {}, ack) => {
+    on('player:submit', ({ text } = {}, ack) => {
       const room = playerRoom();
       if (!room) return reply(ack, { error: '방에 들어와 있지 않습니다.' });
       const r = room.submit(socket.data.pid, text, Date.now());
@@ -173,15 +189,7 @@ function createServer({ port = 0, dict = dictionary.load(), logDir = path.join(_
       if (!r.error) broadcast(room);
     });
 
-    socket.on('player:bet', ({ amount } = {}, ack) => {
-      const room = playerRoom();
-      if (!room) return reply(ack, { error: '방에 들어와 있지 않습니다.' });
-      const r = room.placeBet(socket.data.pid, amount, Date.now());
-      reply(ack, r);
-      if (!r.error) broadcast(room);
-    });
-
-    socket.on('player:remove', ({ word } = {}, ack) => {
+    on('player:remove', ({ word } = {}, ack) => {
       const room = playerRoom();
       if (!room) return reply(ack, { error: '방에 들어와 있지 않습니다.' });
       const r = room.removeWord(socket.data.pid, String(word), Date.now());
@@ -189,7 +197,7 @@ function createServer({ port = 0, dict = dictionary.load(), logDir = path.join(_
       if (!r.error) broadcast(room);
     });
 
-    socket.on('player:challenge', ({ word } = {}, ack) => {
+    on('player:challenge', ({ word } = {}, ack) => {
       const room = playerRoom();
       if (!room) return reply(ack, { error: '방에 들어와 있지 않습니다.' });
       const r = room.challenge(socket.data.pid, String(word));
