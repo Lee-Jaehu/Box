@@ -443,7 +443,7 @@
     c.width = innerWidth * dpr;
     c.height = innerHeight * dpr;
     ctx.scale(dpr, dpr);
-    const colors = ['#ffc83d', '#ffffff', '#ff6b5e', '#3fd6a4', '#9aa6ff'];
+    const colors = ['#ffc83d', '#ffffff', '#3fd6a4', '#9aa6ff', '#5ec8ff'];
     const parts = Array.from({ length: 160 }, () => ({
       x: innerWidth / 2 + (Math.random() - 0.5) * 200,
       y: innerHeight * 0.35,

@@ -1,0 +1,1055 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-01T00:00:00Z",
+  "title": "Design System: 초성 게임",
+  "extensions": {
+    "colorMeta": {
+      "cobalt-950": {
+        "role": "primary",
+        "displayName": "Night Cobalt",
+        "tonalRamp": [
+          "#0a1060",
+          "#101a8f",
+          "#1724b3",
+          "#1f30cf",
+          "#3044e6",
+          "#4b5ff2",
+          "#9aa6ff",
+          "#e3e7ff"
+        ]
+      },
+      "cobalt-800": {
+        "role": "primary",
+        "displayName": "Stage Cobalt",
+        "tonalRamp": [
+          "#0a1060",
+          "#101a8f",
+          "#1724b3",
+          "#1f30cf",
+          "#3044e6",
+          "#4b5ff2",
+          "#9aa6ff",
+          "#e3e7ff"
+        ]
+      },
+      "cobalt-700": {
+        "role": "primary",
+        "displayName": "Ink Cobalt",
+        "tonalRamp": [
+          "#0a1060",
+          "#101a8f",
+          "#1724b3",
+          "#1f30cf",
+          "#3044e6",
+          "#4b5ff2",
+          "#9aa6ff",
+          "#e3e7ff"
+        ]
+      },
+      "cobalt-600": {
+        "role": "primary",
+        "displayName": "Bright Cobalt",
+        "tonalRamp": [
+          "#0a1060",
+          "#101a8f",
+          "#1724b3",
+          "#1f30cf",
+          "#3044e6",
+          "#4b5ff2",
+          "#9aa6ff",
+          "#e3e7ff"
+        ]
+      },
+      "cobalt-300": {
+        "role": "primary",
+        "displayName": "Cobalt Mist",
+        "tonalRamp": [
+          "#0a1060",
+          "#101a8f",
+          "#1724b3",
+          "#1f30cf",
+          "#3044e6",
+          "#4b5ff2",
+          "#9aa6ff",
+          "#e3e7ff"
+        ]
+      },
+      "cobalt-100": {
+        "role": "primary",
+        "displayName": "Cobalt Mist Fill",
+        "tonalRamp": [
+          "#0a1060",
+          "#101a8f",
+          "#1724b3",
+          "#1f30cf",
+          "#3044e6",
+          "#4b5ff2",
+          "#9aa6ff",
+          "#e3e7ff"
+        ]
+      },
+      "cobalt-50": {
+        "role": "primary",
+        "displayName": "Cobalt Wash",
+        "tonalRamp": [
+          "#0a1060",
+          "#101a8f",
+          "#1724b3",
+          "#1f30cf",
+          "#3044e6",
+          "#4b5ff2",
+          "#9aa6ff",
+          "#e3e7ff"
+        ]
+      },
+      "stage-glow": {
+        "role": "primary",
+        "displayName": "Floodlight Blue",
+        "canonical": "oklch(47.9% 0.232 269.1)",
+        "tonalRamp": [
+          "#030033",
+          "#0f007b",
+          "#1f1dbe",
+          "#364de8",
+          "#5a7cfe",
+          "#8daafe",
+          "#bfd0ff",
+          "#e8eefe"
+        ]
+      },
+      "stage-fg": {
+        "role": "neutral",
+        "displayName": "Stage White",
+        "tonalRamp": [
+          "#0b0b0b",
+          "#262626",
+          "#454545",
+          "#666666",
+          "#898989",
+          "#aeaeae",
+          "#d1d1d1",
+          "#eeeeee"
+        ]
+      },
+      "stage-fg-2": {
+        "role": "neutral",
+        "displayName": "Haze Periwinkle",
+        "canonical": "oklch(86.8% 0.066 278.3)",
+        "tonalRamp": [
+          "#070526",
+          "#202246",
+          "#3d4168",
+          "#5d628c",
+          "#8086b1",
+          "#a4aad8",
+          "#c7cdfc",
+          "#eaedff"
+        ]
+      },
+      "stage-fg-3": {
+        "role": "neutral",
+        "displayName": "Dim Periwinkle",
+        "canonical": "oklch(81.2% 0.095 278.1)",
+        "tonalRamp": [
+          "#080030",
+          "#1e1e53",
+          "#3a3e77",
+          "#5a609c",
+          "#7c83c2",
+          "#a0a8ea",
+          "#c6cdff",
+          "#eaedfe"
+        ]
+      },
+      "stage-surface": {
+        "role": "neutral",
+        "displayName": "Glass Layer",
+        "tonalRamp": [
+          "rgba(255, 255, 255, 0.04)",
+          "rgba(255, 255, 255, 0.07)",
+          "rgba(255, 255, 255, 0.1)",
+          "rgba(255, 255, 255, 0.12)",
+          "rgba(255, 255, 255, 0.16)",
+          "rgba(255, 255, 255, 0.24)",
+          "rgba(255, 255, 255, 0.4)",
+          "rgba(255, 255, 255, 0.6)"
+        ]
+      },
+      "stage-surface-2": {
+        "role": "neutral",
+        "displayName": "Glass Layer Raised",
+        "tonalRamp": [
+          "rgba(255, 255, 255, 0.04)",
+          "rgba(255, 255, 255, 0.07)",
+          "rgba(255, 255, 255, 0.1)",
+          "rgba(255, 255, 255, 0.12)",
+          "rgba(255, 255, 255, 0.16)",
+          "rgba(255, 255, 255, 0.24)",
+          "rgba(255, 255, 255, 0.4)",
+          "rgba(255, 255, 255, 0.6)"
+        ]
+      },
+      "stage-edge": {
+        "role": "neutral",
+        "displayName": "Glass Edge",
+        "tonalRamp": [
+          "rgba(255, 255, 255, 0.04)",
+          "rgba(255, 255, 255, 0.07)",
+          "rgba(255, 255, 255, 0.1)",
+          "rgba(255, 255, 255, 0.12)",
+          "rgba(255, 255, 255, 0.16)",
+          "rgba(255, 255, 255, 0.24)",
+          "rgba(255, 255, 255, 0.4)",
+          "rgba(255, 255, 255, 0.6)"
+        ]
+      },
+      "stage-collided": {
+        "role": "neutral",
+        "displayName": "Collided Glass",
+        "tonalRamp": [
+          "rgba(255, 255, 255, 0.04)",
+          "rgba(255, 255, 255, 0.07)",
+          "rgba(255, 255, 255, 0.1)",
+          "rgba(255, 255, 255, 0.12)",
+          "rgba(255, 255, 255, 0.16)",
+          "rgba(255, 255, 255, 0.24)",
+          "rgba(255, 255, 255, 0.4)",
+          "rgba(255, 255, 255, 0.6)"
+        ]
+      },
+      "stage-rejected": {
+        "role": "neutral",
+        "displayName": "Coral Glass",
+        "tonalRamp": [
+          "rgba(255, 107, 94, 0.04)",
+          "rgba(255, 107, 94, 0.07)",
+          "rgba(255, 107, 94, 0.1)",
+          "rgba(255, 107, 94, 0.12)",
+          "rgba(255, 107, 94, 0.16)",
+          "rgba(255, 107, 94, 0.24)",
+          "rgba(255, 107, 94, 0.4)",
+          "rgba(255, 107, 94, 0.6)"
+        ]
+      },
+      "stage-well": {
+        "role": "neutral",
+        "displayName": "Cobalt Well",
+        "tonalRamp": [
+          "rgba(10, 16, 96, 0.04)",
+          "rgba(10, 16, 96, 0.07)",
+          "rgba(10, 16, 96, 0.1)",
+          "rgba(10, 16, 96, 0.12)",
+          "rgba(10, 16, 96, 0.16)",
+          "rgba(10, 16, 96, 0.24)",
+          "rgba(10, 16, 96, 0.4)",
+          "rgba(10, 16, 96, 0.6)"
+        ]
+      },
+      "gold": {
+        "role": "secondary",
+        "displayName": "Prize Gold",
+        "canonical": "oklch(85.9% 0.158 85.8)",
+        "tonalRamp": [
+          "#110a00",
+          "#322401",
+          "#584103",
+          "#816100",
+          "#ac8203",
+          "#d9a508",
+          "#ffc841",
+          "#ffedc6"
+        ]
+      },
+      "coral": {
+        "role": "tertiary",
+        "displayName": "Signal Coral",
+        "canonical": "oklch(70.9% 0.183 27.7)",
+        "tonalRamp": [
+          "#1f0000",
+          "#4f0103",
+          "#860007",
+          "#b82521",
+          "#e25146",
+          "#fe8578",
+          "#ffbfb6",
+          "#fee9e6"
+        ]
+      },
+      "coral-ink": {
+        "role": "tertiary",
+        "displayName": "Ember Ink",
+        "canonical": "oklch(19.4% 0.060 32.3)",
+        "tonalRamp": [
+          "#1d0100",
+          "#3f1a13",
+          "#613930",
+          "#855950",
+          "#aa7c72",
+          "#d1a196",
+          "#f6c3b9",
+          "#fee9e4"
+        ]
+      },
+      "coral-soft": {
+        "role": "tertiary",
+        "displayName": "Coral Blush",
+        "canonical": "oklch(83.1% 0.094 25.7)",
+        "tonalRamp": [
+          "#1e0001",
+          "#4a0b0b",
+          "#6f2d2a",
+          "#954f4a",
+          "#bb726b",
+          "#e3978f",
+          "#febfb8",
+          "#fee9e6"
+        ]
+      },
+      "mint": {
+        "role": "tertiary",
+        "displayName": "Verdict Mint",
+        "canonical": "oklch(78.5% 0.145 166.3)",
+        "tonalRamp": [
+          "#000f08",
+          "#012f20",
+          "#04523b",
+          "#027958",
+          "#08a177",
+          "#2dca99",
+          "#5eefbc",
+          "#c0ffe4"
+        ]
+      },
+      "mint-ink": {
+        "role": "tertiary",
+        "displayName": "Pine Ink",
+        "canonical": "oklch(25.6% 0.047 166.6)",
+        "tonalRamp": [
+          "#000f08",
+          "#0a2e21",
+          "#2b4d40",
+          "#4c6f60",
+          "#6e9383",
+          "#93b8a8",
+          "#b5dbca",
+          "#d2f9e8"
+        ]
+      },
+      "mint-soft": {
+        "role": "tertiary",
+        "displayName": "Mint Glow",
+        "canonical": "oklch(88.5% 0.105 168.7)",
+        "tonalRamp": [
+          "#000f09",
+          "#012f22",
+          "#03523e",
+          "#05785c",
+          "#399d7e",
+          "#62c3a2",
+          "#87e8c5",
+          "#c0ffe6"
+        ]
+      },
+      "paper": {
+        "role": "neutral",
+        "displayName": "Cool Paper",
+        "canonical": "oklch(97.4% 0.007 277.2)",
+        "tonalRamp": [
+          "#0a0b0e",
+          "#25262a",
+          "#444549",
+          "#65666a",
+          "#88898d",
+          "#adaeb2",
+          "#d0d1d5",
+          "#edeef3"
+        ]
+      },
+      "ink": {
+        "role": "neutral",
+        "displayName": "Night Ink",
+        "canonical": "oklch(22.0% 0.069 274.5)",
+        "tonalRamp": [
+          "#050527",
+          "#1d2248",
+          "#3a426a",
+          "#5a638e",
+          "#7c86b3",
+          "#a0abda",
+          "#c3cefe",
+          "#e9eefe"
+        ]
+      },
+      "ink-2": {
+        "role": "neutral",
+        "displayName": "Slate Ink",
+        "canonical": "oklch(43.4% 0.072 275.9)",
+        "tonalRamp": [
+          "#060528",
+          "#1e2249",
+          "#3b416b",
+          "#5b628f",
+          "#7d86b5",
+          "#a1abdc",
+          "#c4cefe",
+          "#eaeeff"
+        ]
+      },
+      "ink-3": {
+        "role": "neutral",
+        "displayName": "Mist Ink",
+        "canonical": "oklch(52.1% 0.067 276.5)",
+        "tonalRamp": [
+          "#060526",
+          "#1e2246",
+          "#3c4169",
+          "#5c638c",
+          "#7e86b2",
+          "#a2abd9",
+          "#c5cefd",
+          "#eaeefe"
+        ]
+      },
+      "placeholder": {
+        "role": "neutral",
+        "displayName": "Placeholder Slate",
+        "canonical": "oklch(56.1% 0.061 276.4)",
+        "tonalRamp": [
+          "#060624",
+          "#1f2344",
+          "#3c4266",
+          "#5d6389",
+          "#7f86ae",
+          "#a3abd5",
+          "#c6cefa",
+          "#eaeefe"
+        ]
+      },
+      "line": {
+        "role": "neutral",
+        "displayName": "Hairline",
+        "canonical": "oklch(91.8% 0.022 274.7)",
+        "tonalRamp": [
+          "#080a14",
+          "#232631",
+          "#414451",
+          "#626573",
+          "#858897",
+          "#a9adbc",
+          "#ccd0e0",
+          "#eaeefe"
+        ]
+      },
+      "line-strong": {
+        "role": "neutral",
+        "displayName": "Firm Hairline",
+        "canonical": "oklch(85.1% 0.035 274.9)",
+        "tonalRamp": [
+          "#07091a",
+          "#212538",
+          "#3f4458",
+          "#60657b",
+          "#82889f",
+          "#a7adc5",
+          "#cad0e9",
+          "#eaeeff"
+        ]
+      },
+      "dup-wash": {
+        "role": "neutral",
+        "displayName": "Collided Grey",
+        "canonical": "oklch(95.0% 0.012 276.1)",
+        "tonalRamp": [
+          "#0a0b10",
+          "#25262d",
+          "#43454c",
+          "#64666d",
+          "#878991",
+          "#acadb6",
+          "#ced0d9",
+          "#eceef7"
+        ]
+      },
+      "signal-red": {
+        "role": "neutral",
+        "displayName": "Signal Red",
+        "canonical": "oklch(52.8% 0.188 29.7)",
+        "tonalRamp": [
+          "#1e0000",
+          "#4f0200",
+          "#850601",
+          "#ba2216",
+          "#e44f3e",
+          "#fe8674",
+          "#febfb5",
+          "#fee9e5"
+        ]
+      },
+      "urgent-red": {
+        "role": "neutral",
+        "displayName": "Urgent Red",
+        "canonical": "oklch(58.4% 0.201 29.0)",
+        "tonalRamp": [
+          "#1f0000",
+          "#4f0101",
+          "#860101",
+          "#bf120d",
+          "#ea4739",
+          "#fe8676",
+          "#ffbfb5",
+          "#fee9e6"
+        ]
+      },
+      "red-wash": {
+        "role": "neutral",
+        "displayName": "Red Wash",
+        "canonical": "oklch(93.6% 0.032 24.8)",
+        "tonalRamp": [
+          "#170605",
+          "#35201e",
+          "#553e3c",
+          "#785f5d",
+          "#9c827f",
+          "#c2a7a4",
+          "#e6c9c6",
+          "#ffe9e6"
+        ]
+      },
+      "amber-ink": {
+        "role": "neutral",
+        "displayName": "Amber Ink",
+        "canonical": "oklch(50.8% 0.108 73.3)",
+        "tonalRamp": [
+          "#130900",
+          "#372101",
+          "#5f3d02",
+          "#8b5b01",
+          "#b07e36",
+          "#d7a35c",
+          "#fcc67f",
+          "#ffebd3"
+        ]
+      },
+      "amber-wash": {
+        "role": "neutral",
+        "displayName": "Amber Wash",
+        "canonical": "oklch(96.7% 0.047 92.6)",
+        "tonalRamp": [
+          "#0f0b00",
+          "#2e2607",
+          "#4e4427",
+          "#6f6647",
+          "#938969",
+          "#b8ae8d",
+          "#dcd1af",
+          "#f9eecc"
+        ]
+      },
+      "green-ink": {
+        "role": "neutral",
+        "displayName": "Green Ink",
+        "canonical": "oklch(49.3% 0.103 162.9)",
+        "tonalRamp": [
+          "#010f07",
+          "#022f1e",
+          "#035238",
+          "#177855",
+          "#459d77",
+          "#6cc39b",
+          "#8fe7be",
+          "#c1ffe0"
+        ]
+      },
+      "green-wash": {
+        "role": "neutral",
+        "displayName": "Green Wash",
+        "canonical": "oklch(95.1% 0.030 170.6)",
+        "tonalRamp": [
+          "#000f09",
+          "#162b24",
+          "#354a43",
+          "#556c64",
+          "#788f86",
+          "#9cb5ab",
+          "#bed8ce",
+          "#dcf6ec"
+        ]
+      },
+      "avatar-ember": {
+        "role": "neutral",
+        "displayName": "Ember",
+        "canonical": "oklch(75.3% 0.155 42.0)",
+        "tonalRamp": [
+          "#1a0400",
+          "#451500",
+          "#762901",
+          "#aa3f02",
+          "#d46333",
+          "#fe895a",
+          "#ffc1a9",
+          "#feeae2"
+        ]
+      },
+      "avatar-jade": {
+        "role": "neutral",
+        "displayName": "Jade",
+        "canonical": "oklch(77.7% 0.131 167.1)",
+        "tonalRamp": [
+          "#000f09",
+          "#022e21",
+          "#01523c",
+          "#04785a",
+          "#0aa179",
+          "#44c89d",
+          "#6eecbf",
+          "#bfffe4"
+        ]
+      },
+      "avatar-sky": {
+        "role": "neutral",
+        "displayName": "Sky",
+        "canonical": "oklch(79.2% 0.125 234.1)",
+        "tonalRamp": [
+          "#000d16",
+          "#022a3d",
+          "#024b69",
+          "#076f99",
+          "#1d94c9",
+          "#4fbaf1",
+          "#9cdafe",
+          "#def2fe"
+        ]
+      },
+      "avatar-lilac": {
+        "role": "neutral",
+        "displayName": "Lilac",
+        "canonical": "oklch(73.9% 0.157 298.6)",
+        "tonalRamp": [
+          "#110027",
+          "#330061",
+          "#52278b",
+          "#734cb2",
+          "#9770da",
+          "#bb97ff",
+          "#d7c6fe",
+          "#f0ebff"
+        ]
+      },
+      "avatar-rose": {
+        "role": "neutral",
+        "displayName": "Rose",
+        "canonical": "oklch(75.6% 0.167 354.5)",
+        "tonalRamp": [
+          "#1d000d",
+          "#4b0129",
+          "#7f024a",
+          "#a92f6c",
+          "#d3568f",
+          "#fd7cb4",
+          "#ffbad4",
+          "#fee7ef"
+        ]
+      },
+      "avatar-lime": {
+        "role": "neutral",
+        "displayName": "Lime",
+        "canonical": "oklch(84.2% 0.169 129.2)",
+        "tonalRamp": [
+          "#060e00",
+          "#1b2d00",
+          "#334f00",
+          "#4d7400",
+          "#699b07",
+          "#8cc23e",
+          "#aee665",
+          "#d5ffa7"
+        ]
+      },
+      "avatar-ink": {
+        "role": "neutral",
+        "displayName": "Avatar Ink",
+        "canonical": "oklch(20.3% 0.070 272.6)",
+        "tonalRamp": [
+          "#050528",
+          "#1b2348",
+          "#38426b",
+          "#58638f",
+          "#7a87b4",
+          "#9facdb",
+          "#c1cfff",
+          "#e9eefe"
+        ]
+      },
+      "paper-raised": {
+        "role": "neutral",
+        "displayName": "Sheet White",
+        "tonalRamp": [
+          "#0b0b0b",
+          "#262626",
+          "#454545",
+          "#666666",
+          "#898989",
+          "#aeaeae",
+          "#d1d1d1",
+          "#eeeeee"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "display-stage": {
+        "displayName": "Stage Glyph",
+        "purpose": "The 초성 on the projector; nothing else uses this size."
+      },
+      "display-paper": {
+        "displayName": "Paper Glyph",
+        "purpose": "The 초성 on the player laptop, in Ink Cobalt."
+      },
+      "numeral-countdown": {
+        "displayName": "Countdown",
+        "purpose": "3·2·1 before each round."
+      },
+      "numeral-clock": {
+        "displayName": "Clock",
+        "purpose": "Remaining seconds, top-right of the round stage."
+      },
+      "numeral-score": {
+        "displayName": "Score",
+        "purpose": "Points on reveal rows."
+      },
+      "headline": {
+        "displayName": "Headline",
+        "purpose": "Lobby join instruction and the largest operating headline."
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "Review and reveal headings with the 초성 badge."
+      },
+      "title-sm": {
+        "displayName": "Small Title",
+        "purpose": "Panel, section, and dialog headings."
+      },
+      "name": {
+        "displayName": "Player Name",
+        "purpose": "Names on reveal rows."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Instructions and descriptions, under 64ch."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "Field labels, captions, meta lines, pills."
+      },
+      "chip": {
+        "displayName": "Chip",
+        "purpose": "Word chips."
+      },
+      "button": {
+        "displayName": "Button",
+        "purpose": "Default button label."
+      },
+      "button-xl": {
+        "displayName": "Button XL",
+        "purpose": "Lobby start and pause-veil actions."
+      }
+    },
+    "shadows": [
+      {
+        "name": "paper-rest",
+        "value": "0 1px 2px rgba(16, 26, 143, 0.06), 0 4px 12px rgba(16, 26, 143, 0.06)",
+        "purpose": "Paper cards and the composer at rest."
+      },
+      {
+        "name": "float",
+        "value": "0 2px 4px rgba(16, 26, 143, 0.08), 0 16px 40px rgba(16, 26, 143, 0.12)",
+        "purpose": "Menus, dialogs, drawers, toasts, the disconnect banner."
+      },
+      {
+        "name": "stage-lift",
+        "value": "0 6px 20px rgba(10, 16, 96, 0.35)",
+        "purpose": "White primary buttons on cobalt."
+      },
+      {
+        "name": "stage-object",
+        "value": "0 10px 28px rgba(10, 16, 96, 0.35)",
+        "purpose": "Room code keys."
+      },
+      {
+        "name": "stage-plate",
+        "value": "0 20px 50px rgba(10, 16, 96, 0.35)",
+        "purpose": "The white QR plate in the lobby."
+      },
+      {
+        "name": "glyph-glow",
+        "value": "text-shadow: 0 18px 60px rgba(10, 16, 96, 0.45)",
+        "purpose": "The stage 초성 only."
+      },
+      {
+        "name": "paper-primary",
+        "value": "0 6px 16px rgba(31, 48, 207, 0.28)",
+        "purpose": "Cobalt primary buttons on paper."
+      },
+      {
+        "name": "focus-halo",
+        "value": "0 0 0 4px rgba(48, 68, 230, 0.16)",
+        "purpose": "Input and select focus on paper."
+      },
+      {
+        "name": "composer-halo",
+        "value": "0 0 0 6px rgba(48, 68, 230, 0.12)",
+        "purpose": "The word composer while writing is open."
+      },
+      {
+        "name": "stage-floodlight",
+        "value": "background: radial-gradient(120% 80% at 50% -10%, #2f42dd 0%, rgba(47, 66, 221, 0) 60%), #1724b3",
+        "purpose": "The stage floor: a top-center floodlight on Stage Cobalt."
+      },
+      {
+        "name": "veil-stage",
+        "value": "background: rgba(10, 16, 96, 0.72); backdrop-filter: blur(10px)",
+        "purpose": "Pause veil on the stage (dialog backdrops use 0.55 with 6px blur)."
+      },
+      {
+        "name": "veil-paper",
+        "value": "background: rgba(245, 246, 251, 0.82); backdrop-filter: blur(8px)",
+        "purpose": "Pause veil on the player laptop."
+      }
+    ],
+    "motion": [
+      {
+        "name": "ease-out",
+        "value": "cubic-bezier(0.23, 1, 0.32, 1)",
+        "purpose": "The only easing for state changes, entrances, and reveals."
+      },
+      {
+        "name": "state",
+        "value": "160ms",
+        "purpose": "Hover, press, border, and background transitions; menu scale-in."
+      },
+      {
+        "name": "press",
+        "value": "transform: scale(0.97)",
+        "purpose": "Active state on every enabled button."
+      },
+      {
+        "name": "enter",
+        "value": "260ms",
+        "purpose": "Roster tiles and own-word chips scaling in (0.9–0.92 to 1)."
+      },
+      {
+        "name": "glyph-land",
+        "value": "620ms (paper 520ms): opacity 0, scale 1.18, blur 14px to rest",
+        "purpose": "The 초성 landing."
+      },
+      {
+        "name": "countdown-tick",
+        "value": "900ms: scale 1.35 to 0.92 with fade-in",
+        "purpose": "Each 3·2·1 numeral."
+      },
+      {
+        "name": "activity-bump",
+        "value": "320ms avatar scale to 1.22; +N rises 28px and fades over 900ms",
+        "purpose": "A player's word count rising during writing."
+      },
+      {
+        "name": "row-reveal",
+        "value": "520ms: rise 18px, scale 0.98, blur 6px to rest",
+        "purpose": "Reveal rows, one at a time from last place to first."
+      },
+      {
+        "name": "band-drain",
+        "value": "transform 250ms linear; background-color 300ms",
+        "purpose": "Time band draining and turning coral."
+      },
+      {
+        "name": "dialog-pop",
+        "value": "220ms scale 0.96 to 1",
+        "purpose": "Dialogs opening."
+      },
+      {
+        "name": "drawer-slide",
+        "value": "300ms translateX(40px) to 0",
+        "purpose": "Settings drawer."
+      },
+      {
+        "name": "count-up",
+        "value": "700ms cubic ease-out",
+        "purpose": "Score numerals counting up on reveal (skipped under reduced motion)."
+      },
+      {
+        "name": "reduced-motion",
+        "value": "animation and transition durations 1ms; confetti off",
+        "purpose": "prefers-reduced-motion: reduce."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "stack",
+        "value": "900px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Stage Primary Button",
+      "kind": "button",
+      "refersTo": "button-stage-primary",
+      "description": "The one primary action per stage screen: white on cobalt, extra-large in the lobby.",
+      "html": "<div class=\"ds-stage\"><button class=\"ds-btn-stage-primary\" type=\"button\"><svg class=\"ds-ic\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><polygon points=\"6 3 20 12 6 21 6 3\"/></svg>게임 시작</button><button class=\"ds-btn-stage-primary ds-btn-xl\" type=\"button\"><svg class=\"ds-ic\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><polygon points=\"6 3 20 12 6 21 6 3\"/></svg>게임 시작</button></div>",
+      "css": ".ds-stage { background: radial-gradient(120% 80% at 50% -10%, #2f42dd 0%, rgba(47, 66, 221, 0) 60%), var(--cobalt-800, #1724b3); color: #fff; padding: 24px; display: flex; gap: 16px; align-items: center; flex-wrap: wrap; border-radius: 14px; } .ds-ic { width: 1.15em; height: 1.15em; flex: none; } .ds-btn-stage-primary { display: inline-flex; align-items: center; justify-content: center; gap: 0.5em; min-height: 44px; padding: 0 18px; border-radius: 12px; border: 1px solid transparent; font-family: 'SUIT', 'Pretendard', 'Apple SD Gothic Neo', 'Malgun Gothic', system-ui, sans-serif; font-weight: 700; font-size: 15px; letter-spacing: -0.01em; white-space: nowrap; cursor: pointer; transition: transform 160ms cubic-bezier(0.23, 1, 0.32, 1), background-color 160ms cubic-bezier(0.23, 1, 0.32, 1), border-color 160ms cubic-bezier(0.23, 1, 0.32, 1); background: #fff; color: var(--cobalt-950, #0a1060); box-shadow: 0 6px 20px rgba(10, 16, 96, 0.35); } .ds-btn-stage-primary:hover { background: var(--cobalt-50, #f1f3ff); } .ds-btn-stage-primary:active { transform: scale(0.97); } .ds-btn-stage-primary:focus-visible { outline: 3px solid #fff; outline-offset: 3px; } .ds-btn-xl { min-height: 72px; padding: 0 40px; font-size: 24px; border-radius: 18px; font-weight: 800; }"
+    },
+    {
+      "name": "Stage Ghost Button",
+      "kind": "button",
+      "refersTo": "button-stage-ghost",
+      "description": "Secondary stage controls (pause, close now, reopen review, the 진행 관리 menu): translucent glass with a white edge.",
+      "html": "<div class=\"ds-stage\"><button class=\"ds-btn-stage-ghost\" type=\"button\"><svg class=\"ds-ic\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><rect x=\"14\" y=\"4\" width=\"4\" height=\"16\" rx=\"1\"/><rect x=\"6\" y=\"4\" width=\"4\" height=\"16\" rx=\"1\"/></svg>일시정지</button></div>",
+      "css": ".ds-stage { background: radial-gradient(120% 80% at 50% -10%, #2f42dd 0%, rgba(47, 66, 221, 0) 60%), var(--cobalt-800, #1724b3); color: #fff; padding: 24px; display: flex; gap: 16px; border-radius: 14px; } .ds-ic { width: 1.15em; height: 1.15em; flex: none; } .ds-btn-stage-ghost { display: inline-flex; align-items: center; justify-content: center; gap: 0.5em; min-height: 44px; padding: 0 18px; border-radius: 12px; border: 1px solid transparent; font-family: 'SUIT', 'Pretendard', 'Apple SD Gothic Neo', 'Malgun Gothic', system-ui, sans-serif; font-weight: 700; font-size: 15px; letter-spacing: -0.01em; white-space: nowrap; cursor: pointer; transition: transform 160ms cubic-bezier(0.23, 1, 0.32, 1), background-color 160ms cubic-bezier(0.23, 1, 0.32, 1), border-color 160ms cubic-bezier(0.23, 1, 0.32, 1); background: rgba(255, 255, 255, 0.07); color: #fff; border-color: rgba(255, 255, 255, 0.16); } .ds-btn-stage-ghost:hover { background: rgba(255, 255, 255, 0.12); } .ds-btn-stage-ghost:active { transform: scale(0.97); } .ds-btn-stage-ghost:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }"
+    },
+    {
+      "name": "Paper Primary Button",
+      "kind": "button",
+      "refersTo": "button-paper-primary",
+      "description": "The single cobalt action on the player laptop, with its quiet sibling.",
+      "html": "<div class=\"ds-paper\"><button class=\"ds-btn-paper-primary\" type=\"button\">입장하기</button><button class=\"ds-btn-paper-quiet\" type=\"button\">취소</button></div>",
+      "css": ".ds-paper { background: var(--paper, #f5f6fb); padding: 24px; display: flex; gap: 10px; border-radius: 14px; } .ds-btn-paper-primary { display: inline-flex; align-items: center; justify-content: center; gap: 0.5em; min-height: 44px; padding: 0 18px; border-radius: 12px; border: 1px solid transparent; font-family: 'SUIT', 'Pretendard', 'Apple SD Gothic Neo', 'Malgun Gothic', system-ui, sans-serif; font-weight: 700; font-size: 15px; letter-spacing: -0.01em; white-space: nowrap; cursor: pointer; transition: transform 160ms cubic-bezier(0.23, 1, 0.32, 1), background-color 160ms cubic-bezier(0.23, 1, 0.32, 1), border-color 160ms cubic-bezier(0.23, 1, 0.32, 1); min-height: 56px; padding: 0 28px; font-size: 18px; border-radius: 14px; background: var(--cobalt-700, #1f30cf); color: #fff; box-shadow: 0 6px 16px rgba(31, 48, 207, 0.28); } .ds-btn-paper-primary:hover { background: var(--cobalt-600, #3044e6); } .ds-btn-paper-quiet { display: inline-flex; align-items: center; justify-content: center; gap: 0.5em; min-height: 44px; padding: 0 18px; border-radius: 12px; border: 1px solid transparent; font-family: 'SUIT', 'Pretendard', 'Apple SD Gothic Neo', 'Malgun Gothic', system-ui, sans-serif; font-weight: 700; font-size: 15px; letter-spacing: -0.01em; white-space: nowrap; cursor: pointer; transition: transform 160ms cubic-bezier(0.23, 1, 0.32, 1), background-color 160ms cubic-bezier(0.23, 1, 0.32, 1), border-color 160ms cubic-bezier(0.23, 1, 0.32, 1); min-height: 56px; padding: 0 28px; font-size: 18px; border-radius: 14px; background: #fff; color: var(--ink, #12163a); border-color: var(--line-strong, #c7cde6); } .ds-btn-paper-quiet:hover { border-color: var(--ink-3, #5f6690); } .ds-btn-paper-primary:active, .ds-btn-paper-quiet:active { transform: scale(0.97); } .ds-btn-paper-primary:focus-visible, .ds-btn-paper-quiet:focus-visible { outline: 3px solid var(--cobalt-300, #9aa6ff); outline-offset: 2px; }"
+    },
+    {
+      "name": "Text Field",
+      "kind": "input",
+      "refersTo": "input",
+      "description": "Labelled paper field: firm hairline border, cobalt border and halo on focus.",
+      "html": "<div class=\"ds-paper\"><label class=\"ds-field\"><span class=\"ds-lab\">게임에서 쓸 이름</span><input class=\"ds-input\" placeholder=\"예: 김민수\" /><span class=\"ds-help\">다른 참가자와 같은 이름은 쓸 수 없어요.</span></label></div>",
+      "css": ".ds-paper { background: var(--paper, #f5f6fb); padding: 24px; border-radius: 14px; font-family: 'SUIT', 'Pretendard', 'Apple SD Gothic Neo', 'Malgun Gothic', system-ui, sans-serif; } .ds-field { display: grid; gap: 8px; } .ds-lab { font-size: 14px; font-weight: 700; color: var(--ink-2, #464d78); } .ds-help { font-size: 13px; font-weight: 500; color: var(--ink-3, #5f6690); } .ds-input { width: 100%; min-height: 48px; padding: 0 14px; border-radius: 12px; border: 1.5px solid var(--line-strong, #c7cde6); background: #fff; color: var(--ink, #12163a); font: inherit; font-weight: 600; font-size: 16px; transition: border-color 160ms cubic-bezier(0.23, 1, 0.32, 1), box-shadow 160ms cubic-bezier(0.23, 1, 0.32, 1); } .ds-input::placeholder { color: #6b7299; font-weight: 500; } .ds-input:hover { border-color: var(--ink-3, #5f6690); } .ds-input:focus { outline: none; border-color: var(--cobalt-600, #3044e6); box-shadow: 0 0 0 4px rgba(48, 68, 230, 0.16); }"
+    },
+    {
+      "name": "Word Composer",
+      "kind": "input",
+      "refersTo": "composer",
+      "description": "The one unmistakable input on the player laptop: haloed cobalt bar, big type, attached 추가 button.",
+      "html": "<div class=\"ds-paper\"><div class=\"ds-composer\"><input class=\"ds-composer-input\" placeholder=\"단어를 입력하고 Enter\" aria-label=\"단어 입력\" /><button class=\"ds-composer-btn\" type=\"button\"><svg class=\"ds-ic\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M5 12h14\"/><path d=\"M12 5v14\"/></svg>추가</button></div><div class=\"ds-composer-help\"><span><kbd>Enter</kbd> 로 추가 · 쉼표로 여러 개</span></div></div>",
+      "css": ".ds-paper { background: var(--paper, #f5f6fb); padding: 24px; border-radius: 14px; font-family: 'SUIT', 'Pretendard', 'Apple SD Gothic Neo', 'Malgun Gothic', system-ui, sans-serif; } .ds-ic { width: 1.15em; height: 1.15em; flex: none; } .ds-composer { display: flex; align-items: center; gap: 8px; padding: 8px; border-radius: 18px; background: #fff; border: 2px solid var(--cobalt-600, #3044e6); box-shadow: 0 0 0 6px rgba(48, 68, 230, 0.12), 0 1px 2px rgba(16, 26, 143, 0.06), 0 4px 12px rgba(16, 26, 143, 0.06); transition: border-color 160ms cubic-bezier(0.23, 1, 0.32, 1), box-shadow 160ms cubic-bezier(0.23, 1, 0.32, 1); } .ds-composer-input { flex: 1; min-width: 0; border: 0; background: none; padding: 0 12px; height: 60px; font: inherit; font-size: 26px; font-weight: 700; color: var(--ink, #12163a); } .ds-composer-input:focus { outline: none; } .ds-composer-input::placeholder { color: #6b7299; font-weight: 600; } .ds-composer-btn { display: inline-flex; align-items: center; justify-content: center; gap: 0.5em; min-height: 44px; padding: 0 18px; border-radius: 12px; border: 1px solid transparent; font-family: 'SUIT', 'Pretendard', 'Apple SD Gothic Neo', 'Malgun Gothic', system-ui, sans-serif; font-weight: 700; font-size: 15px; letter-spacing: -0.01em; white-space: nowrap; cursor: pointer; transition: transform 160ms cubic-bezier(0.23, 1, 0.32, 1), background-color 160ms cubic-bezier(0.23, 1, 0.32, 1), border-color 160ms cubic-bezier(0.23, 1, 0.32, 1); height: 60px; border-radius: 12px; padding: 0 22px; font-size: 18px; background: var(--cobalt-700, #1f30cf); color: #fff; box-shadow: 0 6px 16px rgba(31, 48, 207, 0.28); } .ds-composer-btn:hover { background: var(--cobalt-600, #3044e6); } .ds-composer-btn:active { transform: scale(0.97); } .ds-composer-btn:focus-visible { outline: 3px solid var(--cobalt-300, #9aa6ff); outline-offset: 2px; } .ds-composer-help { margin-top: 10px; font-size: 13px; font-weight: 600; color: var(--ink-3, #5f6690); } .ds-composer-help kbd { font: inherit; font-weight: 800; color: var(--ink-2, #464d78); background: #fff; border: 1px solid var(--line-strong, #c7cde6); border-radius: 6px; padding: 0 6px; }"
+    },
+    {
+      "name": "Collision Chips",
+      "kind": "chip",
+      "refersTo": "chip-unique",
+      "description": "Reveal word chips: gold for a unique word (1점), struck-through glass carrying the avatars of collaborators (0점), coral wash for rejected.",
+      "html": "<div class=\"ds-stage\"><span class=\"ds-sw ds-sw-unique\">상가</span><span class=\"ds-sw ds-sw-dup\"><span class=\"ds-t\">사과</span><span class=\"ds-with\"><span class=\"ds-av\" style=\"background:#ff8a5b\">민</span><span class=\"ds-av\" style=\"background:#ff7eb6\">도</span></span></span><span class=\"ds-sw ds-sw-rej\"><span class=\"ds-t\">삼겹</span></span></div>",
+      "css": ".ds-stage { background: radial-gradient(120% 80% at 50% -10%, #2f42dd 0%, rgba(47, 66, 221, 0) 60%), var(--cobalt-800, #1724b3); color: #fff; padding: 24px; display: flex; gap: 6px; flex-wrap: wrap; border-radius: 14px; font-family: 'SUIT', 'Pretendard', 'Apple SD Gothic Neo', 'Malgun Gothic', system-ui, sans-serif; } .ds-sw { display: inline-flex; align-items: center; gap: 6px; height: 38px; padding: 0 12px; border-radius: 999px; font-weight: 800; font-size: 16px; transition: background-color 160ms cubic-bezier(0.23, 1, 0.32, 1); } .ds-sw-unique { background: var(--gold, #ffc83d); color: var(--cobalt-950, #0a1060); } .ds-sw-dup { padding-right: 4px; background: rgba(255, 255, 255, 0.1); color: #c9d0ff; } .ds-sw-dup .ds-t { text-decoration: line-through; text-decoration-thickness: 2px; text-decoration-color: rgba(255, 255, 255, 0.5); } .ds-sw-rej { background: rgba(255, 107, 94, 0.14); color: #ffb0a8; } .ds-sw-rej .ds-t { text-decoration: line-through; text-decoration-thickness: 2px; } .ds-with { display: inline-flex; margin-left: 2px; } .ds-av { display: inline-grid; place-items: center; flex: none; width: 36px; height: 36px; border-radius: 50%; color: #0d1236; font-weight: 800; font-size: 15px; letter-spacing: -0.04em; width: 30px; height: 30px; font-size: 14px; box-shadow: 0 0 0 2px var(--cobalt-800, #1724b3); } .ds-av + .ds-av { margin-left: -6px; } .ds-sw:hover { filter: brightness(1.04); }"
+    },
+    {
+      "name": "Avatar Discs",
+      "kind": "custom",
+      "refersTo": "avatar",
+      "description": "Initial discs in the six non-gold hues, assigned in join order; 36px default, 56px reveal, 96px hero.",
+      "html": "<div class=\"ds-stage\"><span class=\"ds-av\" style=\"background:#ff8a5b\">민</span><span class=\"ds-av\" style=\"background:#4fd1a5\">지</span><span class=\"ds-av\" style=\"background:#5ec8ff\">현</span><span class=\"ds-av\" style=\"background:#b892ff\">서</span><span class=\"ds-av\" style=\"background:#ff7eb6\">도</span><span class=\"ds-av\" style=\"background:#a8e05f\">하</span><span class=\"ds-av ds-av-lg\" style=\"background:#5ec8ff\">현</span></div>",
+      "css": ".ds-stage { background: radial-gradient(120% 80% at 50% -10%, #2f42dd 0%, rgba(47, 66, 221, 0) 60%), var(--cobalt-800, #1724b3); color: #fff; padding: 24px; display: flex; gap: 10px; align-items: center; border-radius: 14px; font-family: 'SUIT', 'Pretendard', 'Apple SD Gothic Neo', 'Malgun Gothic', system-ui, sans-serif; } .ds-av { display: inline-grid; place-items: center; flex: none; width: 36px; height: 36px; border-radius: 50%; color: #0d1236; font-weight: 800; font-size: 15px; letter-spacing: -0.04em; } .ds-av-lg { width: 56px; height: 56px; font-size: 22px; }"
+    },
+    {
+      "name": "Room Code Keys",
+      "kind": "custom",
+      "refersTo": "room-key",
+      "description": "Each room-code character on its own white key, read from the back of the room.",
+      "html": "<div class=\"ds-stage\"><div class=\"ds-keys\"><span class=\"ds-key\">A</span><span class=\"ds-key\">L</span><span class=\"ds-key\">X</span><span class=\"ds-key\">F</span></div></div>",
+      "css": ".ds-stage { background: radial-gradient(120% 80% at 50% -10%, #2f42dd 0%, rgba(47, 66, 221, 0) 60%), var(--cobalt-800, #1724b3); color: #fff; padding: 24px; border-radius: 14px; font-family: 'SUIT', 'Pretendard', 'Apple SD Gothic Neo', 'Malgun Gothic', system-ui, sans-serif; } .ds-keys { display: flex; gap: 10px; } .ds-key { display: grid; place-items: center; width: 72px; aspect-ratio: 0.86; border-radius: 14px; background: #fff; color: var(--cobalt-800, #1724b3); font-size: 48px; font-weight: 900; box-shadow: 0 10px 28px rgba(10, 16, 96, 0.35); }"
+    },
+    {
+      "name": "Time Band and Clock",
+      "kind": "custom",
+      "refersTo": "time-band",
+      "description": "Tabular clock top-right and a full-bleed draining band; both turn coral in the last ten seconds.",
+      "html": "<div class=\"ds-stage ds-round\"><div class=\"ds-clock\">27<small>초</small></div><div class=\"ds-glyph\">ㅅㄱ</div><div class=\"ds-band\"><i style=\"transform:scaleX(.62)\"></i></div><div class=\"ds-clock ds-low\">8<small>초</small></div><div class=\"ds-band ds-low\"><i style=\"transform:scaleX(.12)\"></i></div></div>",
+      "css": ".ds-stage { background: radial-gradient(120% 80% at 50% -10%, #2f42dd 0%, rgba(47, 66, 221, 0) 60%), var(--cobalt-800, #1724b3); color: #fff; border-radius: 14px; overflow: hidden; font-family: 'SUIT', 'Pretendard', 'Apple SD Gothic Neo', 'Malgun Gothic', system-ui, sans-serif; } .ds-round { display: grid; gap: 12px; padding: 24px 0 0; } .ds-clock { justify-self: end; padding: 0 24px; font-size: 64px; font-weight: 900; line-height: 1; font-variant-numeric: tabular-nums; letter-spacing: -0.03em; } .ds-clock small { font-size: 0.4em; font-weight: 800; color: #c9d0ff; margin-left: 4px; } .ds-clock.ds-low { color: var(--coral, #ff6b5e); } .ds-glyph { text-align: center; font-size: 120px; font-weight: 900; line-height: 0.9; letter-spacing: 0.01em; text-shadow: 0 18px 60px rgba(10, 16, 96, 0.45); } .ds-band { height: 16px; background: rgba(255, 255, 255, 0.14); } .ds-band > i { display: block; height: 100%; background: #fff; transform-origin: left; transition: transform 250ms linear, background-color 300ms; } .ds-band.ds-low > i { background: var(--coral, #ff6b5e); }"
+    },
+    {
+      "name": "Stage Status Pill",
+      "kind": "nav",
+      "refersTo": "status-pill",
+      "description": "Topbar wordmark and status pill: glass capsule with periwinkle label and white values.",
+      "html": "<div class=\"ds-stage ds-top\"><div class=\"ds-wordmark\"><span class=\"ds-mark\">ㅊㅅ</span><span>초성 게임</span><span class=\"ds-pill\">라운드 <b>1 / 5</b></span></div><span class=\"ds-pill\"><svg class=\"ds-ic\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2\"/><circle cx=\"9\" cy=\"7\" r=\"4\"/><path d=\"M22 21v-2a4 4 0 0 0-3-3.87\"/><path d=\"M16 3.13a4 4 0 0 1 0 7.75\"/></svg><b>7</b>명 · 코드 <b>ALXF</b></span></div>",
+      "css": ".ds-stage { background: radial-gradient(120% 80% at 50% -10%, #2f42dd 0%, rgba(47, 66, 221, 0) 60%), var(--cobalt-800, #1724b3); color: #fff; border-radius: 14px; font-family: 'SUIT', 'Pretendard', 'Apple SD Gothic Neo', 'Malgun Gothic', system-ui, sans-serif; } .ds-ic { width: 1.15em; height: 1.15em; flex: none; } .ds-top { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 18px 24px; flex-wrap: wrap; } .ds-wordmark { display: flex; align-items: center; gap: 12px; font-weight: 800; font-size: 20px; letter-spacing: -0.03em; } .ds-mark { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 10px; background: #fff; color: var(--cobalt-800, #1724b3); font-weight: 900; font-size: 17px; letter-spacing: -0.04em; } .ds-pill { display: inline-flex; align-items: center; gap: 8px; height: 34px; padding: 0 14px; border-radius: 999px; background: rgba(255, 255, 255, 0.07); border: 1px solid rgba(255, 255, 255, 0.16); font-weight: 700; font-size: 14px; letter-spacing: -0.01em; color: #c9d0ff; } .ds-pill b { color: #fff; font-weight: 800; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Glyph Takes the Stage",
+    "overview": "This is a game show in a meeting room. One surface is a saturated cobalt stage read from the back of the room through projector wash; the other is a sheet of cool paper on each player's laptop. Both speak in one heavy Korean voice (SUIT at 800–900), and both carry the same story: the 초성 lands huge, time drains as a band, and the reveal shows who collided with whom. The stage is never a dashboard of equal cards; it is one giant glyph pair, a full-width time band, and a single row of players counting up beneath it.\n\nDensity follows the phase. The round stage is nearly empty: glyph, clock, activity row, band. Operating screens (lobby roster, review, reveal list) become denser but stay one column of rows or two panels, never a grid of tiles competing for attention. On paper, everything sits in a centered 720px column with one unmistakable input, because the player's only job is to type.\n\nColor is semantic before it is decorative. Cobalt is the world; white is the voice on stage; gold means a point was earned; coral means no (rejected) or hurry (last ten seconds, connection lost); mint means accepted; translucent white means \"someone else wrote this too.\" Six avatar hues identify people and never borrow gold.",
+    "keyCharacteristics": [
+      "Two surfaces, one system: cobalt stage (`.stage`) for the projector, cool paper (`.paper`) for laptops.",
+      "One typeface, SUIT variable, self-hosted; weight does the hierarchy work.",
+      "Glyphs and numerals are the largest things on any screen, and every changing number is tabular.",
+      "Time is always a horizontal draining band; urgency turns it coral.",
+      "Collisions are drawn as shared chips carrying the avatars of everyone who wrote the word.",
+      "Depth on stage comes from translucent white layers; depth on paper comes from soft cobalt-tinted shadows."
+    ],
+    "rules": [
+      {
+        "name": "The Gold Is Earned Rule",
+        "body": "Gold marks points that were scored: unique words, point totals, the leader. It never decorates, never marks activity, and never colors an avatar.",
+        "section": "colors"
+      },
+      {
+        "name": "The Coral Means No Rule",
+        "body": "Coral (and its paper counterparts, Signal Red and Urgent Red) appears only for a rejected or disputed (이의) word, a destructive action, the last ten seconds, or a lost connection. If nothing is wrong and nobody is out of time, there is no coral on screen.",
+        "section": "colors"
+      },
+      {
+        "name": "The One Accent Paper Rule",
+        "body": "The player's paper carries cobalt as its only accent. Status hues appear only inside tags, feedback lines, and chips, never as fills for layout or buttons.",
+        "section": "colors"
+      },
+      {
+        "name": "The Heavy Voice Rule",
+        "body": "Hierarchy comes from weight and size in one family. Glyphs, numerals, and names sit at 800–900; nothing on either surface goes below 500.",
+        "section": "typography"
+      },
+      {
+        "name": "The Tabular Numbers Rule",
+        "body": "Every number that changes while someone watches (clock, counts, scores, ranks, steppers) uses tabular figures so the layout never jitters.",
+        "section": "typography"
+      },
+      {
+        "name": "The Full-Bleed Band Rule",
+        "body": "On the stage, time is a 16px band across the entire bottom edge, never a ring and never inset. On paper it is an 8px rounded band directly under the glyph.",
+        "section": "layout"
+      },
+      {
+        "name": "The Cobalt Shadow Rule",
+        "body": "Every shadow and veil is tinted from the cobalt family. No neutral grey or black shadows on either surface.",
+        "section": "elevation"
+      },
+      {
+        "name": "The Glass Stage Rule",
+        "body": "On cobalt, depth is translucent white (7%, 12%, 16% edge). Solid fills on the stage are reserved for white (voice and primary action), gold (points), coral and mint (verdicts), and the six avatar hues (people).",
+        "section": "elevation"
+      },
+      {
+        "name": "The Pill Is a Token Rule",
+        "body": "A pill means \"a thing in the game\": a word, a tag, a count, a status. Commands are never pills; a word chip may be pressable only to select its word.",
+        "section": "shapes"
+      }
+    ],
+    "dos": [
+      "**Do** make the 초성 the largest element on any round screen: display-stage on the projector, display-paper on laptops.",
+      "**Do** keep gold for earned points only: unique-word chips, point numerals, the leader's rank, the winner's podium.",
+      "**Do** reserve coral for rejection and urgency: rejected words, 기각, the last ten seconds of clock and band, the disconnect banner.",
+      "**Do** draw collisions as shared chips that carry the avatars of everyone who wrote the word, struck through.",
+      "**Do** build depth on the stage from translucent white layers (stage-surface, stage-surface-2, stage-edge) and tint every shadow from the cobalt family.",
+      "**Do** use tabular numerals for every live number, and SUIT at 800–900 for glyphs, numerals, and names.",
+      "**Do** keep one stage primary button (white on cobalt) and one paper primary (Ink Cobalt) per screen.",
+      "**Do** use Lucide line icons from the local sprite (1.15em, stroke 2.2) beside their labels; ship every font and icon inside the folder.",
+      "**Do** honor reduced motion: animations and transitions collapse to 1ms and confetti does not run."
+    ],
+    "donts": [
+      "**Don't** show time as a circular progress ring or an inset bar on the stage; time is the full-bleed band.",
+      "**Don't** lay out the stage as a dashboard of equal cards; one glyph, one band, one row of players.",
+      "**Don't** give an avatar the gold hue, or use gold for activity, decoration, or emphasis.",
+      "**Don't** use coral or the paper reds when nothing is wrong and nobody is out of time.",
+      "**Don't** add a second accent to the paper surface; status hues stay inside tags, chips, and feedback lines.",
+      "**Don't** use neutral grey or black shadows, or solid grey surfaces on the stage.",
+      "**Don't** introduce a second typeface or a system display font; SUIT carries every role.",
+      "**Don't** use text characters (−, +, ×, →) as icons; use the sprite.",
+      "**Don't** make commands into pills; pills are words, tags, counts, and statuses."
+    ]
+  }
+}

@@ -195,7 +195,7 @@ p { margin: 0; }
 .act.off { opacity: 0.45; }
 .act.bump .av { animation: bump 320ms var(--ease-out); }
 @keyframes bump { 40% { transform: scale(1.22); } }
-.plus1 { position: absolute; left: 50%; top: -6px; transform: translateX(-50%); font-weight: 900; color: var(--gold); pointer-events: none; animation: rise 900ms var(--ease-out) forwards; }
+.plus1 { position: absolute; left: 50%; top: -6px; transform: translateX(-50%); font-weight: 900; color: #fff; pointer-events: none; animation: rise 900ms var(--ease-out) forwards; }
 @keyframes rise { from { opacity: 0; transform: translate(-50%, 6px); } 20% { opacity: 1; } to { opacity: 0; transform: translate(-50%, -28px); } }
 
 .band { height: 16px; background: rgba(255, 255, 255, 0.14); margin: 0 calc(-1 * clamp(20px, 3vw, 40px)); }
@@ -366,7 +366,7 @@ dialog[open] { animation: pop 220ms var(--ease-out); }
 .input:focus, .select:focus { outline: none; border-color: var(--cobalt-600); box-shadow: 0 0 0 4px rgba(48, 68, 230, 0.16); }
 .input::placeholder { color: #6b7299; font-weight: 500; }
 .stepper { display: grid; grid-template-columns: 48px minmax(0, 1fr) 48px; border: 1.5px solid var(--line-strong); border-radius: 12px; overflow: hidden; background: #fff; }
-.stepper button { border: 0; background: var(--cobalt-50); color: var(--ink); font-size: 20px; font-weight: 700; }
+.stepper button { border: 0; background: var(--cobalt-50); color: var(--ink); display: grid; place-items: center; }
 .stepper button:hover { background: var(--cobalt-100); }
 .stepper input { border: 0; text-align: center; font-weight: 800; font-size: 18px; min-height: 46px; width: 100%; font-variant-numeric: tabular-nums; }
 .stepper input:focus { outline: none; background: var(--cobalt-50); }
