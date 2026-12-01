@@ -100,6 +100,20 @@
     }
     submit();
   });
+  // 키보드가 열려 보이는 높이가 줄었거나(visualViewport), 화면 자체가 낮으면(가로 모드) 접힌 배치로
+  function fitCompact() {
+    const vv = window.visualViewport;
+    const h = Math.min(innerHeight, vv ? vv.height : innerHeight);
+    const on = h < 560;
+    if (on !== document.body.classList.contains('compact')) document.body.classList.toggle('compact', on);
+    if (on && document.activeElement === input) requestAnimationFrame(() => scrollTo(0, 0));
+  }
+  window.visualViewport?.addEventListener('resize', fitCompact);
+  addEventListener('resize', fitCompact);
+  input.addEventListener('focus', () => setTimeout(fitCompact, 250));
+  input.addEventListener('blur', () => setTimeout(fitCompact, 250));
+  fitCompact();
+
   $('#addBtn').addEventListener('click', () => {
     submit();
     input.focus();
@@ -186,7 +200,7 @@
       input.disabled = !open;
       $('#addBtn').disabled = !open;
       $('#composerBar').classList.toggle('locked', !open);
-      input.placeholder = open ? '단어를 입력하고 Enter' : t.stage === 'countdown' ? '초성이 나오면 여기에 입력' : t.paused ? '잠깐 멈췄어요' : '시간이 끝났어요';
+      input.placeholder = open ? '여기에 단어 입력' : t.stage === 'countdown' ? '초성이 나오면 여기에 입력' : t.paused ? '잠깐 멈췄어요' : '시간이 끝났어요';
       if (open && wasDisabled) input.focus();
     };
     draw();
@@ -263,7 +277,8 @@
               .map((w) => {
                 if (w.status === 'dup') {
                   const others = res.byWord[w.canonical].filter((x) => x !== me.name);
-                  return `<span class="pws dup"><span class="t">${esc(w.word)}</span><small>${others.map(esc).join(', ')}도 씀</small></span>`;
+                  const who = others.length > 2 ? `${others.slice(0, 2).map(esc).join(', ')} 외 ${others.length - 2}명` : others.map(esc).join(', ');
+                  return `<span class="pws dup" title="${esc(others.join(', '))}도 씀"><span class="t">${esc(w.word)}</span><small>${who}도 씀</small></span>`;
                 }
                 return `<span class="pws ${w.status}"><span class="t">${esc(w.word)}</span></span>`;
               })

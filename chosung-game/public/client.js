@@ -55,6 +55,26 @@
     return el;
   }
   socket.on('disconnect', () => connBadge().classList.remove('hidden'));
+  // 브라우저가 오프라인을 알면 서버 응답을 기다리지 않고 바로 표시
+  addEventListener('offline', () => {
+    const el = connBadge();
+    el.textContent = '인터넷 연결이 끊겼어요. 연결되면 자동으로 이어집니다.';
+    el.classList.remove('hidden');
+  });
+  const wake = () => {
+    if (!socket.connected) return socket.connect();
+    // 소켓이 끊기지 않은 채 네트워크만 잠깐 끊겼다 돌아온 경우: 표시만 거두고 시계를 다시 맞춘다
+    connBadge().classList.add('hidden');
+    syncClock();
+  };
+  addEventListener('online', () => {
+    connBadge().textContent = '다시 연결하는 중…';
+    wake();
+  });
+  // 휴대폰 화면이 꺼졌다 켜지거나 다른 앱에서 돌아오면 즉시 재연결 시도 + 시계 다시 맞춤
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') wake();
+  });
   socket.on('connect', () => {
     connBadge().classList.add('hidden');
     syncClock();

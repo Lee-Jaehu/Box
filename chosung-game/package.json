@@ -8,6 +8,7 @@
     "start": "node src/server.js",
     "test": "node --test test/*.test.js",
     "e2e": "node test/e2e.mjs",
+    "audit:mobile": "node test/mobile-audit.cjs",
     "build-dict": "python3 scripts/build-dict.py"
   },
   "engines": {
