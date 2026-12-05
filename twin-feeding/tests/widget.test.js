@@ -33,10 +33,19 @@ async function run(family, json, opts) {
 }
 
 const NOW = Date.UTC(2026, 10, 22, 14, 0);
-const idle = { now: NOW, running: null, lastFeed: { t: NOW - 95 * 60e3, label: '오른쪽에서 끝' }, nextSide: '왼쪽', lastDiaper: NOW - 40 * 60e3, crying: null };
-const running = Object.assign({}, idle, { running: { t: NOW - 12 * 60e3, label: '왼쪽 직수', long: false } });
-const longNight = Object.assign({}, idle, { running: { t: NOW - 34 * 60e3, label: '왼쪽 직수', long: true } });
+const baby = (b, label, o) => Object.assign({ b, label, running: false, lastFeed: null, due: null, dueHm: null, overdue: false, late: false, lastDiaper: null }, o);
+const idle = { now: NOW, running: [], first: 'S', nextSide: '왼쪽', crying: null, forgot: 0, babies: [
+  baby('D', '딸', { lastFeed: { t: NOW - 40 * 60e3, label: '왼쪽' }, dueHm: '15:20' }),
+  baby('S', '아들', { lastFeed: { t: NOW - 95 * 60e3, label: '젖병' }, dueHm: '14:25' }),
+] };
+const running = Object.assign({}, idle, { first: 'S', running: [{ b: 'D', t: NOW - 12 * 60e3, label: '딸 왼쪽 직수', long: false }],
+  babies: [Object.assign({}, idle.babies[0], { running: true }), idle.babies[1]] });
+const tandem = Object.assign({}, idle, { first: null, running: [{ b: 'D', t: NOW - 5 * 60e3, label: '딸 왼쪽 직수' }, { b: 'S', t: NOW - 5 * 60e3, label: '아들 오른쪽 직수' }],
+  babies: idle.babies.map(x => Object.assign({}, x, { running: true })) });
+const longNight = Object.assign({}, idle, { running: [{ b: 'D', t: NOW - 34 * 60e3, label: '딸 왼쪽 직수', long: true }] });
 const crying = Object.assign({}, idle, { crying: { start: NOW - 22 * 60e3, minutes: 22 } });
+const late = Object.assign({}, idle, { babies: [idle.babies[0], Object.assign({}, idle.babies[1], { overdue: true, late: true, dueHm: '12:00' })] });
+const empty = { now: NOW, running: [], first: 'D', nextSide: '왼쪽', crying: null, forgot: 0, babies: [baby('D', '딸'), baby('S', '아들')] };
 
 let n = 0;
 const test = async (name, fn) => { await fn(); n++; console.log('ok', name); };
@@ -46,27 +55,34 @@ const test = async (name, fn) => { await fn(); n++; console.log('ok', name); };
     assert.strictEqual(e.g.lastUrl, 'https://script.google.com/macros/s/X/exec?k=abc&a=widget');
     assert.ok(e.set, 'widget set');
   });
-  await test('rectangular, idle: last feed counts up relative, next side and diaper shown', async () => {
+  await test('rectangular, idle: the baby due first on top with time since her/his last feed; the other below', async () => {
     const e = await run('accessoryRectangular', idle);
-    assert.deepStrictEqual(e.texts.slice(0, 2), ['마지막 수유 · 오른쪽에서 끝', '다음 왼쪽 · 기저귀']);
-    assert.strictEqual(e.dates[0].style, 'relative'); assert.strictEqual(+e.dates[0].date, idle.lastFeed.t);
-    assert.strictEqual(e.dates[1].style, 'relative'); assert.strictEqual(+e.dates[1].date, idle.lastDiaper);
+    assert.deepStrictEqual(e.texts.slice(0, 2), ['아들 다음 14:25', '딸 다음 15:20 · 왼쪽']);
+    assert.strictEqual(e.dates[0].style, 'relative'); assert.strictEqual(+e.dates[0].date, idle.babies[1].lastFeed.t);
   });
-  await test('rectangular, running: a live timer from the start time', async () => {
-    const e = await run('accessoryRectangular', running);
-    assert.strictEqual(e.texts[0], '왼쪽 직수'); assert.strictEqual(e.dates[0].style, 'timer'); assert.strictEqual(+e.dates[0].date, running.running.t);
+  await test('rectangular, running: a live timer; the other baby\'s next time below; tandem shows both', async () => {
+    let e = await run('accessoryRectangular', running);
+    assert.strictEqual(e.texts[0], '딸 왼쪽 직수'); assert.strictEqual(e.texts[1], '아들 다음 14:25');
+    assert.strictEqual(e.dates[0].style, 'timer'); assert.strictEqual(+e.dates[0].date, running.running[0].t);
+    e = await run('accessoryRectangular', tandem);
+    assert.strictEqual(e.texts[0], '딸·아들 함께'); assert.strictEqual(e.texts[1], '다음 왼쪽');
   });
-  await test('night feed over 30 minutes and long crying are flagged, with the safety line', async () => {
+  await test('night feed over 30 minutes, long crying and a late baby are flagged', async () => {
     let e = await run('accessoryRectangular', longNight);
-    assert.strictEqual(e.texts[0], '왼쪽 직수 · 30분 넘음'); assert.ok(/침대/.test(e.texts[1]));
+    assert.strictEqual(e.texts[0], '딸 왼쪽 직수 · 30분 넘음'); assert.ok(/침대/.test(e.texts[1]));
     e = await run('accessoryRectangular', crying);
     assert.strictEqual(e.texts[0], '울음 22분째'); assert.ok(/흔들지/.test(e.texts[1]));
     e = await run('accessoryCircular', crying); assert.strictEqual(e.texts[0], '!');
+    e = await run('accessoryRectangular', late); assert.strictEqual(e.texts[0], '아들 12:00 지남 · 깨워서');
+    e = await run('accessoryCircular', late); assert.strictEqual(e.texts[0], '!');
   });
-  await test('inline and circular fit their size', async () => {
-    let e = await run('accessoryInline', running); assert.strictEqual(e.texts[0], '왼쪽 직수 진행 중 '); assert.strictEqual(e.dates[0].style, 'timer');
-    e = await run('accessoryCircular', idle); assert.strictEqual(e.texts[0], '왼');
-    e = await run('small', idle); assert.ok(e.texts.includes('기저귀 '));
+  await test('inline and circular fit their size; no records yet says so', async () => {
+    let e = await run('accessoryInline', running); assert.strictEqual(e.texts[0], '딸 왼쪽 직수 중 '); assert.strictEqual(e.dates[0].style, 'timer');
+    e = await run('accessoryInline', idle); assert.strictEqual(e.texts[0], '딸 15:20 · 아들 14:25');
+    e = await run('accessoryCircular', idle); assert.strictEqual(e.texts[0], '아');
+    e = await run('small', idle); assert.ok(e.texts.includes('아들 다음 14:25'));
+    e = await run('accessoryRectangular', empty); assert.strictEqual(e.texts[0], '수유 기록 없음');
+    e = await run('accessoryRectangular', Object.assign({}, idle, { forgot: 1 })); assert.ok(e.texts.some(t => /끝 안 낸 기록/.test(t)));
   });
   await test('offline: shows the last saved summary marked as old; nothing saved → asks to check address', async () => {
     const e1 = env('accessoryRectangular', new Error('offline'));

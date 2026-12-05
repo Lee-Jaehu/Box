@@ -170,6 +170,21 @@ details.fold .items b { display: block; }
 
 /* 아기 카드 */
 .kid-head { display: flex; align-items: center; gap: 12px; }
+/* 두 아기 타일: 마지막 수유·다음 수유. 누르면 그 아기를 고름 */
+.tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.tile { display: flex; flex-direction: column; gap: 3px; text-align: left; padding: 12px; border-radius: 18px; background: var(--surface); border: 2px solid transparent; min-width: 0; }
+.tile[aria-pressed="true"] { border-color: var(--primary); }
+.tile .th { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.tile .th .face { width: 30px; height: 30px; }
+.tile .th b { font-size: 17px; font-weight: 800; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tile .th .pill { margin-left: auto; padding: 2px 8px; font-size: 12px; }
+.tile .tv { font-size: 16px; font-weight: 700; }
+.tile .td { font-size: 13px; color: var(--sub); }
+.tile.due { background: var(--warn-weak); } .tile.late { background: var(--crit-weak); } .tile.late .tv { color: var(--crit); }
+.tile.run { background: var(--primary-weak); }
+.babyseg button { display: flex; align-items: center; justify-content: center; gap: 6px; }
+.babyseg .face { width: 26px; height: 26px; }
+.dockseg { margin-bottom: 8px; }
 .face { width: 52px; height: 52px; flex: none; }
 .kid-head .nm { font-size: 19px; font-weight: 800; }
 .kid-head .where { font-size: 13px; color: var(--muted); }
@@ -198,16 +213,17 @@ details.fold .items b { display: block; }
 .ttime { text-align: right; padding-right: 6px; font-size: 15px; font-weight: 700; line-height: 1.3; }
 .ttime small { display: block; font-size: 12px; font-weight: 400; color: var(--muted); }
 .tdot { width: 12px; height: 12px; border-radius: 50%; margin: 4px auto 0; background: var(--muted); box-shadow: 0 0 0 4px var(--surface); position: relative; z-index: 1; }
-.tdot.girl { background: var(--girl); } .tdot.blue { background: var(--primary); } .tdot.violet { background: var(--violet); } .tdot.amber { background: var(--warn); } .tdot.green { background: var(--ok); }
+.tdot.girl { background: var(--girl); } .tdot.boy { background: var(--boy); } .tdot.blue { background: var(--primary); } .tdot.violet { background: var(--violet); } .tdot.amber { background: var(--warn); } .tdot.green { background: var(--ok); }
 .tdot.live { animation: pulse 1.6s infinite; }
 @keyframes pulse { 0%, 100% { box-shadow: 0 0 0 4px var(--surface); } 50% { box-shadow: 0 0 0 4px var(--surface), 0 0 0 9px var(--primary-weak); } }
 @media (prefers-reduced-motion: reduce) { .tdot.live { animation: none; } }
 .tbody { display: flex; flex-direction: column; padding-left: 6px; min-width: 0; }
 .tbody b { font-size: 17px; font-weight: 800; line-height: 1.3; }
-.tbody b.girl { color: var(--girl); } .tbody b.blue { color: var(--primary); } .tbody b.violet { color: var(--violet); } .tbody b.amber { color: var(--warn); } .tbody b.green { color: var(--ok); }
+.tbody b.girl { color: var(--girl); } .tbody b.boy { color: var(--boy); } .tbody b.blue { color: var(--primary); } .tbody b.violet { color: var(--violet); } .tbody b.amber { color: var(--warn); } .tbody b.green { color: var(--ok); }
 .tbody span { font-size: 14px; color: var(--ink); }
 .tgap { min-height: 30px; align-items: center; }
 .gappill { grid-column: 1; justify-self: stretch; text-align: center; border: 1px solid var(--line); background: var(--fill); border-radius: 999px; padding: 3px 4px; font-size: 13px; font-weight: 700; color: var(--sub); white-space: nowrap; }
+.gappill.girl { color: var(--girl); } .gappill.boy { color: var(--boy); }
 .tday { padding: 10px 0 2px; }
 .tday span { grid-column: 1 / 3; font-size: 13px; font-weight: 700; color: var(--sub); }
 
@@ -222,13 +238,10 @@ svg.chart { width: 100%; height: auto; display: block; }
 svg.chart text { font-family: var(--font); font-size: 10px; fill: var(--muted); }
 svg.chart .grid { stroke: var(--line); stroke-width: 1; }
 svg.chart .bar-p { fill: var(--primary); } svg.chart .bar-p.low { fill: var(--warn); }
-svg.chart .tgt { stroke: var(--ink); stroke-width: 1.5; stroke-dasharray: 5 4; fill: none; }
-svg.chart .need { stroke: var(--boy); stroke-width: 1.5; fill: none; }
-svg.chart .ord { stroke: var(--boy); stroke-width: 3; fill: none; opacity: .45; }
+svg.chart .fml { stroke: var(--warn); stroke-width: 2.5; fill: none; }
 svg.chart .lD { stroke: var(--girl); stroke-width: 2.5; fill: none; } svg.chart .pD { fill: var(--girl); }
 svg.chart .lS { stroke: var(--boy); stroke-width: 2.5; fill: none; } svg.chart .pS { fill: var(--boy); }
-svg.chart .step { stroke: var(--boy); stroke-width: 2.5; fill: none; }
-svg.chart .band1 { fill: var(--fill); } svg.chart .band2 { fill: var(--primary-weak); } svg.chart .p50 { stroke: var(--muted); stroke-width: 1.5; stroke-dasharray: 4 4; fill: none; } svg.chart .stepfill { fill: var(--boy-weak); }
+svg.chart .band1 { fill: var(--fill); } svg.chart .band2 { fill: var(--primary-weak); } svg.chart .p50 { stroke: var(--muted); stroke-width: 1.5; stroke-dasharray: 4 4; fill: none; }
 .legend { display: flex; gap: 12px; flex-wrap: wrap; font-size: 12px; color: var(--muted); }
 .legend i { display: inline-block; width: 12px; height: 3px; vertical-align: middle; margin-right: 4px; border-radius: 2px; }
 
@@ -336,18 +349,18 @@ details.grp .body { display: flex; flex-direction: column; gap: 12px; padding-bo
 
 <script id="logic">
 /* LOGIC START — 순수 계산 함수 (DOM 없음, tests/logic.test.js에서 검증) */
+// 2026-12: 두 아이 모두 집에서 직수·모유 젖병·분유. 아이마다 체중이 달라 수유 계획(1회 양·간격)을 따로 둔다.
 const HOUR = 3600e3, DAY = 24 * HOUR;
+const BABIES = ['D', 'S'];
+const STALE = 4 * HOUR;     // 이보다 오래 '진행 중'인 수유는 끝내는 걸 잊은 기록으로 본다 (서버와 같은 값)
 const DEFAULT_CONFIG = {
   birthDate: '2026-11-06',
   names: { D: '딸', S: '아들' },
   birthG: { D: 2630, S: 2640 },
-  sonOrderMl: 0,            // (예전 방식) 처방 ml/일. 지금은 'order' 이벤트로 기록
-  mlPerKg: 150,             // 완전수유 계획값 (소아과 확인)
-  reserveDays: 2,           // 아들 완전수유 며칠치를 잠가둘지
-  pumpBuffer: 1.2,          // 유축 목표 = 아들 완전수유 필요량 × 1.2 (현재 처방량이 아님)
-  earlyDays: 14,            // 생후 이 날짜까지 짠 초기 모유는 아들 전용
-  defaultDest: 'freezer',   // NICU에 냉동으로 전달 중
-  roomH: 4, homeFridgeH: 96, nicuFridgeH: 48, freezerD: 180, thawedH: 24,
+  // 아이별 수유 계획. ml이 비어 있으면 체중 기준(몸무게 × 120~150ml ÷ 하루 횟수)의 가운데 값
+  plan: { D: { ml: null, gapH: 3, note: '' }, S: { ml: null, gapH: 3, note: '' } },
+  defaultDest: 'freezer',
+  roomH: 4, homeFridgeH: 96, freezerD: 180, thawedH: 24,
   momSleep: { start: '21:45', end: '02:30' },
   dadSleep: { start: '02:30', end: '09:00' },
   spareSets: 4,
@@ -358,6 +371,7 @@ function mergeConfig(c) {
   const out = JSON.parse(JSON.stringify(DEFAULT_CONFIG));
   if (!c || typeof c !== 'object') return out;
   for (const k of Object.keys(c)) {
+    if (k === 'plan' && c.plan && typeof c.plan === 'object') { for (const b of BABIES) if (c.plan[b]) Object.assign(out.plan[b], c.plan[b]); continue; }
     if (c[k] && typeof c[k] === 'object' && !Array.isArray(c[k]) && out[k] && typeof out[k] === 'object') Object.assign(out[k], c[k]);
     else if (c[k] !== undefined && c[k] !== null) out[k] = c[k];
   }
@@ -378,32 +392,53 @@ const isPump = e => e.type === 'session' && e.kind !== 'nurse';
 const isNurse = e => e.type === 'session' && e.kind !== 'pump';
 const sessionMl = e => (Number(e.mlL) || 0) + (Number(e.mlR) || 0);
 const removalTimes = events => events.filter(isRemoval).map(e => e.t).sort((a, b) => a - b);
+// 진행 중(4시간 안) / 끝내는 걸 잊음(4시간 넘음)
+const isOpen = (e, now) => e.type === 'session' && !e.end && now - e.t <= STALE;
+const isStale = (e, now) => e.type === 'session' && !e.end && now - e.t > STALE;
+// 이 아기의 수유: 이 아기 직수 또는 이 아기 젖병
+const isFeedOf = (e, baby) => (isNurse(e) && e.baby === baby) || (e.type === 'bottle' && e.baby === baby);
+// 체중 기록의 '잰 곳'. 예전 기록은 src에 들어 있음 (src는 이제 입력 경로만 뜻함)
+const weighedAt = e => e.where || (['home', 'nicu', 'clinic'].includes(e.src) ? e.src : null);
 
 function latestWeight(events, baby) {
   let best = null;
   for (const e of events) if (e.type === 'weight' && e.baby === baby && (!best || e.t > best.t)) best = e;
   return best;
 }
-// 완전수유 필요량 (체중 × ml/kg). 공급 목표와 아들 예비분 계산에 쓴다.
-function need(events, cfg, baby) {
-  const w = latestWeight(events, baby);
-  const g = w ? Number(w.g) : cfg.birthG[baby];
-  return { ml: Math.round(g / 1000 * cfg.mlPerKg), g, src: (w ? g + 'g' : '출생체중') + ' × ' + cfg.mlPerKg + 'ml/kg' };
-}
-// 아들 현재 NICU 처방 (증량 중). 없으면 null
-function latestOrder(events, now) {
+function lastFeed(events, baby, now) {
   let best = null;
-  for (const e of events) if (e.type === 'order' && e.t <= now && (!best || e.t > best.t)) best = e;
+  for (const e of events) if (isFeedOf(e, baby) && e.t <= now && (!best || e.t > best.t)) best = e;
   return best;
 }
-function sonNow(events, cfg, now) {
-  const o = latestOrder(events, now);
-  if (o) return { ml: Number(o.ml) || 0, perFeed: o.perFeed, times: o.times, t: o.t, src: 'NICU 처방' + (o.perFeed ? ' ' + o.perFeed + 'ml×' + o.times + '회' : '') };
-  if (Number(cfg.sonOrderMl) > 0) return { ml: Number(cfg.sonOrderMl), src: 'NICU 처방' };
-  return null;
+// 수유 계획: 설정값이 있으면 그것, 없으면 지금 체중 기준
+function feedPlan(events, cfg, baby) {
+  const w = latestWeight(events, baby), g = w ? Number(w.g) : cfg.birthG[baby];
+  const p = (cfg.plan && cfg.plan[baby]) || {}, gapH = Number(p.gapH) > 0 ? Number(p.gapH) : 3;
+  const gd = feedGuide(g), perDay = Math.max(1, Math.round(24 / gapH));
+  const auto = Math.round((gd.dayMin + gd.dayMax) / 2 / perDay / 5) * 5;
+  return { ml: Number(p.ml) > 0 ? Number(p.ml) : auto, mlSet: Number(p.ml) > 0, auto, gapH, note: p.note || '', g, perDay, guide: gd };
+}
+// 다음 수유: 마지막 수유 시작 + 계획 간격. 최대 간격(연락 기준)도 함께
+function nextFeed(events, cfg, baby, now) {
+  const lf = lastFeed(events, baby, now), pl = feedPlan(events, cfg, baby);
+  if (!lf) return { lf: null, due: null, overdue: false, late: false, plan: pl };
+  const due = lf.t + pl.gapH * HOUR, max = lf.t + cfg.th.feedGapH * HOUR;
+  return { lf, due, max, overdue: now >= due, late: now > max, plan: pl };
 }
 function hasFullDay(events, now) { return events.some(e => e.t <= now - DAY); }
 
+// 한 아기의 구간 통계
+function babyStats(win, baby) {
+  const bottles = win.filter(e => e.type === 'bottle' && e.baby === baby);
+  const nurse = win.filter(e => isNurse(e) && e.baby === baby);
+  const dia = win.filter(e => e.type === 'diaper' && e.baby === baby);
+  const sum = (a, m) => a.filter(b => b.milk === m).reduce((s, b) => s + (Number(b.ml) || 0), 0);
+  return {
+    feeds: nurse.length + bottles.length, nurse: nurse.length, bottles: bottles.length,
+    ebm: sum(bottles, 'ebm'), formula: sum(bottles, 'formula'),
+    wet: dia.filter(d => d.wet).length, stool: dia.filter(d => d.stool).length,
+  };
+}
 function stats24(events, now, cfg) {
   const from = now - DAY;
   const win = events.filter(e => e.t > from && e.t <= now);
@@ -413,25 +448,13 @@ function stats24(events, now, cfg) {
   const seq = firstIdx < 0 ? [] : all.slice(Math.max(0, firstIdx - 1));
   let longestGap = 0;
   for (let i = 1; i < seq.length; i++) longestGap = Math.max(longestGap, seq[i] - seq[i - 1]);
-  const sinceLast = all.length ? now - all[all.length - 1] : null;
-  const night = inWin.some(t => { const h = new Date(t).getHours(); return h >= 1 && h < 5; });
-  const pumped = win.filter(isPump).reduce((s, e) => s + sessionMl(e), 0);
-  const unmeasured = win.filter(e => isPump(e) && e.end && !e.processed).length;
-  const dNurse = win.filter(e => isNurse(e)).length;
-  const dBottles = win.filter(e => e.type === 'bottle' && e.baby === 'D');
-  const dFeedTimes = win.filter(e => isNurse(e) || (e.type === 'bottle' && e.baby === 'D')).map(e => e.t);
-  const lastDFeed = events.filter(e => (isNurse(e) || (e.type === 'bottle' && e.baby === 'D')) && e.t <= now).reduce((m, e) => Math.max(m, e.t), 0);
-  const diapers = win.filter(e => e.type === 'diaper' && e.baby === 'D');
-  const sFull = need(events, cfg, 'S');
-  const sNow = sonNow(events, cfg, now);
+  const b = {}; for (const x of BABIES) b[x] = babyStats(win, x);
   return {
-    removals: inWin.length, longestGap, sinceLast, night, pumped, unmeasured,
-    dFeeds: dNurse + dBottles.length, dNurse, dFeedTimes,
-    sinceDFeed: lastDFeed ? now - lastDFeed : null,
-    formula: dBottles.filter(b => b.milk === 'formula').reduce((s, b) => s + (Number(b.ml) || 0), 0),
-    ebmD: dBottles.filter(b => b.milk === 'ebm').reduce((s, b) => s + (Number(b.ml) || 0), 0),
-    wet: diapers.filter(d => d.wet).length, stool: diapers.filter(d => d.stool).length,
-    sFull, sNow, pumpTarget: Math.round(sFull.ml * cfg.pumpBuffer), full: hasFullDay(events, now),
+    removals: inWin.length, longestGap, sinceLast: all.length ? now - all[all.length - 1] : null,
+    night: inWin.some(t => { const h = new Date(t).getHours(); return h >= 1 && h < 5; }),
+    pumped: win.filter(isPump).reduce((s, e) => s + sessionMl(e), 0),
+    unmeasured: win.filter(e => isPump(e) && e.end && !e.processed).length,
+    b, ebm: b.D.ebm + b.S.ebm, formula: b.D.formula + b.S.formula, full: hasFullDay(events, now),
   };
 }
 
@@ -454,23 +477,15 @@ function dailySeries(events, cfg, now, n) {
     const e2 = new Date(start); e2.setDate(e2.getDate() + 1); const end = e2.getTime();
     const key = dayKey(start);
     const ev = events.filter(e => e.t >= start && e.t < end);
-    const dB = ev.filter(e => e.type === 'bottle' && e.baby === 'D');
-    const dia = ev.filter(e => e.type === 'diaper' && e.baby === 'D');
     const taps = who => ev.filter(e => e.by === who).length + ev.filter(e => e.type === 'session' && e.endBy === who).length;
-    const sends = ev.filter(e => e.type === 'nicu').reduce((s, e) => s + (Number(e.ml) || 0), 0);
-    const ord = latestOrder(events, end - 1);
+    const b = {}; for (const x of BABIES) b[x] = babyStats(ev, x);
     out.push({
       key, start, dol: dayOfLife(start, cfg), partial: start + DAY > now,
       removals: ev.filter(isRemoval).length,
       night: ev.filter(isRemoval).some(e => { const h = new Date(e.t).getHours(); return h >= 1 && h < 5; }),
       pumped: ev.filter(isPump).reduce((s, e) => s + sessionMl(e), 0),
-      dFeeds: ev.filter(isNurse).length + dB.length,
-      formula: dB.filter(b => b.milk === 'formula').reduce((s, b) => s + (Number(b.ml) || 0), 0),
-      ebmD: dB.filter(b => b.milk === 'ebm').reduce((s, b) => s + (Number(b.ml) || 0), 0),
-      wet: dia.filter(d => d.wet).length, stool: dia.filter(d => d.stool).length,
-      nightGap: nightGap(events, key), momTaps: taps('mom'), dadTaps: taps('dad'), toNicu: sends,
-      order: ord ? Number(ord.ml) || 0 : (Number(cfg.sonOrderMl) || 0),
-      count: ev.length,
+      b, ebm: b.D.ebm + b.S.ebm, formula: b.D.formula + b.S.formula,
+      nightGap: nightGap(events, key), momTaps: taps('mom'), dadTaps: taps('dad'), count: ev.length,
     });
   }
   return out;
@@ -478,7 +493,7 @@ function dailySeries(events, cfg, now, n) {
 
 function weightPoints(events, baby, cfg) {
   const pts = [{ t: birthTime(cfg), g: cfg.birthG[baby], birth: true }];
-  for (const e of events) if (e.type === 'weight' && e.baby === baby) pts.push({ t: e.t, g: Number(e.g), src: e.src });
+  for (const e of events) if (e.type === 'weight' && e.baby === baby) pts.push({ t: e.t, g: Number(e.g), where: weighedAt(e) });
   return pts.sort((a, b) => a.t - b.t);
 }
 // 최근 days일 측정값의 최소제곱 기울기 (g/일). 출생점은 제외.
@@ -493,51 +508,42 @@ function weightSlope(events, baby, now, days) {
   return den ? num / den : null;
 }
 
+/* ---------- 모유 보관: 두 아이 공용. 먼저 기한이 끝나는 것부터 ---------- */
 function bagExpiry(bag, cfg) {
-  if (bag.state === 'fridge') return bag.pumpedAt + (bag.for === 'S' ? cfg.nicuFridgeH : cfg.homeFridgeH) * HOUR;
+  if (bag.state === 'fridge') return bag.pumpedAt + cfg.homeFridgeH * HOUR;
   if (bag.state === 'freezer') return bag.pumpedAt + cfg.freezerD * DAY;
   if (bag.state === 'thawed') return (bag.stateAt || bag.pumpedAt) + cfg.thawedH * HOUR;
   return null;
 }
 const ACTIVE = ['fridge', 'freezer', 'thawed'];
-function inventory(bags, events, cfg, now) {
+function inventory(bags, cfg, now) {
   const list = Object.values(bags).filter(b => ACTIVE.includes(b.state));
   const avail = list.filter(b => bagExpiry(b, cfg) > now);
   const expired = list.filter(b => bagExpiry(b, cfg) <= now);
-  const total = avail.reduce((s, b) => s + (Number(b.ml) || 0), 0);
-  const sFull = need(events, cfg, 'S');
-  const reserve = Math.round(sFull.ml * cfg.reserveDays);
-  return { avail, expired, total, reserve, surplus: total - reserve, sFull,
+  return { avail, expired, total: avail.reduce((s, b) => s + (Number(b.ml) || 0), 0),
     byState: s => avail.filter(b => b.state === s).reduce((a, b) => a + (Number(b.ml) || 0), 0) };
 }
-// 배분 규칙 (설계서 1-4)
-//  예비분 = 아들 '완전수유' 필요량 × 예비일수 (증량이 빨라도 버틸 양)
-//  초기 모유(생후 earlyDays일까지 짠 것)는 아들 전용. 딸에게는 가장 최근에 짠 것부터
-function allocate(bags, events, cfg, now, ml) {
-  const st = stats24(events, now, cfg);
-  const inv = inventory(bags, events, cfg, now);
-  if (st.full && st.sNow && st.pumped < st.sNow.ml) {
-    return { milk: 'formula', rule: 3, reason: '최근 24시간 유축 ' + st.pumped + 'ml < 아들 현재 처방 ' + st.sNow.ml + 'ml. 모유는 전부 아들 몫', inv };
-  }
-  if (inv.surplus < ml) {
-    return { milk: 'formula', rule: 2, reason: '여유분 ' + Math.max(0, inv.surplus) + 'ml < ' + ml + 'ml. 아들 예비분(완전수유 ' + cfg.reserveDays + '일치 ' + inv.reserve + 'ml)을 먼저 채우는 중', inv };
-  }
-  const earlyEnd = birthTime(cfg) + cfg.earlyDays * DAY;
-  const cand = inv.avail.filter(b => b.pumpedAt >= earlyEnd || b.for === 'any');
-  if (!cand.length) {
-    return { milk: 'formula', rule: 2, reason: '보관분이 모두 생후 ' + cfg.earlyDays + '일 이전의 초기 모유라 아들 몫', inv };
-  }
+// 젖병 ml를 어느 팩에서 뺄지: 해동 → 냉장 → 냉동, 같은 곳 안에서는 기한이 먼저 끝나는 것부터.
+// 남는 양은 short (막 짠 모유를 바로 준 경우 등)
+function pickBags(bags, cfg, now, ml) {
   const order = { thawed: 0, fridge: 1, freezer: 2 };
-  const pick = cand.slice().sort((a, b) => ((b.for === 'any') - (a.for === 'any')) || (order[a.state] - order[b.state]) || (b.pumpedAt - a.pumpedAt))[0];
-  return { milk: 'ebm', rule: 2, bag: pick, reason: '여유분 ' + inv.surplus + 'ml (보관 ' + inv.total + ' − 아들 예비 ' + inv.reserve + '). 최근에 짠 것부터', inv };
+  const list = inventory(bags, cfg, now).avail.slice().sort((a, b) => (order[a.state] - order[b.state]) || (bagExpiry(a, cfg) - bagExpiry(b, cfg)));
+  const out = []; let rest = ml;
+  for (const b of list) {
+    if (rest <= 0) break;
+    const use = Math.min(Number(b.ml) || 0, rest); rest -= use;
+    if (use > 0) out.push({ id: b.id, use, state: b.state, code: b.code });
+  }
+  out.short = Math.max(0, rest);
+  return out;
 }
 
 function tasks(events, bags, cfg, now) {
   const out = [];
   for (const e of events) {
     if (e.type !== 'session') continue;
-    if (!e.end) out.push({ kind: 'running', pri: 0, e });
-    else if (e.kind !== 'nurse' && !e.processed) {
+    if (isStale(e, now)) out.push({ kind: 'stale', pri: 0, e });
+    else if (e.end && e.kind !== 'nurse' && !e.processed) {
       const due = e.end + cfg.roomH * HOUR;
       out.push({ kind: 'process', pri: due < now + HOUR ? 1 : 3, e, due, overdue: due < now });
     }
@@ -545,18 +551,10 @@ function tasks(events, bags, cfg, now) {
   const lastWash = events.filter(e => e.type === 'wash').reduce((m, e) => Math.max(m, e.t), 0);
   const used = events.filter(e => isPump(e) && e.end && e.t > lastWash).length;
   if (used > 0) out.push({ kind: 'wash', pri: used >= cfg.spareSets - 1 ? 2 : 6, n: used, urgent: used >= cfg.spareSets - 1 });
-  const inv = inventory(bags, events, cfg, now);
+  const inv = inventory(bags, cfg, now);
   for (const b of inv.expired) out.push({ kind: 'expired', pri: 2, bag: b });
   for (const b of inv.avail) { const x = bagExpiry(b, cfg); if (x - now < 12 * HOUR && b.state !== 'freezer') out.push({ kind: 'expiring', pri: 3, bag: b, at: x }); }
-  const sBags = inv.avail.filter(b => b.for === 'S' && b.state !== 'thawed');
-  const sentToday = events.some(e => e.type === 'nicu' && dayKey(e.t) === dayKey(now));
-  if (sBags.length && !sentToday) out.push({ kind: 'nicu', pri: 4, n: sBags.length, ml: sBags.reduce((s, b) => s + (Number(b.ml) || 0), 0) });
-  const st = stats24(events, now, cfg);
-  if (st.full && st.sNow && st.pumped < st.sNow.ml) out.push({ kind: 'deficit', pri: 2, pumped: st.pumped, need: st.sNow.ml });
-  const lo = latestOrder(events, now);
-  if (!lo || now - lo.t > DAY) out.push({ kind: 'order', pri: 5, last: lo });
-  const w = latestWeight(events, 'D');
-  if (!w || now - w.t > 3 * DAY) out.push({ kind: 'weigh', pri: 7, last: w });
+  for (const baby of BABIES) { const w = latestWeight(events, baby); if (!w || now - w.t > 3 * DAY) out.push({ kind: 'weigh', pri: 7, baby, last: w }); }
   const ep = events.filter(e => e.type === 'momcheck' && e.epds !== undefined && e.epds !== null && e.epds !== '').reduce((m, e) => Math.max(m, e.t), 0);
   if (!ep || now - ep > 7 * DAY) out.push({ kind: 'epds', pri: 8 });
   return out.sort((a, b) => a.pri - b.pri);
@@ -566,6 +564,7 @@ function tasks(events, bags, cfg, now) {
 function flags(events, cfg, now) {
   const th = cfg.th, out = [];
   const st = stats24(events, now, cfg);
+  const nm = b => cfg.names[b];
   const mc = events.filter(e => e.type === 'momcheck' && e.t > now - 2 * DAY).sort((a, b) => b.t - a.t)[0];
   if (mc) {
     if (Number(mc.epds10) >= 1) out.push({ level: 'now', who: 'mom', text: 'K-EPDS 10번 문항 응답 있음', act: '점수와 상관없이 바로 109(24시간) 또는 119' });
@@ -576,24 +575,24 @@ function flags(events, cfg, now) {
     if (mc.epds !== undefined && mc.epds !== '' && Number(mc.epds) >= th.epds) out.push({ level: 'visit', who: 'mom', text: 'K-EPDS ' + mc.epds + '점 (기준 ' + th.epds + ')', act: '산과·정신건강의학과 상담 예약' });
     if (Number(mc.pain) >= 7) out.push({ level: 'visit', who: 'mom', text: '수유 통증 ' + mc.pain + '/10', act: 'IBCLC: 래치·깔때기 크기 점검' });
   }
+  for (const b of BABIES) {
+    const x = st.b[b];
+    if (st.full) {
+      if (x.wet < th.wetMin) out.push({ level: 'today', who: b, text: nm(b) + ' 최근 24시간 소변 ' + x.wet + '회 (기준 ' + th.wetMin + '회)', act: '소아과 당일 전화 (기록 누락이 아닌지 먼저 확인)' });
+      if (x.stool < th.stoolMin) out.push({ level: 'today', who: b, text: nm(b) + ' 최근 24시간 대변 ' + x.stool + '회', act: '소아과 당일 전화' });
+      if (x.feeds < th.feedsMin) out.push({ level: 'today', who: b, text: nm(b) + ' 최근 24시간 수유 ' + x.feeds + '회 (기준 ' + th.feedsMin + '회)', act: '소아과 당일 전화' });
+    }
+    const lf = lastFeed(events, b, now);
+    if (lf && now - lf.t > th.feedGapH * HOUR) out.push({ level: 'today', who: b, text: nm(b) + ' 마지막 수유 ' + ((now - lf.t) / HOUR).toFixed(1) + '시간 전', act: '깨워서 수유 (소아과와 정한 최대 간격 ' + th.feedGapH + '시간)' });
+    const w = latestWeight(events, b);
+    if (w && dayOfLife(now, cfg) >= 14 && Number(w.g) < cfg.birthG[b]) out.push({ level: 'visit', who: b, text: nm(b) + ' 생후 14일 이후에도 출생체중 미회복 (' + w.g + 'g < ' + cfg.birthG[b] + 'g)', act: '소아과 진료' });
+    const sl = weightSlope(events, b, now, 7);
+    if (th.gainMin > 0 && sl !== null && sl < th.gainMin) out.push({ level: 'visit', who: b, text: nm(b) + ' 7일 증가 ' + Math.round(sl) + 'g/일 (기준 ' + th.gainMin + ')', act: '소아과 진료' });
+  }
   if (st.full) {
-    if (st.wet < th.wetMin) out.push({ level: 'today', who: 'D', text: '최근 24시간 소변 ' + st.wet + '회 (기준 ' + th.wetMin + '회)', act: '소아과 당일 전화 (기록 누락이 아닌지 먼저 확인)' });
-    if (st.stool < th.stoolMin) out.push({ level: 'today', who: 'D', text: '최근 24시간 대변 ' + st.stool + '회', act: '소아과 당일 전화' });
-    if (st.dFeeds < th.feedsMin) out.push({ level: 'today', who: 'D', text: '최근 24시간 수유 ' + st.dFeeds + '회 (기준 ' + th.feedsMin + '회)', act: '소아과 당일 전화' });
     if (st.removals < th.removalsMin) out.push({ level: 'plan', who: 'mom', text: '젖 비우기 ' + st.removals + '회 (목표 ' + th.removalsMin + '회)', act: '공급 관리: 교대표 점검' });
     if (st.longestGap > th.maxGapH * HOUR) out.push({ level: 'plan', who: 'mom', text: '비우기 최장 공백 ' + (st.longestGap / HOUR).toFixed(1) + '시간 (목표 ≤' + th.maxGapH + ')', act: '공급 관리: 밤 교대 시각 점검' });
   }
-  if (st.sinceDFeed !== null && st.sinceDFeed > th.feedGapH * HOUR) out.push({ level: 'today', who: 'D', text: '딸 마지막 수유 ' + (st.sinceDFeed / HOUR).toFixed(1) + '시간 전', act: '깨워서 수유 (소아과와 정한 최대 간격 ' + th.feedGapH + '시간)' });
-  // 공급 점검: 완료된 날 3일 이상의 평균 유축량이 아들 완전수유 필요량보다 적으면 (생후 14일부터)
-  const done = dailySeries(events, cfg, now, 8).filter(d => !d.partial && d.count > 0);
-  if (dayOfLife(now, cfg) >= 14 && done.length >= 3) {
-    const a = Math.round(done.reduce((s, d) => s + d.pumped, 0) / done.length);
-    if (a < st.sFull.ml) out.push({ level: 'plan', who: 'mom', text: '유축 평균 ' + a + 'ml/일 < 아들 완전수유 ' + st.sFull.ml + 'ml', act: '아들이 아직 적게 먹어도 공급은 지금 맞춰야 해요. IBCLC 상담' });
-  }
-  const w = latestWeight(events, 'D');
-  if (w && dayOfLife(now, cfg) >= 14 && Number(w.g) < cfg.birthG.D) out.push({ level: 'visit', who: 'D', text: '생후 14일 이후에도 출생체중 미회복 (' + w.g + 'g < ' + cfg.birthG.D + 'g)', act: '소아과 진료' });
-  const sl = weightSlope(events, 'D', now, 7);
-  if (th.gainMin > 0 && sl !== null && sl < th.gainMin) out.push({ level: 'visit', who: 'D', text: '딸 7일 증가 ' + Math.round(sl) + 'g/일 (기준 ' + th.gainMin + ')', act: '소아과 진료' });
   const order = { now: 0, today: 1, visit: 2, plan: 3 };
   return out.sort((a, b) => order[a.level] - order[b.level]);
 }
@@ -638,9 +637,9 @@ const BOOK_AGE = [
   { upto: 9999, label: '5개월', avgKg: { S: 7.5, D: 6.9 }, perFeed: 200, gap: '4시간', times: '4~6회' },
 ];
 function bookRow(ageDays) { return BOOK_AGE.find(r => ageDays <= r.upto) || BOOK_AGE[BOOK_AGE.length - 1]; }
-// 딸 최근 24시간 직수 패턴: 수유텀(시작→시작) 중앙값, 쪽별 평균 분, 30분 안에 이어진 수유(묶음) 수
-function feedPattern(events, now) {
-  const feeds = events.filter(e => (e.type === 'session' && e.kind !== 'pump') || (e.type === 'bottle' && e.baby === 'D')).filter(e => e.t > now - DAY && e.t <= now).sort((a, b) => a.t - b.t);
+// 한 아기의 최근 24시간 패턴: 수유텀(시작→시작) 중앙값, 쪽별 평균 분, 30분 안에 이어진 수유(묶음) 수, 젖병 평균 ml
+function feedPattern(events, now, baby) {
+  const feeds = events.filter(e => isFeedOf(e, baby) && e.t > now - DAY && e.t <= now).sort((a, b) => a.t - b.t);
   const gaps = []; for (let i = 1; i < feeds.length; i++) gaps.push(feeds[i].t - feeds[i - 1].t);
   const sorted = gaps.slice().sort((a, b) => a - b);
   const median = sorted.length ? sorted[Math.floor(sorted.length / 2)] : null;
@@ -651,7 +650,9 @@ function feedPattern(events, now) {
     segs.forEach((s, i) => { const ms = (i + 1 < segs.length ? segs[i + 1].t : e.end) - s.t; if (ms >= 60e3) { sideMs += ms; sideN++; } });
   }
   const weighed = feeds.filter(e => e.preG > 0 && e.postG > 0).map(e => e.postG - e.preG);
-  return { count: feeds.length, median, clusters, sideAvgMin: sideN ? sideMs / sideN / 60000 : null, weighed };
+  const bt = feeds.filter(e => e.type === 'bottle');
+  const bottleAvg = bt.length ? Math.round(bt.reduce((s, e) => s + (Number(e.ml) || 0), 0) / bt.length) : null;
+  return { count: feeds.length, median, clusters, sideAvgMin: sideN ? sideMs / sideN / 60000 : null, weighed, bottleAvg };
 }
 
 /* ---------- 검진·접종 일정 (두 아이 각각) ----------
@@ -743,7 +744,7 @@ const TABS = {
 const state = {
   events: [], bags: {}, cfg: mergeConfig(null), cfgRaw: null,
   me: ls.get('tf.me', null), tab: ls.get('tf.tab2', null), night: ls.get('tf.night', false),
-  mode: 'loading', standby: false, side: null, seen: new Set(), booted: false, pending: false, logView: 'list',
+  mode: 'loading', standby: false, side: null, baby: ['D', 'S'].includes(ls.get('tf.baby', 'D')) ? ls.get('tf.baby', 'D') : 'D', seen: new Set(), booted: false, pending: false, logView: 'list',
 };
 function validTab() {
   const tabs = TABS[state.me] || [];
@@ -840,7 +841,7 @@ const Store = {
     await this.db.doc('bags/' + bag.id).set(body);
   },
   async patchBag(id, patch) {
-    // 상태 바꾸기·NICU 보내기도 차감과 같은 잠금 경로로 (서로 덮어쓰지 않게)
+    // 상태 바꾸기도 차감과 같은 잠금 경로로 (서로 덮어쓰지 않게)
     const r = await this.updateBagLocked(id, () => patch);
     if (r === 'busy') throw { code: 'busy' };
     if (r === 'missing') throw { code: 'invalid_argument' };
@@ -896,7 +897,8 @@ function setEvents(evs) {
   const prevBooted = state.booted;
   for (const e of evs) if (e.type === 'session' && !e.end && !state.seen.has(e.id)) {
     state.seen.add(e.id);
-    if (prevBooted && state.me === 'dad' && e.by !== 'dad' && state.standby && !inWindow(Date.now(), state.cfg.dadSleep)) alertDad(e);
+    // ntfy를 쓰면 알림은 서버가 보내므로 이 폰의 소리 알림은 끔 (같은 일로 두 번 울리지 않게)
+    if (prevBooted && state.me === 'dad' && e.by !== 'dad' && state.standby && !(state.links && state.links.ntfy) && !inWindow(Date.now(), state.cfg.dadSleep)) alertDad(e);
   }
   state.events = evs; state.booted = true; render();
   if (Object.keys(state.bags).length) reconcileBottles();
@@ -918,7 +920,7 @@ function chime() {
 }
 function alertDad(e) {
   chime(); try { navigator.vibrate && navigator.vibrate([200, 100, 200]); } catch {}
-  toast('엄마가 ' + KIND[e.kind].label + '을 시작했어요. 물 한 컵 챙겨 주세요.', true, 12000);
+  toast('엄마가 ' + (e.baby ? NAME(e.baby) + ' ' : '') + KIND[e.kind].label + '을 시작했어요. 물 한 컵 챙겨 주세요.', true, 12000);
 }
 
 /* ---------- 토스트·시트 ---------- */
@@ -949,7 +951,9 @@ function bindChips(root, name, onPick) {
 
 /* ---------- 기록 동작 ---------- */
 const by = () => state.me || 'dad';
-const running = () => state.events.filter(e => e.type === 'session' && !e.end).sort((a, b) => b.t - a.t)[0];
+// 진행 중인 수유: 4시간 안에 시작해 아직 안 끝난 것 (둘이 같이 직수하면 두 개)
+const openSessions = () => { const now = Date.now(); return state.events.filter(e => isOpen(e, now)).sort((a, b) => b.t - a.t); };
+const staleSessions = () => { const now = Date.now(); return state.events.filter(e => isStale(e, now)).sort((a, b) => b.t - a.t); };
 // 쪽 구간: segs=[{side,t}] (수유 중 반대쪽으로 바꾸면 하나씩 늘어남). 예전 기록은 side 하나
 const segsOf = e => (e.segs && e.segs.length ? e.segs : [{ side: e.side, t: e.t }]);
 const curSide = e => segsOf(e)[segsOf(e).length - 1].side;
@@ -963,7 +967,7 @@ function splitText(e) {
   if (st.length < 2) return '';
   return st.map(x => (x.side === 'L' ? '왼' : '오') + ' ' + Math.max(1, Math.round(x.ms / 60000))).join(' → ');
 }
-// 다음 쪽: 지난 수유에서 덜 먹인 쪽 (한쪽만 먹였으면 반대쪽)
+// 다음 쪽: 엄마 가슴 기준 (어느 아기든) 지난 직수에서 덜 먹인 쪽
 function suggestSide() {
   const last = state.events.filter(e => isNurse(e) && e.side && e.side !== 'B').sort((a, b) => b.t - a.t)[0];
   if (!last) return 'L';
@@ -976,18 +980,29 @@ function switchSide(e) {
   const now = Date.now(), to = OTHER[curSide(e)] || 'L';
   return act(() => Store.patchEvent(e, { segs: segsOf(e).concat({ side: to, t: now }) }), SIDE_KO[to] + '으로 바꿨어요');
 }
-const lastOf = pred => { const e = state.events.filter(pred).sort((a, b) => b.t - a.t)[0]; return e || null; };
-const isDFeed = e => (isNurse(e) && e.end) || (e.type === 'bottle' && e.baby === 'D');
 const feedDesc = e => e.type === 'bottle' ? '젖병 ' + (e.milk === 'ebm' ? '모유 ' : '분유 ') + e.ml + 'ml' : (splitText(e) ? '양쪽 직수 (' + splitText(e) + ')' : kindDesc(e.kind, curSide(e)));
-function startSession(kind) {
-  const side = kind === 'pump' ? 'B' : (state.side || suggestSide());
+// 먼저 먹일 아기: 다음 수유 시각이 더 이른 쪽 (기록이 없으면 null)
+function dueFirst(now) {
+  const d = BABIES.map(b => ({ b, n: nextFeed(state.events, state.cfg, b, now) })).filter(x => x.n.due);
+  return d.length ? d.sort((a, b) => a.n.due - b.n.due)[0].b : null;
+}
+function startSession(kind, baby) {
+  const t = Date.now(), side = state.side || suggestSide(), who = state.me || 'mom';
   state.side = null;
-  return act(() => Store.addEvent({ type: 'session', kind, baby: kind === 'pump' ? null : 'D', side, t: Date.now(), end: null, by: state.me || 'mom' }));
+  if (kind === 'pump') return act(() => Store.addEvent({ type: 'session', kind, baby: null, side: 'B', t, end: null, by: who }));
+  if (baby === 'both') {
+    // 둘이 같이 직수: 아기마다 한쪽씩, 기록도 아기마다 하나씩
+    return act(async () => {
+      await Store.addEvent({ type: 'session', kind: 'nurse', baby: 'D', side, t, end: null, by: who, tandem: true });
+      await Store.addEvent({ type: 'session', kind: 'nurse', baby: 'S', side: OTHER[side], t, end: null, by: who, tandem: true });
+    }, '둘이 같이 직수를 시작했어요');
+  }
+  return act(() => Store.addEvent({ type: 'session', kind, baby, side, t, end: null, by: who }));
 }
 function endSession(e) {
   const handoff = e.kind === 'nurse' ? '' : state.mode === 'db' ? ' 유축분 처리는 아빠 할 일로 넘겼어요.' : '';
   const night = isNight(Date.now()) && e.kind !== 'pump' ? ' 등 대고, 아기 침대로.' : '';
-  return act(() => Store.patchEvent(e, { end: Date.now(), endBy: state.me || 'mom' }), (e.kind === 'pump' ? '양쪽 유축' : feedDesc(e)) + ' 기록했어요.' + night + handoff);
+  return act(() => Store.patchEvent(e, { end: Date.now(), endBy: state.me || 'mom' }), (e.kind === 'pump' ? '양쪽 유축' : NAME(e.baby) + ' ' + feedDesc(e)) + ' 기록했어요.' + night + handoff);
 }
 function offerUndo(label, fn) { state.undos = (state.undos || []).concat({ label, fn, until: Date.now() + 30000 }); render(); setTimeout(render, 30100); }
 async function cancelSession(e) {
@@ -1000,22 +1015,26 @@ function undoBar() {
   const more = state.undos.length - 1;
   return '<div class="alert info">' + icon('swap') + '<div style="flex:1"><b>' + esc(u.label) + '</b>' + (more ? '<span>되돌릴 수 있는 기록이 ' + more + '개 더 있어요</span>' : '') + '</div><button class="sbtn" id="undo">되돌리기</button></div>';
 }
-function quickDiaper(wet, stool) { return act(() => Store.addEvent({ type: 'diaper', baby: 'D', wet, stool, t: Date.now(), by: by() }), NAME('D') + ' 기저귀(' + (wet && stool ? '소변+대변' : wet ? '소변' : '대변') + ')를 기록했어요'); }
+function quickDiaper(wet, stool) { const b = state.baby; return act(() => Store.addEvent({ type: 'diaper', baby: b, wet, stool, t: Date.now(), by: by() }), NAME(b) + ' 기저귀(' + (wet && stool ? '소변+대변' : wet ? '소변' : '대변') + ')를 기록했어요'); }
 function washDone(n) { return act(() => Store.addEvent({ type: 'wash', sets: n, t: Date.now(), by: by() }), '세척을 기록했어요'); }
-
+// 아기 고르기 (빠른 기록·젖병의 기본 아기). 폰마다 기억
+function babySeg(cls) {
+  return '<div class="seg babyseg ' + (cls || '') + '" role="group" aria-label="어느 아기">' + BABIES.map(b => '<button data-pickbaby="' + b + '" aria-pressed="' + (state.baby === b) + '">' + face(b) + esc(NAME(b)) + '</button>').join('') + '</div>';
+}
+function setBaby(b) { if (BABIES.includes(b)) { state.baby = b; ls.set('tf.baby', b); } }
 /* ---------- 시트: 유축분 처리 ---------- */
 function processSheet(e) {
-  let L = Number(e.mlL) || 0, R = Number(e.mlR) || 0, dest = state.cfg.defaultDest || 'freezer';
+  let L = Number(e.mlL) || 0, R = Number(e.mlR) || 0, dest = state.cfg.defaultDest === 'fridge' ? 'fridge' : 'freezer';
   const ob = e.bagId && state.bags[e.bagId];
   let destTouched = false;
-  if (ob) dest = ob.state === 'fridge' && ob.for === 'any' ? 'fridge-any' : (ob.state === 'fridge' || ob.state === 'freezer') ? ob.state : '';  // 해동·보냄·먹임은 아무것도 고르지 않음
+  if (ob) dest = (ob.state === 'fridge' || ob.state === 'freezer') ? ob.state : '';  // 해동·먹임·버림은 아무것도 고르지 않음
   const html = sheetHead('유축한 양을 적어 주세요', fmtT(e.t) + ' ' + KIND[e.kind].label + ' · ' + fmtDur((e.end || Date.now()) - e.t) + ' · 젖병 눈금을 보고 입력해요') +
     '<div class="grid2">' +
     '<div class="plain"><p class="lab">왼쪽 ml</p><div class="stepper"><button data-s="L-" aria-label="왼쪽 10ml 빼기">−</button><output id="oL">' + L + '</output><button data-s="L+" aria-label="왼쪽 10ml 더하기">+</button></div></div>' +
     '<div class="plain"><p class="lab">오른쪽 ml</p><div class="stepper"><button data-s="R-" aria-label="오른쪽 10ml 빼기">−</button><output id="oR">' + R + '</output><button data-s="R+" aria-label="오른쪽 10ml 더하기">+</button></div></div></div>' +
     '<p>합계 <b id="oT">' + (L + R) + 'ml</b> · 봉투에 적을 코드 <span class="code">' + bagCode(e.end || e.t) + '</span></p>' +
-    '<p class="lab">어디에 둘까요?</p>' + chips('dest', [['freezer', '냉동 · 아들용'], ['fridge', '냉장 · 아들용'], ['fridge-any', '냉장 · 딸도 가능'], ['nicu', 'NICU 바로 전달']], dest) +
-    '<p class="xs muted">봉투에 코드·ml·"아들용"을 적고 납작하게 얼려요. 생후 ' + state.cfg.earlyDays + '일까지 짠 초기 모유는 아들 전용이에요.</p>' +
+    '<p class="lab">어디에 둘까요?</p>' + chips('dest', [['fridge', '냉장 · 4일 안에 먹일 것'], ['freezer', '냉동 · 모아 둘 것']], dest) +
+    '<p class="xs muted">봉투에 코드·ml를 적어요. 냉동은 납작하게 눕혀 얼리면 해동이 빨라요. 두 아이가 같이 먹는 모유예요.</p>' +
     '<button class="btn" id="save">저장하기</button>';
   openSheet(html, root => {
     const upd = () => { root.querySelector('#oL').textContent = L; root.querySelector('#oR').textContent = R; root.querySelector('#oT').textContent = (L + R) + 'ml'; };
@@ -1026,30 +1045,24 @@ function processSheet(e) {
     bindChips(root, 'dest', v => { dest = v; destTouched = true; });
     const old = e.bagId ? state.bags[e.bagId] : null;      // 다시 고치는 경우: 같은 팩을 갱신
     const prevTotal = sessionMl(e);
-    const newBagId = uid(), nicuEvId = uid();               // 재시도해도 같은 id → 중복 없음
+    const newBagId = uid();                                  // 재시도해도 같은 id → 중복 없음
     root.querySelector('#save').addEventListener('click', async () => {
       const total = L + R, now = Date.now();
-      const st = dest === 'fridge-any' ? 'fridge' : dest;
       if (!old && total > 0 && !dest) { toast('어디에 둘지 골라 주세요', true); return; }
       const ok = await act(async () => {
-        let bagId = old ? old.id : (total > 0 ? newBagId : null);
+        const bagId = old ? old.id : (total > 0 ? newBagId : null);
         if (old) {
           // 팩의 현재 양에 '고친 만큼'만 더하고 뺌 (일부 쓴 팩의 남은 양을 원래 양으로 덮어쓰지 않음)
           const diff = total - prevTotal;
           const r = await Store.updateBagLocked(old.id, cur => {
             const patch = { ml: Math.max(0, (Number(cur.ml) || 0) + diff) };
-            if (destTouched && ACTIVE.includes(cur.state) && dest !== 'nicu') { patch.state = st; patch.for = dest === 'fridge-any' ? 'any' : 'S'; patch.stateAt = now; }
+            if (destTouched && (cur.state === 'fridge' || cur.state === 'freezer') && dest) { patch.state = dest; patch.stateAt = now; }
             if (patch.ml === 0 && ACTIVE.includes(cur.state)) { patch.state = 'discard'; patch.stateAt = now; }
             return patch;
           });
           if (r === 'busy') throw { code: 'busy' };
-          if (old.state === 'nicu' && diff) {
-            const sent = state.events.filter(x => x.type === 'nicu' && (x.bagIds || []).includes(old.id)).sort((a, b) => b.t - a.t)[0];
-            if (sent) await Store.patchEvent(sent, { ml: Math.max(0, (Number(sent.ml) || 0) + diff) });
-          }
         } else if (bagId) {
-          await Store.setBag({ id: bagId, code: bagCode(e.end || e.t), ml: total, pumpedAt: e.end || e.t, for: dest === 'fridge-any' ? 'any' : 'S', state: st, stateAt: now, sessionId: e.id, by: by() });
-          if (dest === 'nicu') await Store.addEvent({ id: nicuEvId, type: 'nicu', bagIds: [bagId], ml: total, t: now, by: by() });
+          await Store.setBag({ id: bagId, code: bagCode(e.end || e.t), ml: total, pumpedAt: e.end || e.t, state: dest, stateAt: now, sessionId: e.id, by: by() });
         }
         await Store.patchEvent(e, { mlL: L, mlR: R, processed: true, procBy: by(), bagId });
       }, total + 'ml를 저장했어요');
@@ -1057,37 +1070,35 @@ function processSheet(e) {
     });
   });
 }
-
-/* ---------- 시트: 딸 젖병 (미리 고른 값 없음: 양·종류를 직접 골라야 저장) ---------- */
+/* ---------- 시트: 젖병·수유 계획·잊은 기록·체중 ---------- */
+/* ---------- 시트: 젖병 (아기·종류·양을 직접 골라야 저장. 미리 고른 값 없음) ---------- */
 function bottleSheet() {
-  let ml = null, milk = null;
+  let baby = state.baby, ml = null, milk = null;
   const evId = uid();
   const draw = root => {
-    const v = root.querySelector('#verdict');
-    const a = allocate(state.bags, state.events, state.cfg, Date.now(), ml || 60);
-    v.className = 'verdict ' + a.milk;
-    v.innerHTML = bub(a.milk === 'ebm' ? 'milk' : 'bottle', a.milk === 'ebm' ? 'green' : 'amber') + '<div><b>' + (a.milk === 'ebm' ? '모유를 줘도 돼요' : '분유를 권해요') + (ml ? ' (' + ml + 'ml)' : '') + '</b><span>' + (a.milk === 'ebm' ? STATE_KO[a.bag.state] + ' <span class="code">' + esc(a.bag.code) + '</span> ' + a.bag.ml + 'ml부터' : '아들 몫을 먼저 채우는 중이에요') + '</span></div>';
-    root.querySelector('#why').textContent = a.reason;
-    root.querySelector('#warn').hidden = !(milk === 'ebm' && a.milk !== 'ebm');
-    const sh = milk === 'ebm' && ml > 0 ? bottlePlan(a, ml).short : 0;
-    root.querySelector('#short').hidden = !sh;
-    if (sh) root.querySelector('#short b').textContent = '보관분이 ' + sh + 'ml 모자라요';
+    const pl = feedPlan(state.events, state.cfg, baby), inv = inventory(state.bags, state.cfg, Date.now());
+    root.querySelector('#plan').innerHTML = bub('bottle', baby === 'S' ? 'boy' : 'girl') + '<div><b>' + esc(NAME(baby)) + ' 1회 ' + (pl.mlSet ? '계획' : '참고') + ' ' + pl.ml + 'ml</b><span>' + (pl.mlSet ? '설정한 계획' : '체중 ' + n0(pl.g) + 'g 기준 (하루 ' + pl.guide.dayMin + '~' + pl.guide.dayMax + 'ml ÷ ' + pl.perDay + '회)') + (pl.note ? ' · ' + esc(pl.note) : '') + '</span></div>';
+    const pk = milk === 'ebm' && ml > 0 ? pickBags(state.bags, state.cfg, Date.now(), ml) : null;
+    root.querySelector('#stock').textContent = inv.total ? '보관 모유 ' + n0(inv.total) + 'ml' + (pk && pk.length ? ' · ' + pk.map(p => STATE_KO[p.state] + ' ' + p.code + '에서 ' + p.use + 'ml').join(', ') : '') : '보관 모유 없음';
+    root.querySelector('#short').hidden = !(pk && pk.short);
+    if (pk && pk.short) root.querySelector('#short b').textContent = '보관분이 ' + pk.short + 'ml 모자라요';
     const btn = root.querySelector('#save');
     btn.disabled = !(ml > 0 && milk);
-    btn.textContent = ml > 0 && milk ? (milk === 'ebm' ? '모유 ' : '분유 ') + ml + 'ml 기록하기' : !ml ? '준 양을 골라 주세요' : '준 것을 골라 주세요';
-    return a;
+    btn.textContent = ml > 0 && milk ? NAME(baby) + ' ' + (milk === 'ebm' ? '모유 ' : '분유 ') + ml + 'ml 기록하기' : !milk ? '준 것을 골라 주세요' : '준 양을 골라 주세요';
   };
-  const html = sheetHead(NAME('D') + '에게 젖병을 줘요', '세워 안고, 젖병은 수평에 가깝게, 중간중간 쉬어 가며 (페이스드 피딩)') +
-    '<div id="verdict" class="verdict"></div><details class="why"><summary>판정 근거</summary><p id="why"></p></details>' +
-    (() => { const w = latestWeight(state.events, 'D'), fg = feedGuide(w ? w.g : state.cfg.birthG.D); return '<p class="xs muted">' + NAME('D') + ' 체중 기준 1회 참고량 ' + fg.perMin + '~' + fg.perMax + 'ml (하루 ' + fg.dayMin + '~' + fg.dayMax + 'ml ÷ 8~12회). 배부름 신호(입을 떼고 손이 풀림)가 보이면 멈춰요.</p>'; })() +
+  const html = sheetHead('젖병을 줘요', '세워 안고, 젖병은 수평에 가깝게, 중간중간 쉬어 가며 (페이스드 피딩)') +
+    '<p class="lab">누구에게</p>' + chips('baby', BABIES.map(b => [b, NAME(b)]), baby) +
+    '<div id="plan" class="verdict ebm"></div>' +
     '<p class="lab">실제로 준 것</p>' + chips('milk', [['ebm', '모유'], ['formula', '분유']], '') +
-    '<p class="lab">실제로 준 양 (ml)</p>' + chips('ml', [30, 40, 50, 60, 70, 80, 90, 100, 120].map(v => [v, v]), '') +
+    '<p class="lab">실제로 준 양 (ml)</p>' + chips('ml', [20, 30, 40, 50, 60, 70, 80, 90, 100, 120].map(v => [v, v]), '') +
     '<label class="f">목록에 없으면 직접 적기<input id="mlx" inputmode="numeric" pattern="[0-9]*" placeholder="예: 75"></label>' +
-    '<div class="alert info" id="warn" hidden>' + icon('alert') + '<div><b>아들 예비분에서 꺼내게 돼요</b><span>정말 모유를 줬을 때만 고르세요.</span></div></div>' +
+    '<p class="xs muted" id="stock"></p>' +
     '<div class="alert info" id="short" hidden>' + icon('alert') + '<div><b></b><span>막 짠 모유를 바로 줬다면 그대로 기록하세요. 보관분에서는 있는 만큼만 빼요.</span></div></div>' +
-    '<button class="btn" id="save" disabled>준 양을 골라 주세요</button>';
+    '<p class="xs muted">배부름 신호(입을 떼고 손이 풀림)가 보이면 남겨도 괜찮아요. 남긴 모유는 다음 수유에 다시 쓰지 않아요.</p>' +
+    '<button class="btn" id="save" disabled>준 것을 골라 주세요</button>';
   openSheet(html, root => {
     draw(root);
+    bindChips(root, 'baby', v => { baby = v; draw(root); });
     bindChips(root, 'ml', v => { ml = Number(v); root.querySelector('#mlx').value = ''; draw(root); });
     bindChips(root, 'milk', v => { milk = v; draw(root); });
     root.querySelector('#mlx').addEventListener('input', ev => {
@@ -1098,37 +1109,21 @@ function bottleSheet() {
     root.querySelector('#save').addEventListener('click', async () => {
       if (!(ml > 0 && milk) || busy) return;
       // 첫 클릭에서 '어느 팩에서 얼마나'를 정해 두고, 재시도해도 같은 계획을 씀 (두 번 차감 방지)
-      if (!plan || plan.ml !== ml || plan.milk !== milk) plan = { ml, milk, t: Date.now(), patches: milk === 'ebm' ? bottlePlan(draw(root), ml) : [] };
+      if (!plan || plan.ml !== ml || plan.milk !== milk || plan.baby !== baby) plan = { ml, milk, baby, t: Date.now(), patches: milk === 'ebm' ? pickBags(state.bags, state.cfg, Date.now(), ml) : [] };
       busy = true; let deferred = false; const btn = root.querySelector('#save'); btn.disabled = true;
       const ok = await act(async () => {
-        const ev = { id: evId, type: 'bottle', baby: 'D', ml, milk, bagId: plan.patches[0] ? plan.patches[0].id : null, bagIds: plan.patches.map(p => p.id), t: plan.t, by: by() };
+        const ev = { id: evId, type: 'bottle', baby, ml, milk, bagIds: plan.patches.map(p => p.id), t: plan.t, by: by() };
         if (plan.patches.length) { ev.plan = plan.patches.map(p => ({ id: p.id, use: p.use })); ev.applied = false; }
         reconciled.add(evId);   // 지금 이 시트가 직접 반영하는 중: 자동 반영과 겹치지 않게
         await Store.addEvent(ev);
         deferred = !(await applyBottlePlan(ev));
       }, null);
-      if (ok) toast(NAME('D') + ' ' + (milk === 'ebm' ? '모유' : '분유') + ' ' + ml + 'ml를 기록했어요' + (deferred ? '. 팩 차감은 잠시 뒤 자동으로 반영돼요' : plan.patches.short ? ' (보관분에서 ' + (ml - plan.patches.short) + 'ml만 뺐어요)' : ''));
+      if (ok) { setBaby(baby); toast(NAME(baby) + ' ' + (milk === 'ebm' ? '모유' : '분유') + ' ' + ml + 'ml를 기록했어요' + (deferred ? '. 팩 차감은 잠시 뒤 자동으로 반영돼요' : plan.patches.short ? ' (보관분에서 ' + (ml - plan.patches.short) + 'ml만 뺐어요)' : '')); }
       if (ok && deferred) reconciled.delete(evId);
       busy = false;
       if (ok) closeSheet(); else { reconciled.delete(evId); draw(root); }
     });
   });
-}
-// 젖병에 쓸 팩들: 판정이 고른 팩부터, 모자라면 최근에 짠 팩 순서로 이어서. 남은 양은 해동 상태로 재고에 남김
-function bottlePlan(a, ml) {
-  const now = Date.now();
-  const inv = inventory(state.bags, state.events, state.cfg, now);
-  const earlyEnd = birthTime(state.cfg) + state.cfg.earlyDays * DAY;   // 초기 모유는 아들 전용: 딸 젖병에서 절대 빼지 않음
-  const order = inv.avail.filter(b => b.pumpedAt >= earlyEnd || b.for === 'any').sort((x, y) => y.pumpedAt - x.pumpedAt);
-  if (a.bag) order.sort((x, y) => (y.id === a.bag.id) - (x.id === a.bag.id));
-  const out = []; let rest = ml;
-  for (const b of order) {
-    if (rest <= 0) break;
-    const have = Number(b.ml) || 0, use = Math.min(have, rest); rest -= use;
-    if (use > 0) out.push({ id: b.id, use });
-  }
-  out.short = Math.max(0, rest);   // 보관분에서 못 뺀 양 (막 짠 모유를 바로 준 경우 등)
-  return out;
 }
 async function applyBottlePlan(ev) {
   if (!ev.plan || ev.applied) return true;
@@ -1138,11 +1133,11 @@ async function applyBottlePlan(ev) {
     const r = await Store.updateBagLocked(p.id, b => {
       if (b.used && b.used[ev.id]) return null;                       // 이미 이 젖병만큼 뺐음
       const used = Object.assign({}, b.used, { [ev.id]: p.use });
-      if (!ACTIVE.includes(b.state)) return { used };                  // 그사이 보냈거나 다 쓴 팩은 표시만
+      if (!ACTIVE.includes(b.state)) return { used };                  // 그사이 다 쓰거나 버린 팩은 표시만
       const left = (Number(b.ml) || 0) - p.use;
       return left > 0
         ? { used, ml: left, state: b.state === 'freezer' ? 'thawed' : b.state, stateAt: b.state === 'freezer' ? now : (b.stateAt || now) }
-        : { used, state: 'used', stateAt: now, usedFor: 'D' };
+        : { used, state: 'used', stateAt: now, usedFor: ev.baby };
     });
     if (r !== 'ok') return false;                                     // 다른 폰이 고치는 중이거나 팩이 아직 없음 → 나중에 다시
   }
@@ -1150,83 +1145,83 @@ async function applyBottlePlan(ev) {
   return true;
 }
 const reconciled = new Set();
-function reconcileNicu() {
-  // 배송 기록에 있는데 아직 '보냄'이 아닌 팩을 맞춤 (여러 팩 보내기 중 일부가 다른 폰에 잠겨 있던 경우)
-  for (const e of state.events) if (e.type === 'nicu' && Date.now() - e.t < 7 * DAY) for (const id of e.bagIds || []) {
-    const b = state.bags[id];
-    if (b && ACTIVE.includes(b.state) && !reconciled.has('n' + id)) {
-      reconciled.add('n' + id);
-      // 잠금 안에서 최신 상태를 다시 보고, 아직 보관 중일 때만 '보냄'으로 (그사이 먹였거나 버린 팩은 그대로)
-      Store.updateBagLocked(id, cur => ACTIVE.includes(cur.state) ? { state: 'nicu', stateAt: e.t } : null).catch(() => {}).finally(() => reconciled.delete('n' + id));
-    }
-  }
-}
 function planShortcutBottles() {
   if (state.me !== 'dad') return;                       // 한 기기에서만 계획 (두 폰이 서로 다른 팩을 고르지 않게)
   for (const e of state.events) if (e.type === 'bottle' && e.milk === 'ebm' && !e.plan && e.applied === false && e.src && e.src !== 'web' && !reconciled.has('p' + e.id)) {
     reconciled.add('p' + e.id);
-    const a = allocate(state.bags, state.events.filter(x => x.id !== e.id), state.cfg, e.t, e.ml);
-    const pl = bottlePlan(a, e.ml).map(p => ({ id: p.id, use: p.use }));
+    const pl = pickBags(state.bags, state.cfg, e.t, e.ml).map(p => ({ id: p.id, use: p.use }));
     Store.patchEvent(e, pl.length ? { plan: pl } : { applied: true, short: e.ml }).catch(() => reconciled.delete('p' + e.id));
   }
 }
 function reconcileBottles() {
   planShortcutBottles();
-  reconcileNicu();
   // 기록은 됐는데 팩 차감이 중간에 실패한 젖병(7일 이내)을 다시 반영. 팩마다 이 젖병 표시(used)를 보므로 여러 번 해도 한 번만 빠짐
   for (const e of state.events) if (e.type === 'bottle' && e.plan && e.applied === false && Date.now() - e.t < 7 * DAY && !reconciled.has(e.id)) {
     reconciled.add(e.id); applyBottlePlan(e).then(done => { if (!done) { reconciled.delete(e.id); setTimeout(reconcileBottles, 30000); } }, () => reconciled.delete(e.id));
   }
 }
 
-/* ---------- 시트: 체중·처방·엄마 상태·메모 ---------- */
+/* ---------- 시트: 아이별 수유 계획 ---------- */
+function planSheet(baby) {
+  const pl = feedPlan(state.events, state.cfg, baby);
+  let ml = pl.ml, gap = pl.gapH, mlTouched = pl.mlSet;
+  openSheet(sheetHead(NAME(baby) + ' 수유 계획', '소아과·퇴원 때 들은 양과 간격을 적어요. 비워 두면 체중 기준으로 계산해요') +
+    '<p class="lab">한 번에 (젖병 기준 ml)</p><div class="stepper"><button data-s="-" aria-label="5ml 빼기">−</button><output id="pm">' + ml + '</output><button data-s="+" aria-label="5ml 더하기">+</button></div>' +
+    '<p class="xs muted">체중 ' + n0(pl.g) + 'g 기준 참고: 1회 ' + pl.guide.perMin + '~' + pl.guide.perMax + 'ml, 하루 ' + pl.guide.dayMin + '~' + pl.guide.dayMax + 'ml (책·몸무게 × 120~150ml)</p>' +
+    '<p class="lab">몇 시간마다 (시작 → 다음 시작)</p>' + chips('gap', [2, 2.5, 3, 3.5, 4].map(v => [v, v + '시간']), gap) +
+    '<label class="f">메모 (분유 종류, 의사 말)<input id="pnote" value="' + esc(pl.note) + '" placeholder="예: 퇴원 시 1회 60ml, 3시간"></label>' +
+    '<div class="row2"><button class="btn gray" id="auto">체중 기준으로 되돌리기</button><button class="btn" id="save">저장하기</button></div>', root => {
+    const upd = () => { root.querySelector('#pm').textContent = ml; };
+    root.querySelectorAll('[data-s]').forEach(b => b.addEventListener('click', () => { ml = Math.max(5, ml + (b.dataset.s === '+' ? 5 : -5)); mlTouched = true; upd(); }));
+    bindChips(root, 'gap', v => { gap = Number(v); });
+    const save = async auto => {
+      const plan = Object.assign({}, state.cfg.plan);
+      plan[baby] = { ml: auto ? null : (mlTouched ? ml : null), gapH: gap, note: root.querySelector('#pnote').value.trim() };
+      const cfg = Object.assign({}, state.cfgRaw || {}, { plan });
+      if (await act(() => Store.setConfig(cfg), NAME(baby) + ' 계획을 저장했어요')) closeSheet();
+    };
+    root.querySelector('#save').addEventListener('click', () => save(false));
+    root.querySelector('#auto').addEventListener('click', () => save(true));
+  });
+}
+
+/* ---------- 시트: 끝내는 걸 잊은 수유 (4시간 넘게 진행 중) ----------
+ * 끝난 시각은 짐작하지 않고 고르게 한다. 모르면 지우기. */
+function staleSheet(e) {
+  const opts = [10, 15, 20, 30, 45].map(m => [m, m + '분']);
+  let mins = null;
+  openSheet(sheetHead('끝내는 걸 잊은 기록', fmtMD(e.t) + ' ' + fmtT(e.t) + ' ' + (e.kind === 'pump' ? '양쪽 유축' : NAME(e.baby) + ' ' + kindDesc(e.kind, curSide(e))) + ' · 끝난 시각을 몰라 수유 시간이 비어 있어요') +
+    '<p class="lab">얼마나 했나요?</p>' + chips('mins', opts, '') +
+    '<button class="btn" id="save" disabled>시간을 골라 주세요</button><button class="btn gray" id="del">모르겠어요 · 기록 지우기</button>', root => {
+    bindChips(root, 'mins', v => { mins = Number(v); const b = root.querySelector('#save'); b.disabled = false; b.textContent = mins + '분으로 기록하기 (' + fmtT(e.t + mins * 60e3) + '에 끝)'; });
+    root.querySelector('#save').addEventListener('click', async () => { if (mins && await act(() => Store.patchEvent(e, { end: e.t + mins * 60e3, endBy: by(), endGuess: true }), '끝난 시각을 기록했어요')) closeSheet(); });
+    root.querySelector('#del').addEventListener('click', async () => { if (await act(() => Store.patchEvent(e, { deleted: true }))) { closeSheet(); offerUndo('기록을 지웠어요', () => Store.patchEvent(e, { deleted: false })); } });
+  });
+}
+
+/* ---------- 시트: 체중·엄마 상태·메모 ---------- */
 function weightSheet(baby) {
-  let src = baby === 'S' ? 'nicu' : 'home';
+  let where = 'home';
   const wid = uid();
   openSheet(sheetHead(NAME(baby) + ' 체중을 적어 주세요', '같은 체중계로, 수유 전·기저귀 벗고 재면 추세가 정확해요') +
-    '<label class="f">체중 (g)<input id="g" inputmode="numeric" pattern="[0-9]*" placeholder="예: 2850"></label>' +
-    '<p class="lab">어디서 쟀나요?</p>' + chips('src', [['home', '집'], ['nicu', 'NICU'], ['clinic', '소아과']], src) +
+    '<label class="f">체중 (g)<input id="g" inputmode="numeric" pattern="[0-9]*" placeholder="예: 3200"></label>' +
+    '<p class="lab">어디서 쟀나요?</p>' + chips('where', [['home', '집'], ['clinic', '소아과'], ['nicu', '병원']], where) +
     '<div class="grid2"><label class="f">키 cm (검진 때만)<input id="len" inputmode="decimal" placeholder="선택"></label><label class="f">머리둘레 cm (검진 때만)<input id="hc" inputmode="decimal" placeholder="선택"></label></div>' +
     '<button class="btn" id="save">기록하기</button>', root => {
-    bindChips(root, 'src', v => { src = v; });
+    bindChips(root, 'where', v => { where = v; });
     root.querySelector('#g').focus();
     root.querySelector('#save').addEventListener('click', async () => {
       const g = Number(root.querySelector('#g').value);
-      if (!(g > 1000 && g < 10000)) { toast('그램 단위로 적어 주세요 (예: 2850)', true); return; }
+      if (!(g > 1000 && g < 10000)) { toast('그램 단위로 적어 주세요 (예: 3200)', true); return; }
       const len = Number(root.querySelector('#len').value), hc = Number(root.querySelector('#hc').value);
-      const ev = { id: wid, type: 'weight', baby, g, src, t: Date.now(), by: by() };
+      const ev = { id: wid, type: 'weight', baby, g, where, t: Date.now(), by: by() };
       if (len > 30 && len < 90) ev.lengthCm = len;
       if (hc > 25 && hc < 50) ev.hcCm = hc;
       if (await act(() => Store.addEvent(ev), NAME(baby) + ' ' + n0(g) + 'g을 기록했어요')) closeSheet();
     });
   });
 }
-function orderSheet() {
-  const lo = latestOrder(state.events, Date.now());
-  let per = lo && lo.perFeed ? Number(lo.perFeed) : 10, times = lo && lo.times ? Number(lo.times) : 8;
-  const g = need(state.events, state.cfg, 'S').g, oid = uid();
-  openSheet(sheetHead(NAME('S') + ' 오늘 처방을 적어 주세요', '바뀔 때마다 적으면 늘어나는 모습이 그래프로 남아요') +
-    '<p class="lab">한 번에 몇 ml?</p><div class="stepper"><button data-s="-" aria-label="5ml 빼기">−</button><output id="oP">' + per + '</output><button data-s="+" aria-label="5ml 더하기">+</button></div>' +
-    '<p class="lab">하루 몇 번?</p>' + chips('times', [1, 2, 3, 4, 6, 8, 12].map(v => [v, v + '번']), times) +
-    '<div class="verdict ebm" id="oSum"></div>' +
-    '<label class="f">메모 (수액 변화, 의사 말)<input id="onote" placeholder="예: 수액 줄이기 시작"></label>' +
-    '<button class="btn" id="save">기록하기</button>', root => {
-    const upd = () => {
-      root.querySelector('#oP').textContent = per;
-      const day = per * times, perKg = Math.round(day / (g / 1000));
-      root.querySelector('#oSum').innerHTML = bub('clip', 'boy') + '<div><b>하루 ' + day + 'ml</b><span>' + perKg + 'ml/kg · 완전수유의 ' + Math.round(perKg / state.cfg.mlPerKg * 100) + '% (체중 ' + n0(g) + 'g)</span></div>';
-    };
-    upd();
-    root.querySelectorAll('[data-s]').forEach(b => b.addEventListener('click', () => { per = Math.max(0, per + (b.dataset.s === '+' ? 5 : -5)); upd(); }));
-    bindChips(root, 'times', v => { times = Number(v); upd(); });
-    root.querySelector('#save').addEventListener('click', async () => {
-      const note = root.querySelector('#onote').value.trim();
-      const ev = { id: oid, type: 'order', baby: 'S', perFeed: per, times, ml: per * times, t: Date.now(), by: by() };
-      if (note) ev.note = note;
-      if (await act(() => Store.addEvent(ev), NAME('S') + ' 처방 ' + per + 'ml×' + times + '번을 기록했어요')) closeSheet();
-    });
-  });
-}
+/* ---------- 시트: 엄마 상태·메모 ---------- */
 function momSheet() {
   let pain = '', breast = 'ok', e10 = '';
   const mid = uid();
@@ -1253,7 +1248,7 @@ function momSheet() {
 }
 function noteSheet() {
   const nid = uid();
-  openSheet(sheetHead('메모를 남겨요', 'NICU 처방 변경, 의사 말, 아내가 한 말 등') + '<textarea id="txt" rows="4"></textarea><button class="btn" id="save">저장하기</button>', root => {
+  openSheet(sheetHead('메모를 남겨요', '소아과에서 들은 말, 바뀐 점, 아내가 한 말 등') + '<textarea id="txt" rows="4"></textarea><button class="btn" id="save">저장하기</button>', root => {
     root.querySelector('#txt').focus();
     root.querySelector('#save').addEventListener('click', async () => {
       const text = root.querySelector('#txt').value.trim(); if (!text) return closeSheet();
@@ -1265,84 +1260,59 @@ function addSheet() {
   const item = (q, ic, tone, t, d) => '<button class="li" data-add="' + q + '">' + bub(ic, tone) + '<span class="tx"><span class="t">' + t + '</span><span class="d">' + d + '</span></span>' + icon('chev', 'chev') + '</button>';
   openSheet(sheetHead('무엇을 기록할까요?') + '<div>' +
     item('weightD', 'scale', 'girl', NAME('D') + ' 체중', '집·소아과에서 잰 체중') +
-    item('weightS', 'scale', 'boy', NAME('S') + ' 체중', 'NICU에서 들은 체중') +
-    item('order', 'clip', 'boy', NAME('S') + ' NICU 처방', '한 번에 몇 ml × 하루 몇 번') +
+    item('weightS', 'scale', 'boy', NAME('S') + ' 체중', '집·소아과에서 잰 체중') +
+    item('planD', 'clip', 'girl', NAME('D') + ' 수유 계획', '1회 양·간격') +
+    item('planS', 'clip', 'boy', NAME('S') + ' 수유 계획', '1회 양·간격') +
     item('mom', 'heart', 'red', '엄마 몸 상태', '통증·체온·가슴·K-EPDS') +
-    item('note', 'note', '', '메모', '의사 말, 처방 변경 이유') +
-    item('startNP', 'both', 'blue', '엄마 대신 시작: 직수 + 유축', '엄마가 부탁할 때') +
-    item('startN', 'nurse', 'girl', '엄마 대신 시작: 직수만', '') +
+    item('note', 'note', '', '메모', '의사 말, 바뀐 점') +
+    item('startD', 'nurse', 'girl', '엄마 대신 시작: ' + NAME('D') + ' 직수', '엄마가 부탁할 때') +
+    item('startS', 'nurse', 'boy', '엄마 대신 시작: ' + NAME('S') + ' 직수', '') +
     item('startP', 'pump', 'violet', '엄마 대신 시작: 유축만', '') +
     '</div>', root => {
     root.querySelectorAll('[data-add]').forEach(b => b.addEventListener('click', () => {
       const a = b.dataset.add;
-      if (a === 'weightD') weightSheet('D'); else if (a === 'weightS') weightSheet('S'); else if (a === 'order') orderSheet();
+      if (a === 'weightD' || a === 'weightS') weightSheet(a.slice(-1)); else if (a === 'planD' || a === 'planS') planSheet(a.slice(-1));
       else if (a === 'mom') momSheet(); else if (a === 'note') noteSheet();
-      else { closeSheet(); startSession(a === 'startNP' ? 'nurse+pump' : a === 'startN' ? 'nurse' : 'pump'); }
+      else { closeSheet(); startSession(a === 'startP' ? 'pump' : 'nurse', a === 'startP' ? null : a.slice(-1)); }
     }));
   });
 }
 function bagSheet(b) {
   const x = bagExpiry(b, state.cfg);
   const opts = [];
-  if (b.state === 'fridge') opts.push(['freezer', '냉동하기', 'snow', 'blue'], ['nicu', 'NICU에 보냈어요', 'cooler', 'boy']);
-  if (b.state === 'freezer') opts.push(['thawed', '냉장 해동 시작', 'fridge', 'blue'], ['nicu', 'NICU에 보냈어요', 'cooler', 'boy']);
-  if (b.state === 'thawed') opts.push(['nicu', 'NICU에 보냈어요', 'cooler', 'boy']);
-  opts.push(['used', NAME('D') + '에게 먹였어요', 'bottle', 'girl'], ['discard', '버렸어요', 'alert', 'red']);
-  openSheet(sheetHead('<span class="code">' + esc(b.code) + '</span> ' + b.ml + 'ml', STATE_KO[b.state] + ' · ' + (b.for === 'S' ? '아들용' : '딸도 가능') + (x ? ' · ' + fmtMD(x) + ' ' + fmtT(x) + '까지' : '')) +
-    '<div>' + opts.map(([v, l, ic, tone]) => '<button class="li" data-to="' + v + '">' + bub(ic, tone) + '<span class="tx"><span class="t">' + l + '</span></span>' + icon('chev', 'chev') + '</button>').join('') +
-    '<button class="li" data-for="' + (b.for === 'S' ? 'any' : 'S') + '">' + bub('swap', '') + '<span class="tx"><span class="t">' + (b.for === 'S' ? '딸도 먹을 수 있게 바꾸기' : '아들용으로 바꾸기') + '</span></span>' + icon('chev', 'chev') + '</button></div>', root => {
+  if (b.state === 'fridge') opts.push(['freezer', '냉동하기', 'snow', 'blue']);
+  if (b.state === 'freezer') opts.push(['thawed', '냉장 해동 시작', 'fridge', 'blue']);
+  for (const k of BABIES) opts.push(['used' + k, NAME(k) + '에게 먹였어요', 'bottle', k === 'S' ? 'boy' : 'girl']);
+  opts.push(['discard', '버렸어요', 'alert', 'red']);
+  openSheet(sheetHead('<span class="code">' + esc(b.code) + '</span> ' + b.ml + 'ml', STATE_KO[b.state] + (x ? ' · ' + fmtMD(x) + ' ' + fmtT(x) + '까지' : '')) +
+    '<div>' + opts.map(([v, l, ic, tone]) => '<button class="li" data-to="' + v + '">' + bub(ic, tone) + '<span class="tx"><span class="t">' + esc(l) + '</span></span>' + icon('chev', 'chev') + '</button>').join('') + '</div>', root => {
     root.querySelectorAll('[data-to]').forEach(btn => btn.addEventListener('click', async () => {
-      const to = btn.dataset.to, now = Date.now();
+      const v = btn.dataset.to, now = Date.now(), to = v.startsWith('used') ? 'used' : v, baby = v.startsWith('used') ? v.slice(-1) : null;
       if (await act(async () => {
-        await Store.patchBag(b.id, { state: to, stateAt: now });
-        if (to === 'nicu') await Store.addEvent({ type: 'nicu', bagIds: [b.id], ml: b.ml, t: now, by: by() });
-        if (to === 'used') await Store.addEvent({ type: 'bottle', baby: 'D', ml: b.ml, milk: 'ebm', bagId: b.id, t: now, by: by() });
-      }, STATE_KO[to] + '(으)로 바꿨어요')) closeSheet();
+        await Store.patchBag(b.id, baby ? { state: 'used', stateAt: now, usedFor: baby } : { state: to, stateAt: now });
+        if (baby) await Store.addEvent({ type: 'bottle', baby, ml: b.ml, milk: 'ebm', bagIds: [b.id], t: now, by: by() });
+      }, baby ? NAME(baby) + ' 모유 ' + b.ml + 'ml를 기록했어요' : STATE_KO[to] + '(으)로 바꿨어요')) closeSheet();
     }));
-    root.querySelectorAll('[data-for]').forEach(btn => btn.addEventListener('click', async () => { if (await act(() => Store.patchBag(b.id, { for: btn.dataset.for }), '바꿨어요')) closeSheet(); }));
-  });
-}
-function sendSheet() {
-  const now = Date.now(), cfg = state.cfg;
-  const inv = inventory(state.bags, state.events, cfg, now);
-  const list = inv.avail.filter(b => b.state !== 'thawed').sort((a, b) => ((a.for === 'S' ? 0 : 1) - (b.for === 'S' ? 0 : 1)) || ((a.state === 'freezer' ? 0 : 1) - (b.state === 'freezer' ? 0 : 1)) || (a.pumpedAt - b.pumpedAt));
-  const picked = new Set(), sendId = uid();
-  const draw = root => {
-    const sel = list.filter(b => picked.has(b.id));
-    const btn = root.querySelector('#send');
-    btn.disabled = !sel.length;
-    btn.textContent = sel.length ? sel.length + '팩 · ' + sel.reduce((s, b) => s + b.ml, 0) + 'ml 보냈어요' : '보낼 모유를 골라 주세요';
-  };
-  openSheet(sheetHead('NICU에 보낼 모유를 골라요', '아들용 냉동부터, 먼저 짠 순서로 보여요. 병원 규정(용기·라벨·반입 시간)이 우선이에요') +
-    (list.length ? '<div>' + list.map(b => '<button class="li pick" data-pick="' + b.id + '" aria-pressed="false"><span class="ck">' + icon('check') + '</span><span class="tx"><span class="t"><span class="code">' + esc(b.code) + '</span> ' + b.ml + 'ml</span><span class="d">' + STATE_KO[b.state] + ' · ' + (b.for === 'S' ? '아들용' : '딸도 가능') + '</span></span></button>').join('') + '</div>'
-      : '<div class="empty">' + bub('milk', '') + '<b>보낼 모유가 없어요</b></div>') +
-    '<div class="sheet-foot"><button class="btn" id="send" disabled>보낼 모유를 골라 주세요</button></div>', root => {
-    root.querySelectorAll('[data-pick]').forEach(b => b.addEventListener('click', () => {
-      const id = b.dataset.pick; if (picked.has(id)) picked.delete(id); else picked.add(id);
-      b.setAttribute('aria-pressed', picked.has(id)); draw(root);
-    }));
-    root.querySelector('#send').addEventListener('click', async () => {
-      const sel = list.filter(b => picked.has(b.id)); if (!sel.length) return;
-      const t = Date.now(), ml = sel.reduce((s, x) => s + x.ml, 0);
-      // 배송 기록을 먼저 남기고 팩 상태를 바꿈. 일부 팩이 잠겨 있어도 기록이 기준이 되어 나중에 맞춰짐
-      const ok = await act(async () => {
-        await Store.addEvent({ id: sendId, type: 'nicu', bagIds: sel.map(x => x.id), ml, t, by: by() });
-        for (const x of sel) await Store.patchBag(x.id, { state: 'nicu', stateAt: t });
-      }, 'NICU에 ' + ml + 'ml 보낸 걸 기록했어요');
-      if (ok) closeSheet();
-    });
-    draw(root);
   });
 }
 function eventSheet(e) {
+  const now = Date.now();
   const vol = e.type === 'session' && e.end && e.kind !== 'nurse';
-  openSheet(sheetHead(esc(describe(e)), fmtMD(e.t) + ' ' + fmtT(e.t) + ' · ' + (e.by === 'mom' ? '엄마' : e.by === 'dad' ? '아빠' : esc(e.by)) + '가 기록') +
-    '<div>' + (e.type === 'session' && e.kind !== 'pump' && e.end ? '<button class="li" id="tw">' + bub('scale', 'girl') + '<span class="tx"><span class="t">수유 전후 체중 ' + (e.preG ? '고치기 (약 ' + (e.postG - e.preG) + 'ml)' : '적기') + '</span><span class="d">신생아 체중계로 잰 값. 1g ≈ 1ml</span></span>' + icon('chev', 'chev') + '</button>' : '') +
-    (vol ? '<button class="li" id="vol">' + bub('pump', 'violet') + '<span class="tx"><span class="t">유축한 양 ' + (e.processed ? '고치기' : '적기') + '</span></span>' + icon('chev', 'chev') + '</button>' : '') +
-    '<button class="li" id="del">' + bub('alert', 'red') + '<span class="tx"><span class="t">이 기록 지우기</span></span>' + icon('chev', 'chev') + '</button></div>', root => {
-    const v = root.querySelector('#vol'); if (v) v.addEventListener('click', () => processSheet(e));
-    const tw = root.querySelector('#tw'); if (tw) tw.addEventListener('click', () => testWeighSheet(e));
-    root.querySelector('#del').addEventListener('click', async () => { if (await act(() => Store.patchEvent(e, { deleted: true }))) { closeSheet(); offerUndo('기록을 지웠어요', () => Store.patchEvent(e, { deleted: false })); } });
+  const swap = BABIES.includes(e.baby) && ['session', 'bottle', 'diaper', 'sleep', 'cry', 'calm'].includes(e.type) && !(e.type === 'session' && e.kind === 'pump');
+  const other = e.baby === 'D' ? 'S' : 'D';
+  const row = (id, ic, tone, t, d) => '<button class="li" id="' + id + '">' + bub(ic, tone) + '<span class="tx"><span class="t">' + t + '</span>' + (d ? '<span class="d">' + d + '</span>' : '') + '</span>' + icon('chev', 'chev') + '</button>';
+  openSheet(sheetHead(esc(describe(e)), fmtMD(e.t) + ' ' + fmtT(e.t) + ' · ' + (e.by === 'mom' ? '엄마' : e.by === 'dad' ? '아빠' : esc(e.by)) + '가 기록' + (e.endGuess ? ' · 끝난 시각은 나중에 고름' : '')) +
+    '<div>' + (isStale(e, now) ? row('stale', 'clock', 'amber', '끝난 시각 고르기', '4시간 넘게 진행 중으로 남아 있어요') : '') +
+    (swap ? row('swapb', 'swap', '', NAME(other) + ' 기록으로 바꾸기', '아기를 잘못 골랐을 때') : '') +
+    (e.type === 'session' && e.kind !== 'pump' && e.end ? row('tw', 'scale', e.baby === 'S' ? 'boy' : 'girl', '수유 전후 체중 ' + (e.preG ? '고치기 (약 ' + (e.postG - e.preG) + 'ml)' : '적기'), '신생아 체중계로 잰 값. 1g ≈ 1ml') : '') +
+    (vol ? row('vol', 'pump', 'violet', '유축한 양 ' + (e.processed ? '고치기' : '적기'), '') : '') +
+    row('del', 'alert', 'red', '이 기록 지우기', '') + '</div>', root => {
+    const on = (id, fn) => { const el = root.querySelector('#' + id); if (el) el.addEventListener('click', fn); };
+    on('stale', () => staleSheet(e));
+    on('swapb', async () => { if (await act(() => Store.patchEvent(e, { baby: other }), NAME(other) + ' 기록으로 바꿨어요')) closeSheet(); });
+    on('vol', () => processSheet(e));
+    on('tw', () => testWeighSheet(e));
+    on('del', async () => { if (await act(() => Store.patchEvent(e, { deleted: true }))) { closeSheet(); offerUndo('기록을 지웠어요', () => Store.patchEvent(e, { deleted: false })); } });
   });
 }
 function testWeighSheet(e) {
@@ -1364,16 +1334,18 @@ function testWeighSheet(e) {
  * 출처: CDC 흔들린 아이(학대성 머리 손상) 예방 안내(안전한 곳에 눕히고 5~10분마다 확인),
  * PURPLE 울음 교육(생후 2주쯤 늘어 2개월 무렵 가장 많음), AAP 발열 영아 지침(3개월 미만 38.0℃),
  * 기존 위험 신호 기준표. 앱은 순서만 보여주고 판단은 부모·의료진이 한다. */
-function crySheet() {
-  const now = Date.now();
-  const lf = lastOf(isDFeed), ld = lastOf(e => e.type === 'diaper');
-  const sl = lastOf(e => e.type === 'sleep' && e.end);
+function crySheet(baby) {
+  const now = Date.now(); baby = BABIES.includes(baby) ? baby : state.baby;
+  const lastOf = pred => state.events.filter(pred).sort((a, b) => b.t - a.t)[0] || null;
+  const lf = lastFeed(state.events, baby, now), ld = lastOf(e => e.type === 'diaper' && e.baby === baby);
+  const sl = lastOf(e => e.type === 'sleep' && e.end && e.baby === baby);
   const ep = cryEpisode(state.events, now);
   const step = (no, t, d) => '<div class="step"><span class="no">' + no + '</span><div><b>' + t + '</b><span>' + d + '</span></div></div>';
   const calm = [['feed', '먹여서'], ['diaper', '기저귀'], ['sleep', '재워서'], ['hold', '안아줘서'], ['unknown', '모름']];
   openSheet(sheetHead('아기가 울 때', (ep ? ep.minutes + '분째 울고 있어요 · ' : '') + '위에서부터 하나씩 확인해요') +
+    chips('cb', BABIES.map(b => [b, NAME(b)]), baby) +
     '<div class="steps">' +
-    step(1, '배고픈가요?', '입을 찾거나 손을 빨면 먹이기. 마지막 수유 ' + (lf ? fmtAgo(lf.end || lf.t) : '기록 없음')) +
+    step(1, '배고픈가요?', '입을 찾거나 손을 빨면 먹이기. ' + esc(NAME(baby)) + ' 마지막 수유 ' + (lf ? fmtAgo(lf.end || lf.t) : '기록 없음')) +
     step(2, '기저귀', '마지막 교체 ' + (ld ? fmtAgo(ld.t) : '기록 없음')) +
     step(3, '체온 재기', '<b style="display:inline;color:var(--crit)">38.0℃ 이상이면 바로 응급실</b> (생후 3개월 미만)') +
     step(4, '덥거나 춥지 않나요?', '목 뒤를 만져 땀이 나면 한 겹 벗기기. 모자·두꺼운 이불은 빼기') +
@@ -1382,11 +1354,12 @@ function crySheet() {
     '</div>' +
     '<div class="alert info">' + icon('heart') + '<div><b>그래도 안 그치고 내가 지치면</b><span>아기를 등 대고 아기 침대에 눕히고 방을 나와 5~10분 쉬어도 괜찮아요. 우는 건 아기를 다치게 하지 않지만, <b style="display:inline">흔들면 크게 다칠 수 있어요.</b> 쉬는 동안 배우자를 깨우거나 누군가에게 전화하세요.</span></div></div>' +
     '<button class="btn weak" id="brk">' + icon('clock') + '10분 쉬기 시작</button><p id="brkt" class="small" style="text-align:center"></p>' +
-    '<div class="alert now">' + icon('alert') + '<div><b>이럴 땐 바로 119·응급실</b><span>38.0℃ 이상 · 축 처지고 깨워도 잘 안 깸 · 숨쉬기 힘들거나 입술이 파래짐 · 초록색 구토 · 날카로운 울음이 계속되고 먹지 않음</span></div></div>' +
+    '<div class="alert now">' + icon('alert') + '<div><b>이럴 땐 바로 119·응급실</b><span>38.0℃ 이상 · 축 처지고 깨워도 잘 안 깸 · 숨쉬기 힘들거나 입술이 파래짐 · 초록색 구토 · 날카로운 울음이 계속되고 먹지 않음' + (baby === 'S' ? ' · (수술한 ' + esc(NAME('S')) + ') 배가 불러 오르고 딱딱함 · 피 섞인 변' : '') + '</span></div></div>' +
     '<p class="lab">그쳤어요</p><div class="chips" data-chips="calm">' + calm.map(([v, l]) => '<button type="button" data-v="' + v + '">' + l + '</button>').join('') + '</div>' +
     '<p class="xs muted">울음은 생후 2주쯤부터 늘어 2개월 무렵 가장 많고 3~5개월에 줄어요. 두 아이가 같이 울면 한 명을 먼저 안전하게 눕히고 한 명씩 달래요.</p>', root => {
+    bindChips(root, 'cb', v => { setBaby(v); crySheet(v); });
     root.querySelectorAll('[data-chips="calm"] button').forEach(b => b.addEventListener('click', async () => {
-      if (await act(() => Store.addEvent({ type: 'calm', baby: 'D', how: b.dataset.v, t: Date.now(), by: by() }), '그친 걸 기록했어요')) closeSheet();
+      if (await act(() => Store.addEvent({ type: 'calm', baby, how: b.dataset.v, t: Date.now(), by: by() }), NAME(baby) + ' 그친 걸 기록했어요')) closeSheet();
     }));
     root.querySelector('#brk').addEventListener('click', async () => {
       await act(() => Store.addEvent({ type: 'break', t: Date.now(), by: by() }));
@@ -1404,7 +1377,7 @@ function crySheet() {
 /* ---------- 안전한 잠자리 점검 (AAP 2022) ---------- */
 const SAFE_SLEEP = [
   ['sep', '두 아이는 각자 자기 잠자리에', '쌍둥이도 한 침대에 같이 눕히지 않아요'],
-  ['back', '잘 때는 항상 등을 대고', '아들도 집에 오면 등으로 (NICU에서 엎드려 있었더라도)'],
+  ['back', '잘 때는 항상 등을 대고', 'NICU에서 엎드려 있었던 아이도 집에서는 등으로'],
   ['flat', '단단하고 평평한 매트', '기울어진 바운서·흔들침대에서 재우지 않기'],
   ['bare', '잠자리엔 아기만', '베개·이불·범퍼·인형·수유쿠션 없이'],
   ['room', '부모와 같은 방, 다른 잠자리', '어른 침대에서 같이 자지 않기'],
@@ -1454,25 +1427,26 @@ function careCard(now) {
 }
 function describe(e) {
   switch (e.type) {
-    case 'session': return NAME('D') && e.kind !== 'pump' ? NAME('D') + ' ' + (splitText(e) ? '양쪽 직수' + (e.kind === 'nurse+pump' ? '+유축' : '') + ' (' + splitText(e) + ')' : kindDesc(e.kind, curSide(e))) + (e.end ? ' ' + fmtDur(e.end - e.t) : ' 중') + (e.processed ? ' · ' + sessionMl(e) + 'ml' : '') : '양쪽 유축' + (e.end ? ' ' + fmtDur(e.end - e.t) : ' 중') + (e.processed ? ' · ' + sessionMl(e) + 'ml' : '');
+    case 'session': return e.kind !== 'pump' ? (e.baby ? NAME(e.baby) + ' ' : '') + (splitText(e) ? '양쪽 직수' + (e.kind === 'nurse+pump' ? '+유축' : '') + ' (' + splitText(e) + ')' : kindDesc(e.kind, curSide(e))) + (e.end ? ' ' + fmtDur(e.end - e.t) : ' 중') + (e.tandem ? ' (같이)' : '') + (e.processed ? ' · ' + sessionMl(e) + 'ml' : '') : '양쪽 유축' + (e.end ? ' ' + fmtDur(e.end - e.t) : ' 중') + (e.processed ? ' · ' + sessionMl(e) + 'ml' : '');
     case 'bottle': return NAME(e.baby) + ' 젖병 ' + (e.milk === 'ebm' ? '모유 ' : '분유 ') + e.ml + 'ml';
     case 'diaper': return NAME(e.baby) + ' 기저귀 ' + (e.wet && e.stool ? '소변+대변' : e.wet ? '소변' : '대변');
-    case 'weight': return NAME(e.baby) + ' 체중 ' + n0(e.g) + 'g';
+    case 'weight': return NAME(e.baby) + ' 체중 ' + n0(e.g) + 'g' + ({ home: ' (집)', clinic: ' (소아과)', nicu: ' (병원)' }[weighedAt(e)] || '');
     case 'nicu': return 'NICU에 모유 ' + e.ml + 'ml 보냄';
     case 'wash': return '유축 부품 세척';
     case 'momcheck': return '엄마 상태' + (e.temp ? ' ' + e.temp + '°C' : '') + (e.pain !== undefined ? ' · 통증 ' + e.pain : '') + (e.epds !== undefined ? ' · EPDS ' + e.epds : '');
     case 'note': return e.text;
     case 'break': return '울음 중 잠시 쉬기';
     case 'care': { const it = CARE_ITEMS.find(x => x.id === e.item); return NAME(e.baby) + ' ' + (it ? it.name : e.item) + ' · ' + ({ done: '완료', ok: '정상 확인', nicu: 'NICU에서', undo: '되돌림' }[e.status] || ''); }
-    case 'cry': return NAME('D') + ' 울음' + (e.rank && e.rank[0] ? ' · 1순위 ' + e.rank[0].why : '');
-    case 'calm': return '울음 그침 · ' + (CALM_KO[e.how] || e.how);
-    case 'sleep': return NAME('D') + ' 잠' + (e.end ? ' ' + fmtDur(e.end - e.t) : ' 자는 중');
+    case 'cry': return NAME(e.baby) + ' 울음' + (e.rank && e.rank[0] ? ' · 1순위 ' + e.rank[0].why : '');
+    case 'calm': return NAME(e.baby) + ' 울음 그침 · ' + (CALM_KO[e.how] || e.how);
+    case 'sleep': return NAME(e.baby) + ' 잠' + (e.end ? ' ' + fmtDur(e.end - e.t) : ' 자는 중');
     case 'order': return NAME('S') + ' 처방 ' + (e.perFeed ? e.perFeed + 'ml×' + e.times + '번 = ' : '') + e.ml + 'ml/일' + (e.note ? ' · ' + e.note : '');
     default: return e.type;
   }
 }
 
 /* ---------- 설정 ---------- */
+const planText = b => { const p = feedPlan(state.events, state.cfg, b); return '1회 ' + p.ml + 'ml · ' + p.gapH + '시간마다' + (p.mlSet ? '' : ' (체중 기준)'); };
 function settingsSheet() {
   const c = state.cfg;
   const f = (id, label, val, mode, hint) => '<label class="f">' + label + '<input id="' + id + '" value="' + esc(val) + '"' + (mode ? ' inputmode="' + mode + '"' : '') + '>' + (hint ? '<span class="xs muted">' + hint + '</span>' : '') + '</label>';
@@ -1482,22 +1456,21 @@ function settingsSheet() {
     '<div class="li">' + bub('phone', 'blue') + '<span class="tx"><span class="t">이 폰은 누가 쓰나요?</span><span class="d">폰마다 따로 기억해요</span></span></div>' +
     '<div class="row2"><button class="btn ' + (state.me === 'mom' ? '' : 'gray') + '" data-role="mom">엄마</button><button class="btn ' + (state.me === 'dad' ? '' : 'gray') + '" data-role="dad">아빠</button></div>' +
     '<div>' +
-    grp('clip', 'boy', NAME('S') + ' 모유 계획',
-      '<div class="grid2">' + f('reserveDays', '예비분 (완전수유 며칠치)', c.reserveDays, 'decimal') + f('pumpBuffer', '유축 목표 배수', c.pumpBuffer, 'decimal', '완전수유 필요량 × 이 값') +
-      f('earlyDays', '아들 전용 초기 모유 (생후 며칠까지)', c.earlyDays, 'numeric') + f('mlPerKg', '완전수유 ml/kg/일', c.mlPerKg, 'numeric') + '</div>' +
-      '<label class="f">유축분 기본 보관<select id="defaultDest"><option value="freezer"' + (c.defaultDest === 'freezer' ? ' selected' : '') + '>냉동 (NICU 냉동 전달)</option><option value="fridge"' + (c.defaultDest === 'fridge' ? ' selected' : '') + '>냉장</option></select></label>') +
-    grp('snow', 'blue', '보관 기한',
-      '<div class="grid2">' + f('nicuFridgeH', 'NICU용 냉장 (시간)', c.nicuFridgeH, 'numeric', '병원 규정으로') + f('homeFridgeH', '집용 냉장 (시간)', c.homeFridgeH, 'numeric', 'CDC·ABM 96시간') +
+    '<button class="li" data-plan="D">' + bub('clip', 'girl') + '<span class="tx"><span class="t">' + esc(NAME('D')) + ' 수유 계획</span><span class="d">' + planText('D') + '</span></span>' + icon('chev', 'chev') + '</button>' +
+    '<button class="li" data-plan="S">' + bub('clip', 'boy') + '<span class="tx"><span class="t">' + esc(NAME('S')) + ' 수유 계획</span><span class="d">' + planText('S') + '</span></span>' + icon('chev', 'chev') + '</button>' +
+    grp('snow', 'blue', '모유 보관',
+      '<label class="f">유축분 기본 보관<select id="defaultDest"><option value="freezer"' + (c.defaultDest !== 'fridge' ? ' selected' : '') + '>냉동</option><option value="fridge"' + (c.defaultDest === 'fridge' ? ' selected' : '') + '>냉장</option></select></label>' +
+      '<div class="grid2">' + f('homeFridgeH', '냉장 (시간)', c.homeFridgeH, 'numeric', 'CDC·ABM 96시간') +
       f('freezerD', '냉동 (일)', c.freezerD, 'numeric', '권장 180일') + f('thawedH', '해동 후 (시간)', c.thawedH, 'numeric') +
       f('roomH', '실온 처리 기한 (시간)', c.roomH, 'numeric') + f('spareSets', '유축 부품 세트 수', c.spareSets, 'numeric') + '</div>') +
     grp('moon', 'violet', '밤 교대 시간',
       '<div class="grid2">' + f('momStart', '엄마 푹 자는 시작', c.momSleep.start) + f('momEnd', '엄마 푹 자는 끝', c.momSleep.end) +
       f('dadStart', '아빠 자는 시작 (알림 무음)', c.dadSleep.start) + f('dadEnd', '아빠 자는 끝', c.dadSleep.end) + '</div>') +
     grp('alert', 'amber', '연락 기준값',
-      '<p class="xs muted">소아과·산과에서 숫자를 확인받은 뒤 고치고 아래 스위치를 켜 주세요.</p><div class="grid2">' +
-      f('wetMin', NAME('D') + ' 소변 최소 (24시간)', c.th.wetMin, 'numeric') + f('stoolMin', NAME('D') + ' 대변 최소', c.th.stoolMin, 'numeric') +
-      f('feedsMin', NAME('D') + ' 수유 최소 횟수', c.th.feedsMin, 'numeric') + f('feedGapH', NAME('D') + ' 최대 수유 간격 (시간)', c.th.feedGapH, 'decimal') +
-      f('gainMin', NAME('D') + ' 최소 증가 (g/일, 0=끔)', c.th.gainMin, 'numeric') + f('momTemp', '엄마 체온 기준 °C', c.th.momTemp, 'decimal') +
+      '<p class="xs muted">두 아이에게 같이 써요. 소아과·산과에서 숫자를 확인받은 뒤 고치고 아래 스위치를 켜 주세요.</p><div class="grid2">' +
+      f('wetMin', '아기 소변 최소 (24시간)', c.th.wetMin, 'numeric') + f('stoolMin', '아기 대변 최소', c.th.stoolMin, 'numeric') +
+      f('feedsMin', '아기 수유 최소 횟수', c.th.feedsMin, 'numeric') + f('feedGapH', '최대 수유 간격 (시간)', c.th.feedGapH, 'decimal', '넘으면 깨워 먹이기 알림') +
+      f('gainMin', '최소 증가 (g/일, 0=끔)', c.th.gainMin, 'numeric') + f('momTemp', '엄마 체온 기준 °C', c.th.momTemp, 'decimal') +
       f('removalsMin', '젖 비우기 목표 (회)', c.th.removalsMin, 'numeric') + f('maxGapH', '가장 긴 공백 목표 (시간)', c.th.maxGapH, 'decimal') +
       f('epdsTh', 'K-EPDS 기준 점수', c.th.epds, 'numeric') + '</div>' +
       '<div class="li"><span class="tx"><span class="t">소아과 확인 완료</span></span><button class="switch" id="confirmed" role="switch" aria-checked="' + !!c.th.confirmed + '" aria-label="소아과 확인 완료"></button></div>') +
@@ -1515,6 +1488,7 @@ function settingsSheet() {
     const sw = root.querySelector('#confirmed'); sw.addEventListener('click', () => sw.setAttribute('aria-checked', sw.getAttribute('aria-checked') !== 'true'));
     root.querySelectorAll('[data-savecfg]').forEach(b => b.addEventListener('click', () => saveSettings(root)));
     const ssb = root.querySelector('[data-safesleep]'); if (ssb) ssb.addEventListener('click', () => safeSleepSheet());
+    root.querySelectorAll('[data-plan]').forEach(b => b.addEventListener('click', () => planSheet(b.dataset.plan)));
   });
 }
 function saveSettings(root) {
@@ -1525,9 +1499,8 @@ function saveSettings(root) {
   const cfg = Object.assign({}, state.cfgRaw || {}, {
     birthDate: c.birthDate, names: { D: v('nameD') || c.names.D, S: v('nameS') || c.names.S },
     birthG: { D: n('birthD', c.birthG.D), S: n('birthS', c.birthG.S) },
-    sonOrderMl: c.sonOrderMl || 0, mlPerKg: n('mlPerKg', c.mlPerKg), reserveDays: n('reserveDays', c.reserveDays), pumpBuffer: n('pumpBuffer', c.pumpBuffer),
-    earlyDays: n('earlyDays', c.earlyDays), defaultDest: v('defaultDest') || c.defaultDest,
-    roomH: n('roomH', c.roomH), homeFridgeH: n('homeFridgeH', c.homeFridgeH), nicuFridgeH: n('nicuFridgeH', c.nicuFridgeH), freezerD: n('freezerD', c.freezerD), thawedH: n('thawedH', c.thawedH),
+    plan: c.plan, defaultDest: v('defaultDest') || c.defaultDest,
+    roomH: n('roomH', c.roomH), homeFridgeH: n('homeFridgeH', c.homeFridgeH), freezerD: n('freezerD', c.freezerD), thawedH: n('thawedH', c.thawedH),
     momSleep: { start: hm('momStart', c.momSleep.start), end: hm('momEnd', c.momSleep.end) }, dadSleep: { start: hm('dadStart', c.dadSleep.start), end: hm('dadEnd', c.dadSleep.end) },
     spareSets: n('spareSets', c.spareSets),
     th: { confirmed: root.querySelector('#confirmed').getAttribute('aria-checked') === 'true', removalsMin: n('removalsMin', c.th.removalsMin), maxGapH: n('maxGapH', c.th.maxGapH), wetMin: n('wetMin', c.th.wetMin), stoolMin: n('stoolMin', c.th.stoolMin), feedsMin: n('feedsMin', c.th.feedsMin), feedGapH: n('feedGapH', c.th.feedGapH), momTemp: n('momTemp', c.th.momTemp), epds: n('epdsTh', c.th.epds), gainMin: n('gainMin', c.th.gainMin) },
@@ -1559,64 +1532,85 @@ function title(h1, p) { return '<div class="title"><h1>' + h1 + '</h1>' + (p ? '
 function viewRole() {
   return title('이 폰은 누가 쓰나요?', '엄마 폰은 수유와 기저귀를 빠르게 기록하고, 아빠 폰은 할 일이 먼저 보여요. 설정에서 언제든 바꿀 수 있어요.') +
     '<div class="role"><button class="act" data-role="mom">' + bub('nurse', 'girl') + '<span class="tx"><b>엄마예요</b><span class="d">수유 시작·끝과 기저귀만 누르면 돼요</span></span></button>' +
-    '<button class="act" data-role="dad">' + bub('todo', 'blue') + '<span class="tx"><b>아빠예요</b><span class="d">유축분 처리·NICU 배송·기저귀를 맡아요</span></span></button></div>';
+    '<button class="act" data-role="dad">' + bub('todo', 'blue') + '<span class="tx"><b>아빠예요</b><span class="d">유축분 처리·젖병·기저귀를 맡아요</span></span></button></div>';
+}
+/* ---------- 화면 조각: 아기별 다음 수유 ---------- */
+// 다음 수유 한 줄: '15:30 · 40분 뒤' / '지금 · 20분 지남'
+function dueText(n, now) {
+  if (!n.due) return '기록 없음';
+  const d = n.due - now;
+  return d > 0 ? fmtT(n.due) + ' · ' + fmtDur(d) + ' 뒤' : '지금 · ' + (d > -90e3 ? '방금' : fmtDur(-d) + ' 지남');
+}
+// 두 아기 타일 (엄마 수유 화면·아빠 할 일 화면 위). 누르면 그 아기를 고름
+function babyTiles(now) {
+  const first = dueFirst(now);
+  return '<div class="tiles">' + BABIES.map(b => {
+    const n = nextFeed(state.events, state.cfg, b, now), r = openSessions().find(e => e.baby === b);
+    const tone = r ? 'run' : n.late ? 'late' : n.overdue ? 'due' : '';
+    return '<button class="tile ' + tone + '" data-pickbaby="' + b + '" aria-pressed="' + (state.baby === b) + '">' +
+      '<span class="th">' + face(b) + '<b>' + esc(NAME(b)) + '</b>' + (first === b && !r ? '<span class="pill flat">먼저</span>' : '') + '</span>' +
+      '<span class="tv">' + (r ? '먹는 중 <span data-clock="' + r.id + '">00:00</span>' : n.lf ? fmtAgoShort(n.lf.t) + ' 시작' : '수유 기록 없음') + '</span>' +
+      '<span class="td">' + (r ? kindDesc(r.kind, curSide(r)) : '다음 ' + dueText(n, now)) + '</span>' +
+      '<span class="td">1회 ' + n.plan.ml + 'ml · ' + n.plan.gapH + '시간마다</span></button>';
+  }).join('') + '</div>';
+}
+function staleBanner() {
+  const s = staleSessions();
+  if (!s.length) return '';
+  return '<div class="alert info">' + icon('clock') + '<div style="flex:1"><b>끝내는 걸 잊은 기록이 ' + s.length + '개 있어요</b><span>' + fmtMD(s[0].t) + ' ' + fmtT(s[0].t) + ' ' + (s[0].kind === 'pump' ? '유축' : NAME(s[0].baby) + ' 직수') + ' · 끝난 시각을 골라 주세요</span></div><button class="sbtn" data-stale="' + s[0].id + '">고르기</button></div>';
 }
 
 /* ---------- 화면: 엄마 수유 ---------- */
 function viewFeed() {
-  const now = Date.now(), r = running(), st = stats24(state.events, now, state.cfg);
-  const lastFeed = lastOf(isDFeed);
+  const now = Date.now(), open = openSessions(), st = stats24(state.events, now, state.cfg);
   let h = '<div class="feed">';
-  if (r) {
-    h += title(kindDesc(r.kind, curSide(r)) + ' 중이에요', fmtT(r.t) + '에 시작했어요' + (splitText(r) ? ' · ' + splitText(r) : ''));
-    h += syncBanner() + '<div class="spacer"></div>';
-    h += '<div class="card">' + '<div class="li" style="min-height:auto">' + bub(KIND[r.kind].ic, KIND[r.kind].tone) + '<span class="tx"><span class="t">' + KIND[r.kind].label + '</span><span class="d">' + kindDesc(r.kind, curSide(r)) + '</span></span></div>' +
-      (isNight(now) && r.kind !== 'pump' && now - r.t > 25 * 60e3 ? '<div class="alert info">' + icon('moon') + '<div><b>졸리면 먼저 아기를 아기 침대에</b><span>소파·의자에서 아기를 안고 잠드는 게 가장 위험해요. 잠들었다 깨면 바로 아기 자리로.</span></div></div>' : '') +
-      '<div class="timer" id="clock">00:00</div>' +
-      (r.kind !== 'pump' ? '<button class="btn weak" data-switch="' + r.id + '">' + icon('swap') + SIDE_KO[OTHER[curSide(r)]] + '으로 바꾸기</button>' : '') +
-      '<button class="btn" data-end="' + r.id + '">끝내기</button>' +
+  const first = dueFirst(now);
+  h += title(open.length ? open.map(r => r.kind === 'pump' ? '유축' : NAME(r.baby)).join('·') + ' 중이에요' : first ? NAME(first) + '부터 먹일 차례예요' : '수유를 기록해요',
+    '24시간 젖 비우기 ' + st.removals + ' / ' + state.cfg.th.removalsMin + '회');
+  h += syncBanner() + staleBanner() + babyTiles(now);
+  for (const r of open) {
+    const long = isNight(now) && r.kind !== 'pump' && now - r.t > 25 * 60e3;
+    h += '<div class="card">' + '<div class="li" style="min-height:auto">' + (r.baby ? face(r.baby) : bub(KIND[r.kind].ic, KIND[r.kind].tone)) + '<span class="tx"><span class="t">' + (r.kind === 'pump' ? '양쪽 유축' : esc(NAME(r.baby)) + ' · ' + kindDesc(r.kind, curSide(r))) + '</span><span class="d">' + fmtT(r.t) + '에 시작' + (splitText(r) ? ' · ' + splitText(r) : '') + '</span></span></div>' +
+      (long ? '<div class="alert info">' + icon('moon') + '<div><b>졸리면 먼저 아기를 아기 침대에</b><span>소파·의자에서 아기를 안고 잠드는 게 가장 위험해요. 잠들었다 깨면 바로 아기 자리로.</span></div></div>' : '') +
+      '<div class="timer" data-clock="' + r.id + '">00:00</div>' +
+      (r.kind !== 'pump' && !r.tandem ? '<button class="btn weak" data-switch="' + r.id + '">' + icon('swap') + SIDE_KO[OTHER[curSide(r)]] + '으로 바꾸기</button>' : '') +
+      '<button class="btn" data-end="' + r.id + '">' + (open.length > 1 ? esc(r.kind === 'pump' ? '유축' : NAME(r.baby)) + ' ' : '') + '끝내기</button>' +
       '<button class="btn gray" data-cancel="' + r.id + '">잘못 눌렀어요 · 기록 취소</button></div>';
-  } else {
-    const sug = state.side || suggestSide();
-    h += title(SIDE_KO[sug] + '부터 먹일 차례예요');
-    h += syncBanner();
-    h += '<div class="card tight"><div class="li">' + bub('clock', st.removals >= state.cfg.th.removalsMin ? 'green' : 'blue') + '<span class="tx"><span class="t">' + NAME('D') + ' 마지막 수유 ' + (lastFeed ? fmtAgo(lastFeed.end || lastFeed.t) : '기록 없음') + '</span><span class="d">24시간 젖 비우기 ' + st.removals + ' / ' + state.cfg.th.removalsMin + '회</span></span></div></div>';
-    h += '<div class="spacer"></div>';
-    h += '<div class="card"><p class="lab">직수할 쪽</p><div class="sides">' +
-      ['L', 'R'].map(s => '<button class="side" data-side="' + s + '" aria-pressed="' + (sug === s) + '">' + (sug === s ? icon('check') : '') + SIDE_KO[s] + '</button>').join('') + '</div>' +
-      '<button class="act" data-start="nurse">' + bub('nurse', 'girl') + '<span class="tx"><b>직수만</b><span class="d">' + kindDesc('nurse', sug) + '</span></span></button>' +
-      '<button class="act" data-start="nurse+pump">' + bub('both', 'blue') + '<span class="tx"><b>직수 + 유축</b><span class="d">' + kindDesc('nurse+pump', sug) + '</span></span></button>' +
-      '<button class="act" data-start="pump">' + bub('pump', 'violet') + '<span class="tx"><b>유축만</b><span class="d">양쪽 유축</span></span></button></div>';
   }
-  h += '<div class="quick">' + qk('wet', 'pee', 'pee', '소변') + qk('stool', 'poop', 'poop', '대변') + qk('both', 'both', 'diaper', '둘 다') + '</div>';
+  const busy = new Set(open.map(r => r.baby));
+  if (!busy.has(state.baby) && !open.some(r => r.tandem)) {
+    const sug = state.side || suggestSide();
+    h += '<div class="card"><p class="lab">' + esc(NAME(state.baby)) + ' 직수할 쪽</p><div class="sides">' +
+      ['L', 'R'].map(s => '<button class="side" data-side="' + s + '" aria-pressed="' + (sug === s) + '">' + (sug === s ? icon('check') : '') + SIDE_KO[s] + '</button>').join('') + '</div>' +
+      '<button class="act" data-start="nurse">' + bub('nurse', state.baby === 'S' ? 'boy' : 'girl') + '<span class="tx"><b>' + esc(NAME(state.baby)) + ' 직수</b><span class="d">' + kindDesc('nurse', sug) + '</span></span></button>' +
+      '<button class="act" data-start="nurse+pump">' + bub('both', 'blue') + '<span class="tx"><b>' + esc(NAME(state.baby)) + ' 직수 + 유축</b><span class="d">' + kindDesc('nurse+pump', sug) + '</span></span></button>' +
+      (open.length ? '' : '<button class="act" data-start="nurse" data-tandem="1">' + bub('babies', 'blue') + '<span class="tx"><b>둘이 같이 직수</b><span class="d">' + NAME('D') + ' ' + SIDE_KO[sug] + ' · ' + NAME('S') + ' ' + SIDE_KO[OTHER[sug]] + '</span></span></button>') +
+      (open.some(r => r.kind !== 'nurse') ? '' : '<button class="act" data-start="pump">' + bub('pump', 'violet') + '<span class="tx"><b>유축만</b><span class="d">양쪽 유축</span></span></button>') + '</div>';
+  }
+  h += '<p class="lab" style="margin:4px 4px 0">' + esc(NAME(state.baby)) + ' 기저귀</p><div class="quick">' + qk('wet', 'pee', 'pee', '소변') + qk('stool', 'poop', 'poop', '대변') + qk('both', 'both', 'diaper', '둘 다') + '</div>';
   return h + '</div>';
 }
 function qk(q, cls, ic, label) { return '<button class="qk ' + cls + '" data-q="' + q + '">' + icon(ic) + label + '</button>'; }
 
 /* ---------- 화면: 아빠 할 일 ---------- */
 function viewTodo() {
-  const now = Date.now(), r = running();
-  const tk = tasks(state.events, state.bags, state.cfg, now).filter(t => t.kind !== 'running');
+  const now = Date.now(), open = openSessions();
+  const tk = tasks(state.events, state.bags, state.cfg, now).filter(t => t.kind !== 'stale');
   const fl = flags(state.events, state.cfg, now);
   const extra = extraTasks(now);
-  const nTask = tk.length + extra.length;
+  const nTask = tk.length + extra.length + staleSessions().length;
   let h = title(nTask ? '할 일이 ' + nTask + '개 있어요' : '지금은 할 일이 없어요', nTask ? '위에서부터 처리하면 돼요' : '엄마가 유축을 끝내면 여기에 처리할 일이 생겨요');
-  h += syncBanner();
-  h += flagsBlock(fl);
-  if (r) {
+  h += syncBanner() + flagsBlock(fl) + staleBanner();
+  for (const r of open) {
     const long = isNight(now) && r.kind !== 'pump' && now - r.t > 30 * 60e3;
-    h += '<div class="alert ' + (long ? 'now' : 'info') + '">' + icon(long ? 'moon' : KIND[r.kind].ic) + '<div><b>엄마가 ' + kindDesc(r.kind, curSide(r)) + ' 중이에요 · <span id="clock">00:00</span></b><span>' + (long ? '30분이 넘었어요. 아기를 안고 잠들지 않았는지 확인하고, 잠들었으면 아기를 자기 침대로.' : '물 한 컵 챙겨 주세요.') + '</span></div></div>';
+    h += '<div class="alert ' + (long ? 'now' : 'info') + '">' + icon(long ? 'moon' : KIND[r.kind].ic) + '<div><b>' + (r.kind === 'pump' ? '엄마가 유축' : '엄마가 ' + esc(NAME(r.baby)) + ' ' + kindDesc(r.kind, curSide(r))) + ' 중이에요 · <span data-clock="' + r.id + '">00:00</span></b><span>' + (long ? '30분이 넘었어요. 아기를 안고 잠들지 않았는지 확인하고, 잠들었으면 아기를 자기 침대로.' : '물 한 컵 챙겨 주세요.') + '</span></div></div>';
   }
+  h += babyTiles(now);
   if (tk.length || extra.length) h += '<div class="card tight">' + extra.join('') + tk.map(taskRow).join('') + '</div>';
-  const lf = lastOf(isDFeed);
-  const ld = lastOf(e => e.type === 'diaper');
-  const lb = lastOf(e => e.type === 'bottle');
-  h += '<div class="card tight"><div class="li">' + bub('clock', '') + '<span class="tx"><span class="t">마지막 기록</span><span class="d">' + NAME('D') + ' 기준</span></span></div>' +
-    '<div class="stats3" style="padding-bottom:16px">' +
-    '<div class="stat"><span class="k">수유</span><span class="vv">' + (lf ? fmtAgoShort(lf.end || lf.t) : '—') + '</span></div>' +
-    '<div class="stat"><span class="k">기저귀</span><span class="vv">' + (ld ? fmtAgoShort(ld.t) : '—') + '</span></div>' +
-    '<div class="stat"><span class="k">젖병</span><span class="vv">' + (lb ? fmtAgoShort(lb.t) : '—') + '</span></div></div></div>';
-  h += '<div class="card tight"><div class="li">' + bub('phone', 'blue') + '<span class="tx"><span class="t">대기 모드</span><span class="d">' + (state.standby ? '화면을 켜 두면 엄마가 시작할 때 소리로 알려요. ' + state.cfg.dadSleep.start + '–' + state.cfg.dadSleep.end + '엔 무음' : '엄마가 수유를 시작하면 소리로 알려요') + '</span></span><button class="switch" id="standby" role="switch" aria-checked="' + state.standby + '" aria-label="대기 모드"></button></div></div>';
+  const ntfy = state.links && state.links.ntfy;
+  h += '<div class="card tight"><div class="li">' + bub('phone', 'blue') + '<span class="tx"><span class="t">' + (ntfy ? '알림' : '대기 모드') + '</span><span class="d">' +
+    (ntfy ? '엄마가 수유를 시작하면 ntfy 앱으로 이 폰 잠금화면에 알림이 와요 (설정에서 채널 확인)' : state.standby ? '화면을 켜 두면 엄마가 시작할 때 소리로 알려요. ' + state.cfg.dadSleep.start + '–' + state.cfg.dadSleep.end + '엔 무음' : '엄마가 수유를 시작하면 소리로 알려요') + '</span></span>' +
+    (ntfy ? '' : '<button class="switch" id="standby" role="switch" aria-checked="' + state.standby + '" aria-label="대기 모드"></button>') + '</div></div>';
   return h;
 }
 function extraTasks(now) {
@@ -1630,7 +1624,7 @@ function extraTasks(now) {
     const top = todo[0];
     const items = new Set(due.map(x => x.item.id)).size;
     const tt = top ? top.item.name + ' (' + fmtMD(top.item.toT) + '까지)' : '병원에서 한 검사·접종 확인';
-    const d = (top && top.overdue ? '기간 지남 · ' : '') + (items > 1 ? '외 ' + (items - 1) + '건 · ' : '') + (conf.length ? '출생 때 한 것은 퇴원요약지로 확인' : NAME('S') + '는 NICU에 물어보기');
+    const d = (top && top.overdue ? '기간 지남 · ' : '') + (items > 1 ? '외 ' + (items - 1) + '건 · ' : '') + (conf.length ? '출생 때 한 것은 퇴원요약지로 확인' : '모자보건수첩과 맞춰 보기');
     out.push(row('clip', top && top.overdue ? 'red' : 'blue', tt, d, '<button class="sbtn" data-go="kids">보기</button>'));
   }
   return out;
@@ -1643,74 +1637,202 @@ function taskRow(t) {
     case 'wash': return row('wash', t.urgent ? 'amber' : 'blue', '유축 부품 씻기', '안 씻은 세트 ' + Math.min(t.n, 99) + '개 · 보유 ' + state.cfg.spareSets + '세트', '<button class="sbtn gray" data-wash="' + t.n + '">다 씻었어요</button>');
     case 'expired': return row('alert', 'red', '기한 지난 모유 <span class="code">' + esc(t.bag.code) + '</span>', STATE_KO[t.bag.state] + ' ' + t.bag.ml + 'ml', '<button class="sbtn" data-bag="' + t.bag.id + '">처리</button>');
     case 'expiring': return row('fridge', 'amber', '곧 기한이 끝나요 <span class="code">' + esc(t.bag.code) + '</span>', STATE_KO[t.bag.state] + ' ' + t.bag.ml + 'ml · ' + fmtDur(t.at - now) + ' 남음', '<button class="sbtn" data-bag="' + t.bag.id + '">처리</button>');
-    case 'nicu': return row('cooler', 'boy', 'NICU에 모유 보내기', '아들용 ' + t.n + '팩 · ' + t.ml + 'ml', '<button class="sbtn" data-send="1">보낼 팩 고르기</button>');
-    case 'deficit': return row('alert', 'red', NAME('S') + ' 몫이 모자라요', '24시간 유축 ' + t.pumped + 'ml < 오늘 처방 ' + t.need + 'ml · IBCLC·NICU와 상의', '');
-    case 'order': return row('clip', 'boy', NAME('S') + ' 오늘 처방 적기', t.last ? '마지막 ' + fmtMD(t.last.t) + ' ' + (t.last.perFeed ? t.last.perFeed + 'ml×' + t.last.times : t.last.ml + 'ml') : 'NICU에서 들은 양을 적어요', '<button class="sbtn" data-q="order">처방 적기</button>');
-    case 'weigh': return row('scale', 'girl', NAME('D') + ' 체중 재기', t.last ? '마지막 ' + fmtMD(t.last.t) + ' ' + n0(t.last.g) + 'g' : '집에서 잰 기록이 없어요', '<button class="sbtn" data-q="weightD">체중 적기</button>');
+    case 'weigh': return row('scale', t.baby === 'S' ? 'boy' : 'girl', esc(NAME(t.baby)) + ' 체중 재기', t.last ? '마지막 ' + fmtMD(t.last.t) + ' ' + n0(t.last.g) + 'g' : '집에서 잰 기록이 없어요', '<button class="sbtn" data-q="weight' + t.baby + '">체중 적기</button>');
     case 'epds': return row('heart', 'red', '엄마 주간 마음 체크', 'K-EPDS 점수만 적으면 돼요', '<button class="sbtn" data-q="mom">점수 적기</button>');
     default: return '';
   }
 }
 
 /* ---------- 화면: 아이들 ---------- */
-function viewKids() {
-  const now = Date.now(), cfg = state.cfg, st = stats24(state.events, now, cfg);
-  const wD = latestWeight(state.events, 'D'), wS = latestWeight(state.events, 'S');
-  const sD = weightSlope(state.events, 'D', now, 7);
-  const gD = wD ? wD.g : cfg.birthG.D, gS = wS ? wS.g : cfg.birthG.S;
-  const delta = (g, b) => { const d = g - cfg.birthG[b]; return '<span class="pill ' + (d > 0 ? 'up' : d < 0 ? 'down' : 'flat') + '">출생보다 ' + (d >= 0 ? '+' : '') + n0(d) + 'g</span>'; };
-  const fD = flags(state.events, cfg, now).filter(f => f.who === 'D');
-  let h = title('두 아이의 오늘이에요', '생후 ' + dayOfLife(now, cfg) + '일 · ' + fmtMD(now));
-  h += syncBanner();
-  // 딸
-  h += '<div class="card"><div class="kid-head">' + face('D') + '<div><div class="nm">' + NAME('D') + '</div><div class="where">집 · 직수</div></div><button class="sbtn gray" data-q="weightD">체중 적기</button></div>' +
-    '<div><div class="big">' + n0(gD) + '<small>g</small></div><div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">' + delta(gD, 'D') + (sD !== null ? '<span class="pill flat">7일 ' + (sD >= 0 ? '+' : '') + Math.round(sD) + 'g/일</span>' : '') + '</div></div>' +
+// 장회전이상 수술 뒤 집에서 바로 병원에 가야 하는 신호 (장폐색·장염전 재발 가능성). 퇴원 안내문이 우선
+const SON_POSTOP = '초록색(담즙) 구토 · 배가 불러 오르고 딱딱함 · 피 섞인 변 · 계속 보채며 먹지 않음 → 바로 수술한 병원 응급실';
+function kidCard(baby, now) {
+  const cfg = state.cfg, st = stats24(state.events, now, cfg).b[baby], n = nextFeed(state.events, cfg, baby, now);
+  const w = latestWeight(state.events, baby), g = w ? w.g : cfg.birthG[baby], sl = weightSlope(state.events, baby, now, 7), d = g - cfg.birthG[baby];
+  const fl = flags(state.events, cfg, now).filter(f => f.who === baby);
+  return '<div class="card"><div class="kid-head">' + face(baby) + '<div><div class="nm">' + esc(NAME(baby)) + '</div><div class="where">' + (w ? pctLabel(baby, dayOfLife(now, cfg), g) : '퇴원 뒤 체중을 적으면 백분위가 보여요') + '</div></div><button class="sbtn gray" data-q="weight' + baby + '">체중 적기</button></div>' +
+    '<div><div class="big">' + n0(g) + '<small>g' + (w ? '' : ' (출생)') + '</small></div><div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">' + (w ? '<span class="pill ' + (d > 0 ? 'up' : d < 0 ? 'down' : 'flat') + '">출생보다 ' + (d >= 0 ? '+' : '') + n0(d) + 'g</span>' : '') + (sl !== null ? '<span class="pill flat">7일 ' + (sl >= 0 ? '+' : '') + Math.round(sl) + 'g/일</span>' : '') + (w ? '<span class="pill flat">' + fmtMD(w.t) + ' 측정</span>' : '') + '</div></div>' +
+    '<button class="li" data-plan="' + baby + '" style="border-top:1px solid var(--line)">' + bub('clip', baby === 'S' ? 'boy' : 'girl') + '<span class="tx"><span class="t">1회 ' + n.plan.ml + 'ml · ' + n.plan.gapH + '시간마다' + (n.plan.mlSet ? '' : ' (체중 기준)') + '</span><span class="d">다음 ' + dueText(n, now) + (n.plan.note ? ' · ' + esc(n.plan.note) : '') + '</span></span>' + icon('chev', 'chev') + '</button>' +
     '<div class="stats3">' +
-    '<div class="stat"><span class="k">24시간 수유</span><span class="vv">' + st.dFeeds + '<small>회</small></span></div>' +
-    '<div class="stat"><span class="k">기저귀</span><span class="vv">' + st.wet + '<small>소</small> ' + st.stool + '<small>대</small></span></div>' +
-    '<div class="stat"><span class="k">젖병</span><span class="vv">' + (st.ebmD + st.formula) + '<small>ml</small></span></div></div>' +
-    (fD.length ? fD.map(f => '<div class="alert ' + (f.level === 'now' ? 'now' : 'info') + '">' + icon('alert') + '<div><b>' + esc(f.text) + '</b><span>' + esc(f.act) + '</span></div></div>').join('') : '') +
+    '<div class="stat"><span class="k">24시간 수유</span><span class="vv">' + st.feeds + '<small>회</small></span></div>' +
+    '<div class="stat"><span class="k">젖병 모유·분유</span><span class="vv">' + st.ebm + '<small>·</small>' + st.formula + '<small>ml</small></span></div>' +
+    '<div class="stat"><span class="k">기저귀</span><span class="vv">' + st.wet + '<small>소</small> ' + st.stool + '<small>대</small></span></div></div>' +
+    fl.map(f => '<div class="alert ' + (f.level === 'now' ? 'now' : 'info') + '">' + icon('alert') + '<div><b>' + esc(f.text) + '</b><span>' + esc(f.act) + '</span></div></div>').join('') +
+    (baby === 'S' ? '<div class="alert info">' + icon('alert') + '<div><b>수술 뒤 바로 병원 가야 하는 신호</b><span>' + SON_POSTOP + '. 퇴원 안내문에 적힌 기준이 우선이에요.</span></div></div>' : '') +
     '</div>';
-  // 아들
-  const sNow = st.sNow, full = st.sFull;
-  const pct = sNow ? Math.round(sNow.ml / full.ml * 100) : 0;
-  h += '<div class="card"><div class="kid-head">' + face('S') + '<div><div class="nm">' + NAME('S') + '</div><div class="where">NICU · 수액과 모유</div></div><button class="sbtn" data-q="order">처방 적기</button></div>' +
-    '<div><p class="small sub">오늘 처방</p><div class="big">' + (sNow ? sNow.ml + '<small>ml/일</small>' : '—') + '</div>' +
-    '<p class="xs muted" style="margin-top:4px">' + (sNow ? (sNow.perFeed ? sNow.perFeed + 'ml × ' + sNow.times + '번 · ' : '') + '완전수유(' + full.ml + 'ml)의 ' + pct + '%' : 'NICU에서 들은 처방을 적어 주세요') + '</p>' +
-    '<div class="bar" style="margin-top:10px"><i style="width:' + Math.min(100, pct) + '%;background:var(--boy)"></i></div></div>' +
-    orderChart(now) +
-    '<div class="li" style="border-top:1px solid var(--line)">' + bub('scale', 'boy') + '<span class="tx"><span class="t">체중</span><span class="d">' + (wS ? fmtMD(wS.t) + ' · ' + (wS.src === 'nicu' ? 'NICU' : wS.src === 'clinic' ? '소아과' : '집') : '출생') + ' · ' + pctLabel('S', dayOfLife(now, cfg), gS) + '</span></span><span class="v">' + n0(gS) + 'g<small>' + (gS - cfg.birthG.S >= 0 ? '+' : '') + n0(gS - cfg.birthG.S) + 'g</small></span><button class="sbtn gray" data-q="weightS">적기</button></div>' +
-    '</div>';
-  h += careCard(now);
-  h += guideCard(now, gD, sD);
-  h += '<div class="card"><h2>' + bub('scale', 'girl') + NAME('D') + ' 성장</h2><p class="small">' + pctLabel('D', dayOfLife(now, cfg), gD) + ' · 출생 때 ' + pctLabel('D', 0, cfg.birthG.D) + measureText('D') + '</p>' + growthChart('D', now) + growthLegend() + '</div>';
-  h += '<div class="card"><h2>' + bub('scale', 'boy') + NAME('S') + ' 성장</h2><p class="small">' + pctLabel('S', dayOfLife(now, cfg), gS) + ' · 출생 때 ' + pctLabel('S', 0, cfg.birthG.S) + measureText('S') + '</p>' + growthChart('S', now) + growthLegend() + '</div>';
+}
+function viewKids() {
+  const now = Date.now(), cfg = state.cfg;
+  let h = title('두 아이의 오늘이에요', '생후 ' + dayOfLife(now, cfg) + '일 · ' + fmtMD(now));
+  h += syncBanner() + kidCard('D', now) + kidCard('S', now) + careCard(now) + guideCard(now);
+  for (const b of BABIES) {
+    const w = latestWeight(state.events, b), g = w ? w.g : cfg.birthG[b];
+    h += '<div class="card"><h2>' + bub('scale', b === 'S' ? 'boy' : 'girl') + esc(NAME(b)) + ' 성장</h2><p class="small">' + pctLabel(b, dayOfLife(now, cfg), g) + ' · 출생 때 ' + pctLabel(b, 0, cfg.birthG[b]) + measureText(b) + '</p>' + growthChart(b, now) + growthLegend() + '</div>';
+  }
   h += '<p class="foot">백분위 띠는 질병관리청 2017 소아청소년 성장도표(36개월 미만은 WHO 성장기준)의 개월별 값을 날짜 사이로 이어 그린 근사치예요. 한 번의 숫자보다 자기 선을 따라 꾸준히 크는지가 중요해요.</p>';
+  return h;
+}
+function guideCard(now) {
+  const cfg = state.cfg, baby = state.baby, age = dayOfLife(now, cfg), br = bookRow(age), fp = feedPattern(state.events, now, baby);
+  const w = latestWeight(state.events, baby), g = w ? w.g : cfg.birthG[baby], fg = feedGuide(g), sl = weightSlope(state.events, baby, now, 7);
+  const row = (ic, tone, t, v, d) => '<div class="li">' + bub(ic, tone) + '<span class="tx"><span class="t">' + t + '</span><span class="d">' + d + '</span></span><span class="v">' + v + '</span></div>';
+  const wAvg = fp.weighed.length ? Math.round(fp.weighed.reduce((a, b) => a + b, 0) / fp.weighed.length) : null;
+  return '<div class="card tight"><div class="li">' + bub('nurse', baby === 'S' ? 'boy' : 'girl') + '<span class="tx"><span class="t" style="font-weight:700">수유 가이드</span><span class="d">책 기준과 실제 값 · 생후 ' + age + '일 · ' + (g / 1000).toFixed(2) + 'kg</span></span></div>' +
+    '<div style="padding:0 16px 8px">' + babySeg() + '</div>' +
+    row('milk', 'blue', '하루 먹는 양 기준', fg.dayMin + '~' + fg.dayMax + '<small>ml</small>', '몸무게 × 120~150ml (책). 직수는 양이 안 보여서 기저귀·체중으로 확인해요') +
+    row('bottle', baby === 'S' ? 'boy' : 'girl', '젖병 1회', (fp.bottleAvg !== null ? fp.bottleAvg + '<small>ml 평균</small>' : '—'), '참고 ' + fg.perMin + '~' + fg.perMax + 'ml (하루 양 ÷ 8~12회). 책의 ' + br.label + ' 표(~' + br.perFeed + 'ml)는 평균 ' + br.avgKg[baby] + 'kg 아기 기준이에요') +
+    row('clock', 'blue', '수유텀 (시작→시작)', fp.median ? fmtDur(fp.median) : '—', '계획 ' + feedPlan(state.events, cfg, baby).gapH + '시간 · 책: ' + br.gap + ' · 최근 24시간 ' + fp.count + '회' + (fp.clusters ? ', 30분 안에 이어진 수유 ' + fp.clusters + '번' : '')) +
+    row('swap', baby === 'S' ? 'boy' : 'girl', '한쪽 평균 직수 시간', fp.sideAvgMin ? Math.round(fp.sideAvgMin) + '<small>분</small>' : '—', '책: 보통 한쪽 10~15분 (아기마다 달라요)' + (fp.sideAvgMin && fp.sideAvgMin < 8 ? '. 짧게 자주 먹는 편이라면 IBCLC에 직수 효율을 물어보세요' : '')) +
+    row('scale', baby === 'S' ? 'boy' : 'girl', '직수로 먹은 양 (수유 전후 체중)', wAvg !== null ? '약 ' + wAvg + '<small>ml</small>' : '—', wAvg !== null ? '최근 24시간 ' + fp.weighed.length + '회 평균' : '신생아 체중계로 수유 전후를 재면 기록 탭에서 적을 수 있어요 (1g ≈ 1ml)') +
+    row('report', 'green', '체중 증가', sl !== null ? (sl >= 0 ? '+' : '') + Math.round(sl) + '<small>g/일</small>' : '—', '책: 하루 20~30g (한 달 600~900g). 기준은 소아과와 정해요') +
+    '<details class="grp" style="padding:0 0 4px"><summary>' + bub('babies', '') + '쌍둥이라 책과 다르게 한 점' + icon('chev', 'chev') + '</summary><div class="body small">' +
+    '<p>· 두 아이 모두 책의 평균 아기보다 작게 태어났고 지금 체중도 서로 달라서, 월령표 대신 <b>아이마다 지금 체중</b>으로 양을 계산하고 계획을 따로 둬요.</p>' +
+    '<p>· 다음 수유 시각도 아이마다 마지막 수유 시작부터 따로 세요. 한 명이 깨면 다른 한 명도 깨워 같이 먹이는 집도 많아요. 맞출지는 소아과와 정해요.</p>' +
+    '<p>· 37주에 태어나 성장도표는 실제 나이로 봐요. 교정 나이는 보통 37주 전에 태어난 아기에게 써요 (소아과 확인).</p>' +
+    '<p>· 원더윅스 표는 넣지 않았어요. 근거가 약하고, 정한다면 출산예정일 기준으로 세야 해서 실제 판단에 쓰기 어려워요.</p>' +
+    '</div></details></div>';
+}
+
+/* ---------- 화면: 모유 ---------- */
+function viewMilk() {
+  const now = Date.now(), cfg = state.cfg, st = stats24(state.events, now, cfg);
+  const inv = inventory(state.bags, cfg, now);
+  let h = title('모유 ' + n0(inv.total) + 'ml를 보관 중이에요', inv.total ? '냉동 ' + n0(inv.byState('freezer')) + 'ml · 냉장 ' + n0(inv.byState('fridge')) + 'ml' + (inv.byState('thawed') ? ' · 해동 ' + n0(inv.byState('thawed')) + 'ml' : '') : '유축한 양을 적으면 여기에 쌓여요');
+  h += syncBanner();
+  const groups = [['thawed', '해동 중 (먼저 쓰기)', 'fridge', 'amber'], ['fridge', '냉장', 'fridge', 'blue'], ['freezer', '냉동', 'snow', 'blue']];
+  const list = inv.avail.concat(inv.expired);
+  h += '<div class="card tight">' + groups.map(([s, label, ic, tone]) => {
+    const bs = list.filter(b => b.state === s).sort((x, y) => bagExpiry(x, cfg) - bagExpiry(y, cfg));
+    if (!bs.length && s === 'thawed') return '';
+    return '<details class="grp" style="border-top:0"><summary>' + bub(ic, tone) + '<span class="tx" style="flex:1"><span class="t" style="font-weight:500">' + label + '</span></span><span class="v">' + bs.length + '팩 · ' + n0(bs.reduce((x, b) => x + (Number(b.ml) || 0), 0)) + 'ml</span>' + icon('chev', 'chev') + '</summary><div>' +
+      (bs.length ? bs.map(b => { const x = bagExpiry(b, cfg), left = x - now; return '<button class="li" data-bag="' + b.id + '"><span class="tx"><span class="t"><span class="code">' + esc(b.code) + '</span> ' + b.ml + 'ml</span><span class="d">' + (left <= 0 ? '기한 지남' : fmtMD(x) + ' ' + fmtT(x) + '까지') + '</span></span>' + icon('chev', 'chev') + '</button>'; }).join('') : '<p class="xs muted" style="padding-bottom:12px">없어요</p>') +
+      '</div></details>';
+  }).join('') + '</div>';
+  h += '<button class="btn" data-q="bottle">' + icon('bottle') + '젖병 기록하기</button>';
+  const fed = st.ebm + st.formula;
+  h += '<div class="card"><div class="card-head"><h2>' + bub('pump', 'violet') + '24시간</h2></div>' +
+    '<div class="stats3">' +
+    '<div class="stat"><span class="k">유축</span><span class="vv">' + n0(st.pumped) + '<small>ml</small></span></div>' +
+    '<div class="stat"><span class="k">젖병 모유</span><span class="vv">' + n0(st.ebm) + '<small>ml</small></span></div>' +
+    '<div class="stat"><span class="k">젖병 분유</span><span class="vv">' + n0(st.formula) + '<small>ml</small></span></div></div>' +
+    (fed ? '<div class="bar"><i style="width:' + Math.round(st.ebm / fed * 100) + '%"></i></div><p class="xs muted">젖병 중 모유 ' + Math.round(st.ebm / fed * 100) + '% · ' + BABIES.map(b => esc(NAME(b)) + ' 모유 ' + st.b[b].ebm + ' / 분유 ' + st.b[b].formula + 'ml · 직수 ' + st.b[b].nurse + '회').join(' · ') + '</p>' : '<p class="xs muted">젖병을 기록하면 모유·분유 비율이 보여요. 직수는 양이 안 보여서 횟수로 세요.</p>') +
+    (st.unmeasured ? '<p class="xs muted">아직 안 적은 유축 ' + st.unmeasured + '회.</p>' : '') +
+    '<p class="xs muted">젖 양을 지키는 건 ml보다 하루 비우기 횟수(' + state.cfg.th.removalsMin + '회 이상)와 밤에 너무 길게 비지 않는 것이에요. 분유를 늘리고 줄이는 건 소아과·IBCLC와 정해요.</p></div>';
+  const ser = dailySeries(state.events, cfg, now, 14);
+  h += '<div class="card"><h2>' + bub('report', '') + '하루 유축량과 분유 · 14일</h2>' + pumpChart(ser) +
+    '<div class="legend"><span><i style="background:var(--primary)"></i>유축량</span><span><i style="background:var(--warn)"></i>두 아이 분유 합</span></div></div>';
+  return h;
+}
+function pumpChart(ser) {
+  const W = 340, Hh = 170, L = 36, B = 22, T = 10, R = 6;
+  const max = Math.max(100, ...ser.map(d => d.pumped), ...ser.map(d => d.formula));
+  const top = Math.ceil(max * 1.1 / 100) * 100;
+  const y = v => T + (Hh - T - B) * (1 - v / top);
+  const bw = (W - L - R) / ser.length;
+  let s = '<svg class="chart" viewBox="0 0 ' + W + ' ' + Hh + '" role="img" aria-label="최근 14일 하루 유축량과 분유량">';
+  const step = top <= 400 ? 100 : top <= 1000 ? 200 : 400;
+  for (let v = 0; v <= top; v += step) s += '<line class="grid" x1="' + L + '" x2="' + (W - R) + '" y1="' + y(v) + '" y2="' + y(v) + '"/><text x="' + (L - 4) + '" y="' + (y(v) + 3) + '" text-anchor="end">' + v + '</text>';
+  ser.forEach((d, i) => {
+    const x = L + i * bw + 3, h = (Hh - T - B) * d.pumped / top;
+    s += '<rect class="bar-p" x="' + x + '" y="' + (y(0) - h) + '" width="' + (bw - 6) + '" height="' + Math.max(0, h) + '" rx="3" opacity="' + (d.partial ? .55 : 1) + '"/>';
+    if (i % 2 === (ser.length - 1) % 2) s += '<text x="' + (x + (bw - 6) / 2) + '" y="' + (Hh - 6) + '" text-anchor="middle">' + Number(d.key.slice(8)) + '</text>';
+  });
+  if (ser.some(d => d.formula > 0)) s += '<polyline class="fml" points="' + ser.map((d, i) => (L + i * bw + bw / 2).toFixed(1) + ',' + y(d.formula).toFixed(1)).join(' ') + '"/>';
+  return s + '</svg>';
+}
+
+/* ---------- 화면: 기록 (타임라인) ---------- */
+const TL_FILTERS = [['all', '전체'], ['feed', '수유'], ['sleep', '잠'], ['diaper', '기저귀']];
+const TL_BABY = [['all', '둘 다'], ['D', null], ['S', null]];
+function tlMatch(e, f, fb) {
+  if (fb !== 'all' && e.baby && e.baby !== fb) return false;
+  if (fb !== 'all' && !e.baby && e.type !== 'session') return f === 'all';
+  if (f === 'feed') return e.type === 'session' || e.type === 'bottle';
+  if (f === 'sleep') return e.type === 'sleep';
+  if (f === 'diaper') return e.type === 'diaper';
+  return true;
+}
+function tlItem(e) {
+  const dur = e.end ? fmtDur(e.end - e.t) + (e.endGuess ? ' (나중에 고름)' : '') : isStale(e, Date.now()) ? '끝난 시각 모름 · 눌러서 고르기' : '진행 중 ' + fmtDur(Date.now() - e.t);
+  const who = e.baby ? NAME(e.baby) + ' ' : '';
+  const tone = e.baby === 'S' ? 'boy' : 'girl';
+  switch (e.type) {
+    case 'session': {
+      const sp = splitText(e);
+      if (e.kind === 'pump') return { tone: 'violet', t: '유축', d: dur + (e.processed ? ' · ' + sessionMl(e) + 'ml' : '') };
+      const name = sp ? '양쪽 직수' : SIDE_KO[curSide(e)] + ' 직수';
+      return { tone, t: who + name + (e.kind === 'nurse+pump' ? ' + 유축' : '') + (e.tandem ? ' (같이)' : ''), d: dur + (sp ? ' (' + sp + ')' : '') + (e.preG && e.postG ? ' · 먹은 양 약 ' + (e.postG - e.preG) + 'ml' : '') + (e.processed ? ' · 유축 ' + sessionMl(e) + 'ml' : '') };
+    }
+    case 'bottle': return { tone, t: who + '젖병 ' + (e.milk === 'ebm' ? '모유' : '분유'), d: e.ml + 'ml' };
+    case 'sleep': return { tone: 'violet', t: who + (e.end ? '잠' : '자는 중'), d: e.end ? fmtDur(e.end - e.t) : fmtDur(Date.now() - e.t) + '째' };
+    case 'diaper': return { tone: e.stool ? 'amber' : 'blue', t: who + '기저귀', d: e.wet && e.stool ? '소변 + 대변' : e.wet ? '소변' : '대변' };
+    case 'cry': return { tone: 'amber', t: who + '울음', d: e.rank && e.rank[0] ? '1순위 ' + e.rank[0].why : '' };
+    case 'calm': return { tone: 'green', t: who + '울음 그침', d: CALM_KO[e.how] || '' };
+    default: return { tone: 'gray', t: describe(e), d: '' };
+  }
+}
+function viewLog() {
+  const now = Date.now();
+  const f = state.tlFilter || ls.get('tf.tlf', 'all'), fb = state.tlBaby || ls.get('tf.tlb', 'all');
+  let h = title('기록', BABIES.map(b => { const lf = lastFeed(state.events, b, now); return NAME(b) + ' ' + (lf ? fmtAgoShort(lf.t) + ' 수유' : '수유 기록 없음'); }).join(' · ') + ' · 다음 직수는 ' + SIDE_KO[suggestSide()]);
+  h += syncBanner() + staleBanner();
+  h += '<div class="seg" role="group" aria-label="보기"><button data-logview="list" aria-pressed="' + (state.logView === 'list') + '">타임라인</button><button data-logview="report" aria-pressed="' + (state.logView === 'report') + '">진료용 7일</button></div>';
+  if (state.logView === 'report') return h + viewReport();
+  h += '<div class="tlbar"><div class="chips" role="group" aria-label="아기">' + TL_BABY.map(([v, l]) => '<button data-tlb="' + v + '" aria-pressed="' + (fb === v) + '">' + esc(l || NAME(v)) + '</button>').join('') + '</div><button class="sbtn gray" data-add="1">+ 기록</button></div>';
+  h += '<div class="tlbar"><div class="chips" role="group" aria-label="종류">' + TL_FILTERS.map(([v, l]) => '<button data-tlf="' + v + '" aria-pressed="' + (f === v) + '">' + l + '</button>').join('') + '</div></div>';
+  const evs = state.events.filter(e => e.t > now - 3 * DAY && tlMatch(e, f, fb)).sort((a, b) => b.t - a.t);
+  if (!evs.length) return h + '<div class="card"><div class="empty">' + bub('clock', '') + '<b>기록이 아직 없어요</b><span class="xs">수유를 시작하면 여기에 쌓여요</span></div></div>';
+  // 수유 사이 간격 (시작 → 다음 시작). 아기마다 따로
+  const gapAfter = {};
+  for (const b of BABIES) {
+    const feeds = state.events.filter(e => isFeedOf(e, b)).sort((x, y) => y.t - x.t);
+    for (let i = 0; i + 1 < feeds.length; i++) gapAfter[feeds[i].id] = feeds[i].t - feeds[i + 1].t;
+  }
+  let cur = '', body = '';
+  for (const e of evs) {
+    const k = dayKey(e.t);
+    if (k !== cur) { cur = k; body += '<div class="tday"><span>' + (k === dayKey(now) ? '오늘' : k === dayKey(now - DAY) ? '어제' : '') + ' ' + fmtMD(e.t) + '</span></div>'; }
+    const it = tlItem(e);
+    const endT = e.end ? '~' + fmtT(e.end) : (e.type === 'session' || e.type === 'sleep') ? (isStale(e, now) ? '~?' : '~지금') : '';
+    body += '<button class="trow" data-ev="' + e.id + '"><span class="tgapcol"></span><span class="ttime">' + fmtT(e.t) + (endT ? '<small>' + endT + '</small>' : '') + '</span><span class="tdot ' + it.tone + (endT === '~지금' ? ' live' : '') + '"></span><span class="tbody"><b class="' + it.tone + '">' + esc(it.t) + '</b>' + (it.d ? '<span>' + esc(it.d) + '</span>' : '') + '</span></button>';
+    if (gapAfter[e.id] !== undefined && (f === 'all' || f === 'feed')) body += '<div class="tgap"><span class="gappill ' + (e.baby === 'S' ? 'boy' : 'girl') + '">' + (fb === 'all' ? esc(NAME(e.baby)) + ' ' : '') + fmtDur(gapAfter[e.id]) + '</span></div>';
+  }
+  h += '<div class="card tl2">' + body + '</div>';
+  return h + '<p class="foot">3일 전까지 보여요. 왼쪽 숫자는 그 아기의 수유 시작부터 다음 수유 시작까지의 간격이에요. 기록을 누르면 아기를 바꾸거나 지울 수 있어요.</p>';
+}
+function reportData() {
+  const now = Date.now(), cfg = state.cfg;
+  return { now, cfg, ser: dailySeries(state.events, cfg, now, 7), st: stats24(state.events, now, cfg), fl: flags(state.events, cfg, now),
+    mc: state.events.filter(e => e.type === 'momcheck').slice(-3).reverse(), notes: state.events.filter(e => e.type === 'note' && e.t > now - 7 * DAY).reverse() };
+}
+function viewReport() {
+  const d = reportData(), cfg = d.cfg, th = cfg.th;
+  const gap = ms => ms ? (ms / HOUR).toFixed(1) : '—';
+  const babyLine = b => {
+    const lw = latestWeight(state.events, b), sl = weightSlope(state.events, b, d.now, 7), pl = feedPlan(state.events, cfg, b), fp = feedPattern(state.events, d.now, b);
+    return '<p class="small"><b class="' + (b === 'S' ? 'boy-c' : 'girl-c') + '">' + esc(NAME(b)) + '</b> ' + (lw ? n0(lw.g) + 'g (' + fmtMD(lw.t) + ')' : '측정 없음') + ' · 출생 ' + n0(cfg.birthG[b]) + 'g' + (lw ? ' (' + (lw.g - cfg.birthG[b] >= 0 ? '+' : '') + (lw.g - cfg.birthG[b]) + 'g)' : '') + ' · 7일 ' + (sl === null ? '—' : (sl >= 0 ? '+' : '') + Math.round(sl) + 'g/일') +
+      ' · 계획 1회 ' + pl.ml + 'ml ' + pl.gapH + '시간마다' + (pl.mlSet ? '' : '(체중 기준)') + ' · 실제 수유텀 ' + (fp.median ? fmtDur(fp.median) : '—') + (fp.bottleAvg !== null ? ', 젖병 평균 ' + fp.bottleAvg + 'ml' : '') + '</p>';
+  };
+  const cell = (v, bad) => '<td' + (bad ? ' class="bad"' : '') + '>' + v + '</td>';
+  const rows = d.ser.map(x => '<tr><td>' + fmtMD(x.start) + (x.partial ? '*' : '') + '</td>' +
+    cell(x.removals, !x.partial && x.removals < th.removalsMin) + '<td>' + gap(x.nightGap) + '</td><td>' + x.pumped + '</td>' +
+    BABIES.map(b => { const y = x.b[b]; return cell(y.feeds, !x.partial && y.feeds < th.feedsMin) + '<td>' + y.ebm + '/' + y.formula + '</td>' + cell(y.wet, !x.partial && y.wet < th.wetMin) + cell(y.stool, !x.partial && y.stool < th.stoolMin); }).join('') + '</tr>').join('');
+  let h = '<div class="card" id="report"><h2>' + bub('report', 'blue') + '진료용 요약</h2>' +
+    '<p class="small">쌍둥이 ' + esc(cfg.birthDate) + ' 출생, 재태 37+0주 · 생후 ' + dayOfLife(d.now, cfg) + '일 · 두 아이 모두 집에서 직수·모유 젖병·분유</p>' +
+    babyLine('D') + babyLine('S') +
+    '<p class="small">' + esc(NAME('S')) + ': 장회전이상 수술 후 NICU 치료, 퇴원해 집에서 수유 중</p>' +
+    '<p class="small">엄마 유축: 24시간 ' + d.st.pumped + 'ml · 7일 평균 ' + avg(d.ser.filter(x => !x.partial).map(x => x.pumped)) + 'ml · 젖 비우기 24시간 ' + d.st.removals + '회</p>' +
+    '<div class="tablewrap"><table><thead><tr><th rowspan="2">날짜</th><th rowspan="2">비우기</th><th rowspan="2">밤공백h</th><th rowspan="2">유축ml</th><th colspan="4">' + esc(NAME('D')) + '</th><th colspan="4">' + esc(NAME('S')) + '</th></tr><tr>' + '<th>수유</th><th>모유/분유</th><th>소변</th><th>대변</th>'.repeat(2) + '</tr></thead><tbody>' + rows + '</tbody></table></div>' +
+    '<p class="xs muted">* 오늘(진행 중). 빨간 숫자는 기준 미달' + (th.confirmed ? ' (소아과 확인 기준)' : ' (소아과 확인 전 기본값)') + '. 밤공백은 엄마가 가장 길게 잔 시간 추정. 수유 횟수는 직수+젖병.</p>';
+  if (d.fl.length) h += d.fl.map(f => '<p class="small"><b>' + { now: '즉시', today: '당일 연락', visit: '진료 때 상의', plan: '공급 관리' }[f.level] + '</b> · ' + esc(f.text) + '</p>').join('');
+  if (d.mc.length) h += '<p class="small"><b>엄마</b> ' + d.mc.map(m => fmtMD(m.t) + ' ' + esc(describe(m).replace('엄마 상태', ''))).join(' · ') + '</p>';
+  if (d.notes.length) h += '<p class="small"><b>메모</b> ' + d.notes.map(n => fmtMD(n.t) + ' ' + esc(n.text)).join(' · ') + '</p>';
+  h += '</div>' + (state.links && state.links.sheet ? '<a class="btn gray" href="' + esc(state.links.sheet) + '" target="_blank" rel="noopener">구글 시트에서 전체 기록 보기</a>' : '<div class="row2"><button class="btn gray" id="dl-html">리포트 파일</button><button class="btn gray" id="dl-csv">전체 기록 CSV</button></div>');
   return h;
 }
 function measureText(baby) {
   const m = state.events.filter(e => e.type === 'weight' && e.baby === baby && (e.lengthCm || e.hcCm)).sort((a, b) => b.t - a.t)[0];
   return m ? '<br><span class="xs muted">' + fmtMD(m.t) + ' 검진: ' + (m.lengthCm ? '키 ' + m.lengthCm + 'cm' : '') + (m.lengthCm && m.hcCm ? ' · ' : '') + (m.hcCm ? '머리둘레 ' + m.hcCm + 'cm' : '') + ' (백분위는 검진 결과지·질병관리청 성장 계산기로)</span>' : '';
-}
-function guideCard(now, gD, sD) {
-  const cfg = state.cfg, age = dayOfLife(now, cfg), fg = feedGuide(gD), br = bookRow(age), fp = feedPattern(state.events, now);
-  const row = (ic, tone, t, v, d) => '<div class="li">' + bub(ic, tone) + '<span class="tx"><span class="t">' + t + '</span><span class="d">' + d + '</span></span><span class="v">' + v + '</span></div>';
-  const wAvg = fp.weighed.length ? Math.round(fp.weighed.reduce((a, b) => a + b, 0) / fp.weighed.length) : null;
-  return '<div class="card tight"><div class="li">' + bub('nurse', 'girl') + '<span class="tx"><span class="t" style="font-weight:700">' + NAME('D') + ' 수유 가이드</span><span class="d">책 기준과 우리 아기 실제 값 · 생후 ' + age + '일 · ' + (gD / 1000).toFixed(2) + 'kg</span></span></div>' +
-    row('milk', 'blue', '하루 먹는 양 기준', fg.dayMin + '~' + fg.dayMax + '<small>ml</small>', '몸무게 × 120~150ml (책). 직수는 양이 안 보여서 기저귀·체중으로 확인해요') +
-    row('bottle', 'girl', '젖병 1회 참고량', fg.perMin + '~' + fg.perMax + '<small>ml</small>', '하루 양 ÷ 8~12회. 책의 ' + br.label + ' 표(~' + br.perFeed + 'ml)는 평균 ' + br.avgKg.D + 'kg 아기 기준이라 그대로 쓰면 많아요') +
-    row('clock', 'blue', '수유텀 (시작→시작)', fp.median ? fmtDur(fp.median) : '—', '책: ' + br.gap + ' · 하루 ' + br.times + '. 최근 24시간 ' + fp.count + '회' + (fp.clusters ? ', 30분 안에 이어진 수유 ' + fp.clusters + '번' : '')) +
-    row('swap', 'girl', '한쪽 평균 수유 시간', fp.sideAvgMin ? Math.round(fp.sideAvgMin) + '<small>분</small>' : '—', '책: 보통 한쪽 10~15분 (아기마다 달라요)' + (fp.sideAvgMin && fp.sideAvgMin < 8 ? '. 짧게 자주 먹는 편이라면 IBCLC에 직수 효율을 물어보세요' : '')) +
-    row('scale', 'girl', '직수로 먹은 양 (수유 전후 체중)', wAvg !== null ? '약 ' + wAvg + '<small>ml</small>' : '—', wAvg !== null ? '최근 24시간 ' + fp.weighed.length + '회 평균' : '신생아 체중계로 수유 전후를 재면 기록 탭에서 적을 수 있어요 (1g ≈ 1ml)') +
-    row('report', 'green', '체중 증가', sD !== null ? (sD >= 0 ? '+' : '') + Math.round(sD) + '<small>g/일</small>' : '—', '책: 하루 20~30g (한 달 600~900g). 기준은 소아과와 정해요') +
-    '<details class="grp" style="padding:0 0 4px"><summary>' + bub('babies', '') + '쌍둥이라 책과 다르게 한 점' + icon('chev', 'chev') + '</summary><div class="body small">' +
-    '<p>· 두 아이 모두 책의 평균 아기보다 작게 태어나서 (2.63·2.64kg), 월령표 대신 <b>지금 체중</b>으로 양을 계산해요.</p>' +
-    '<p>· 엄마 모유는 <b>두 아이 몫</b>이에요. 딸 기준량에 아들 완전수유량을 더한 게 엄마 공급 목표예요 (모유 탭).</p>' +
-    '<p>· 아들은 NICU 처방이 기준이라 이 가이드를 쓰지 않아요.</p>' +
-    '<p>· 37주에 태어나 성장도표는 실제 나이로 봐요. 교정 나이는 보통 37주 전에 태어난 아기에게 써요 (소아과 확인).</p>' +
-    '<p>· 책의 \'밤수 때 젖병 한 번 연습\'은 아빠 밤 교대 젖병으로 이미 하고 있어요. 아들이 퇴원하면 한 명은 엄마 직수, 한 명은 아빠 젖병으로 함께 먹일 수 있어요.</p>' +
-    '<p>· 원더윅스 표는 넣지 않았어요. 근거가 약하고, 정한다면 출산예정일 기준으로 세야 해서 실제 판단에 쓰기 어려워요.</p>' +
-    '</div></details></div>';
 }
 function growthLegend() { return '<div class="legend"><span><i style="background:var(--primary-weak);height:8px"></i>25~75백분위</span><span><i style="background:var(--fill);height:8px;border:1px solid var(--line)"></i>1~25 · 75~99</span><span><i style="background:var(--muted)"></i>50백분위</span></div>'; }
 function growthChart(baby, now) {
@@ -1737,167 +1859,6 @@ function growthChart(baby, now) {
   s += '<line class="grid" x1="' + x(dolNow) + '" x2="' + x(dolNow) + '" y1="' + T + '" y2="' + (Hh - B) + '" stroke-dasharray="2 3"/>';
   return s + '</svg>';
 }
-function orderChart(now) {
-  const os = state.events.filter(e => e.type === 'order').sort((a, b) => a.t - b.t);
-  if (!os.length) return '';
-  const full = need(state.events, state.cfg, 'S').ml;
-  const t0 = startOfDay(os[0].t), days = Math.max(7, Math.ceil((now - t0) / DAY) + 1);
-  const W = 320, Hh = 90, L = 4, R = 4, T = 14, B = 18;
-  const x = t => L + (W - L - R) * Math.min(1, (t - t0) / (days * DAY));
-  const y = v => T + (Hh - T - B) * (1 - Math.min(v, full) / full);
-  let pts = [[x(os[0].t), y(0)]];
-  os.forEach((o, i) => { const xx = x(o.t); pts.push([xx, y(i ? os[i - 1].ml : 0)], [xx, y(o.ml)]); });
-  pts.push([x(now), y(os[os.length - 1].ml)]);
-  const line = pts.map(p => p[0].toFixed(1) + ',' + p[1].toFixed(1)).join(' ');
-  const area = line + ' ' + x(now).toFixed(1) + ',' + y(0).toFixed(1) + ' ' + x(os[0].t).toFixed(1) + ',' + y(0).toFixed(1);
-  return '<svg class="chart" viewBox="0 0 ' + W + ' ' + Hh + '" role="img" aria-label="아들 처방량 변화">' +
-    '<line class="tgt" x1="' + L + '" x2="' + (W - R) + '" y1="' + y(full) + '" y2="' + y(full) + '"/><text x="' + (W - R) + '" y="' + (y(full) - 4) + '" text-anchor="end">완전수유 ' + full + 'ml</text>' +
-    '<polygon class="stepfill" points="' + area + '"/><polyline class="step" points="' + line + '"/>' +
-    '<text x="' + L + '" y="' + (Hh - 4) + '">' + fmtMD(os[0].t) + '</text><text x="' + x(now) + '" y="' + (Hh - 4) + '" text-anchor="end">오늘</text></svg>';
-}
-
-/* ---------- 화면: 모유 ---------- */
-function viewMilk() {
-  const now = Date.now(), cfg = state.cfg, st = stats24(state.events, now, cfg);
-  const inv = inventory(state.bags, state.events, cfg, now);
-  const a = allocate(state.bags, state.events, cfg, now, 60);
-  const pPct = Math.min(100, Math.round(st.pumped / st.pumpTarget * 100));
-  const resPct = inv.reserve ? Math.min(100, Math.round(Math.min(inv.total, inv.reserve) / inv.reserve * 100)) : 0;
-  let h = title('모유 ' + n0(inv.total) + 'ml를 보관 중이에요', inv.total ? '냉동 ' + n0(inv.byState('freezer')) + 'ml · 냉장 ' + n0(inv.byState('fridge')) + 'ml' : '유축한 양을 적으면 여기에 쌓여요');
-  h += syncBanner();
-  const groups = [['freezer', '냉동', 'snow', 'blue'], ['fridge', '냉장', 'fridge', 'blue'], ['thawed', '해동 중', 'fridge', 'amber']];
-  const list = inv.avail.concat(inv.expired);
-  h += '<div class="card tight">' + groups.map(([s, label, ic, tone]) => {
-    const bs = list.filter(b => b.state === s).sort((x, y) => x.pumpedAt - y.pumpedAt);
-    if (!bs.length && s === 'thawed') return '';
-    return '<details class="grp" style="border-top:0"><summary>' + bub(ic, tone) + '<span class="tx" style="flex:1"><span class="t" style="font-weight:500">' + label + '</span></span><span class="v">' + bs.length + '팩 · ' + n0(bs.reduce((x, b) => x + (Number(b.ml) || 0), 0)) + 'ml</span>' + icon('chev', 'chev') + '</summary><div>' +
-      (bs.length ? bs.map(b => { const x = bagExpiry(b, cfg), left = x - now; return '<button class="li" data-bag="' + b.id + '"><span class="tx"><span class="t"><span class="code">' + esc(b.code) + '</span> ' + b.ml + 'ml</span><span class="d">' + (b.for === 'S' ? '아들용' : '딸도 가능') + ' · ' + (left <= 0 ? '기한 지남' : fmtMD(x) + '까지') + '</span></span>' + icon('chev', 'chev') + '</button>'; }).join('') : '<p class="xs muted" style="padding-bottom:12px">없어요</p>') +
-      '</div></details>';
-  }).join('') + '</div>';
-  h += '<button class="btn" data-send="1">' + icon('cooler') + 'NICU에 보낼 모유 고르기</button>';
-  h += '<div class="card"><div class="card-head"><h2>' + bub('pump', 'violet') + '24시간 유축</h2></div>' +
-    '<div class="big">' + n0(st.pumped) + '<small>/ ' + n0(st.pumpTarget) + 'ml</small></div><div class="bar"><i style="width:' + pPct + '%"></i></div>' +
-    '<p class="xs muted">목표는 아들 완전수유(' + st.sFull.ml + 'ml) × ' + cfg.pumpBuffer + '예요. 오늘 처방이 적어도 공급은 지금 맞춰 둬요.' + (st.unmeasured ? ' 아직 안 적은 유축 ' + st.unmeasured + '회.' : '') + '</p></div>';
-  h += '<div class="card tight">' +
-    '<div class="li">' + bub('milk', 'boy') + '<span class="tx"><span class="t">' + NAME('S') + ' 예비분</span><div class="bar" style="margin-top:6px"><i style="width:' + resPct + '%;background:var(--boy)"></i></div></span><span class="v">' + resPct + '%<small>' + n0(Math.min(inv.total, inv.reserve)) + '/' + n0(inv.reserve) + 'ml</small></span></div>' +
-    '<button class="li" data-q="bottle">' + bub(a.milk === 'ebm' ? 'milk' : 'bottle', a.milk === 'ebm' ? 'green' : 'amber') + '<span class="tx"><span class="t">' + NAME('D') + ' 다음 젖병</span><span class="d">' + esc(a.milk === 'ebm' ? '여유분 ' + n0(inv.surplus) + 'ml' : a.reason.split('.')[0]) + '</span></span><span class="v">' + (a.milk === 'ebm' ? '모유' : '분유') + '</span>' + icon('chev', 'chev') + '</button>' +
-    '</div>';
-  const ser = dailySeries(state.events, cfg, now, 14);
-  h += '<div class="card"><h2>' + bub('report', '') + '하루 유축량 · 14일</h2>' + pumpChart(ser, st.pumpTarget, st.sFull.ml) +
-    '<div class="legend"><span><i style="background:var(--primary)"></i>유축량</span><span><i style="background:var(--ink)"></i>목표</span><span><i style="background:var(--boy)"></i>아들 완전수유</span><span><i style="background:var(--boy);opacity:.45"></i>아들 처방</span></div></div>';
-  return h;
-}
-function pumpChart(ser, target, needMl) {
-  const W = 340, Hh = 170, L = 36, B = 22, T = 10, R = 6;
-  const max = Math.max(100, target, needMl, ...ser.map(d => d.pumped));
-  const top = Math.ceil(max * 1.1 / 100) * 100;
-  const y = v => T + (Hh - T - B) * (1 - v / top);
-  const bw = (W - L - R) / ser.length;
-  let s = '<svg class="chart" viewBox="0 0 ' + W + ' ' + Hh + '" role="img" aria-label="최근 14일 하루 유축량">';
-  const step = top <= 400 ? 100 : top <= 1000 ? 200 : 400;
-  for (let v = 0; v <= top; v += step) s += '<line class="grid" x1="' + L + '" x2="' + (W - R) + '" y1="' + y(v) + '" y2="' + y(v) + '"/><text x="' + (L - 4) + '" y="' + (y(v) + 3) + '" text-anchor="end">' + v + '</text>';
-  ser.forEach((d, i) => {
-    const x = L + i * bw + 3, h = (Hh - T - B) * d.pumped / top;
-    s += '<rect class="bar-p' + (d.pumped && d.pumped < needMl && !d.partial ? ' low' : '') + '" x="' + x + '" y="' + (y(0) - h) + '" width="' + (bw - 6) + '" height="' + Math.max(0, h) + '" rx="3" opacity="' + (d.partial ? .55 : 1) + '"/>';
-    if (i % 2 === (ser.length - 1) % 2) s += '<text x="' + (x + (bw - 6) / 2) + '" y="' + (Hh - 6) + '" text-anchor="middle">' + Number(d.key.slice(8)) + '</text>';
-  });
-  if (ser.some(d => d.order > 0)) {
-    let pts = '';
-    ser.forEach((d, i) => { const x0 = L + i * bw, x1 = x0 + bw; pts += x0.toFixed(1) + ',' + y(d.order).toFixed(1) + ' ' + x1.toFixed(1) + ',' + y(d.order).toFixed(1) + ' '; });
-    s += '<polyline class="ord" points="' + pts.trim() + '"/>';
-  }
-  s += '<line class="need" x1="' + L + '" x2="' + (W - R) + '" y1="' + y(needMl) + '" y2="' + y(needMl) + '"/>';
-  s += '<line class="tgt" x1="' + L + '" x2="' + (W - R) + '" y1="' + y(target) + '" y2="' + y(target) + '"/>';
-  return s + '</svg>';
-}
-
-/* ---------- 화면: 기록 (타임라인) ---------- */
-const TL_FILTERS = [['all', '전체'], ['feed', '수유'], ['sleep', '잠'], ['diaper', '기저귀']];
-function tlMatch(e, f) {
-  if (e.deleted) return false;
-  if (f === 'feed') return e.type === 'session' || e.type === 'bottle';
-  if (f === 'sleep') return e.type === 'sleep';
-  if (f === 'diaper') return e.type === 'diaper';
-  return true;
-}
-function tlItem(e) {
-  // 제목·색·설명 (예시 화면처럼: '왼쪽 직수' / '7분 (왼 5 → 오 2)')
-  const dur = e.end ? fmtDur(e.end - e.t) : '진행 중 ' + fmtDur(Date.now() - e.t);
-  switch (e.type) {
-    case 'session': {
-      const sp = splitText(e);
-      if (e.kind === 'pump') return { tone: 'violet', t: '유축', d: dur + (e.processed ? ' · ' + sessionMl(e) + 'ml' : '') };
-      const name = sp ? '양쪽 직수' : SIDE_KO[curSide(e)] + ' 직수';
-      return { tone: e.kind === 'nurse' ? 'girl' : 'blue', t: name + (e.kind === 'nurse+pump' ? ' + 유축' : ''), d: dur + (sp ? ' (' + sp + ')' : '') + (e.preG && e.postG ? ' · 먹은 양 약 ' + (e.postG - e.preG) + 'ml' : '') + (e.processed ? ' · 유축 ' + sessionMl(e) + 'ml' : '') };
-    }
-    case 'bottle': return { tone: 'girl', t: '젖병 ' + (e.milk === 'ebm' ? '모유' : '분유'), d: e.ml + 'ml' };
-    case 'sleep': return { tone: 'violet', t: e.end ? '잠' : '자는 중', d: e.end ? fmtDur(e.end - e.t) : fmtDur(Date.now() - e.t) + '째' };
-    case 'diaper': return { tone: e.stool ? 'amber' : 'blue', t: '기저귀', d: e.wet && e.stool ? '소변 + 대변' : e.wet ? '소변' : '대변' };
-    case 'cry': return { tone: 'amber', t: '울음', d: e.rank && e.rank[0] ? '1순위 ' + e.rank[0].why : '' };
-    case 'calm': return { tone: 'green', t: '울음 그침', d: CALM_KO[e.how] || '' };
-    default: return { tone: 'gray', t: describe(e), d: '' };
-  }
-}
-function viewLog() {
-  const now = Date.now(), lastFeed = lastOf(isDFeed);
-  const f = state.tlFilter || ls.get('tf.tlf', 'all');
-  let h = lastFeed ? '<div class="title"><p>' + NAME('D') + ' 마지막 수유</p><h1>' + fmtAgo(lastFeed.end || lastFeed.t) + '</h1><p>' + fmtT(lastFeed.t) + ' · ' + feedDesc(lastFeed) + ' · 다음은 ' + SIDE_KO[suggestSide()] + '</p></div>' : title('아직 기록이 없어요');
-  h += syncBanner();
-  h += '<div class="seg" role="group" aria-label="보기"><button data-logview="list" aria-pressed="' + (state.logView === 'list') + '">타임라인</button><button data-logview="report" aria-pressed="' + (state.logView === 'report') + '">진료용 7일</button></div>';
-  if (state.logView === 'report') return h + viewReport();
-  h += '<div class="tlbar"><div class="chips" role="group" aria-label="보기 거르기">' + TL_FILTERS.map(([v, l]) => '<button data-tlf="' + v + '" aria-pressed="' + (f === v) + '">' + l + '</button>').join('') + '</div><button class="sbtn gray" data-add="1">+ 기록</button></div>';
-  const evs = state.events.filter(e => e.t > now - 3 * DAY && tlMatch(e, f)).sort((a, b) => b.t - a.t);
-  if (!evs.length) return h + '<div class="card"><div class="empty">' + bub('clock', '') + '<b>기록이 아직 없어요</b><span class="xs">수유를 시작하면 여기에 쌓여요</span></div></div>';
-  // 수유 사이 간격 (시작 → 다음 시작). 딸 수유(직수·젖병)끼리만
-  const feeds = state.events.filter(e => (isNurse(e)) || (e.type === 'bottle' && e.baby === 'D')).sort((a, b) => b.t - a.t);
-  const gapAfter = {};
-  for (let i = 0; i + 1 < feeds.length; i++) gapAfter[feeds[i].id] = feeds[i].t - feeds[i + 1].t;
-  let cur = '', body = '';
-  for (const e of evs) {
-    const k = dayKey(e.t);
-    if (k !== cur) { cur = k; body += '<div class="tday"><span>' + (k === dayKey(now) ? '오늘' : k === dayKey(now - DAY) ? '어제' : '') + ' ' + fmtMD(e.t) + '</span></div>'; }
-    const it = tlItem(e);
-    const endT = e.end ? '~' + fmtT(e.end) : (e.type === 'session' || e.type === 'sleep') ? '~지금' : '';
-    body += '<button class="trow" data-ev="' + e.id + '"><span class="tgapcol"></span><span class="ttime">' + fmtT(e.t) + (endT ? '<small>' + endT + '</small>' : '') + '</span><span class="tdot ' + it.tone + (endT === '~지금' ? ' live' : '') + '"></span><span class="tbody"><b class="' + it.tone + '">' + esc(it.t) + '</b>' + (it.d ? '<span>' + esc(it.d) + '</span>' : '') + '</span></button>';
-    if (gapAfter[e.id] !== undefined && (f === 'all' || f === 'feed')) body += '<div class="tgap"><span class="gappill">' + fmtDur(gapAfter[e.id]) + '</span></div>';
-  }
-  h += '<div class="card tl2">' + body + '</div>';
-  return h + '<p class="foot">3일 전까지 보여요. 왼쪽 숫자는 수유 시작부터 다음 수유 시작까지의 간격이에요. 기록을 누르면 고치거나 지울 수 있어요.</p>';
-}
-function reportData() {
-  const now = Date.now(), cfg = state.cfg;
-  return { now, cfg, ser: dailySeries(state.events, cfg, now, 7), st: stats24(state.events, now, cfg), fl: flags(state.events, cfg, now),
-    sD: weightSlope(state.events, 'D', now, 7), sS: weightSlope(state.events, 'S', now, 7), wD: latestWeight(state.events, 'D'), wS: latestWeight(state.events, 'S'),
-    mc: state.events.filter(e => e.type === 'momcheck').slice(-3).reverse(), notes: state.events.filter(e => e.type === 'note' && e.t > now - 7 * DAY).reverse() };
-}
-function orderHistory() {
-  const os = state.events.filter(e => e.type === 'order').slice(-5);
-  if (!os.length) return '기록 없음';
-  return os.map(o => fmtMD(o.t) + ' ' + (o.perFeed ? o.perFeed + 'ml×' + o.times : o.ml + 'ml')).join(' → ') + ' (= ' + os[os.length - 1].ml + 'ml/일)';
-}
-function viewReport() {
-  const d = reportData(), cfg = d.cfg, th = cfg.th, sN = d.st.sFull.ml;
-  const gap = ms => ms ? (ms / HOUR).toFixed(1) : '—';
-  const w = (lw, b, sl) => (lw ? n0(lw.g) + 'g (' + fmtMD(lw.t) + ')' : '측정 없음') + ' · 출생 ' + n0(cfg.birthG[b]) + 'g' + (lw ? ' (' + (lw.g - cfg.birthG[b] >= 0 ? '+' : '') + (lw.g - cfg.birthG[b]) + 'g)' : '') + ' · 7일 ' + (sl === null ? '—' : (sl >= 0 ? '+' : '') + Math.round(sl) + 'g/일');
-  const rows = d.ser.map(x => '<tr><td>' + fmtMD(x.start) + (x.partial ? '*' : '') + '</td>' +
-    '<td' + (!x.partial && x.removals < th.removalsMin ? ' class="bad"' : '') + '>' + x.removals + '</td><td>' + gap(x.nightGap) + '</td>' +
-    '<td' + (!x.partial && x.pumped < sN ? ' class="bad"' : '') + '>' + x.pumped + '</td><td>' + (x.order || '—') + '</td><td>' + x.toNicu + '</td>' +
-    '<td' + (!x.partial && x.dFeeds < th.feedsMin ? ' class="bad"' : '') + '>' + x.dFeeds + '</td><td>' + x.ebmD + '/' + x.formula + '</td>' +
-    '<td' + (!x.partial && x.wet < th.wetMin ? ' class="bad"' : '') + '>' + x.wet + '</td><td' + (!x.partial && x.stool < th.stoolMin ? ' class="bad"' : '') + '>' + x.stool + '</td></tr>').join('');
-  let h = '<div class="card" id="report"><h2>' + bub('report', 'blue') + '진료용 요약</h2>' +
-    '<p class="small">쌍둥이 ' + esc(cfg.birthDate) + ' 출생, 재태 37+0주 · 생후 ' + dayOfLife(d.now, cfg) + '일</p>' +
-    '<p class="small"><b class="girl-c">' + NAME('D') + '</b> 집, 직수 중심 · ' + w(d.wD, 'D', d.sD) + '</p>' +
-    '<p class="small"><b class="boy-c">' + NAME('S') + '</b> NICU (장회전이상 수술 후) · ' + w(d.wS, 'S', d.sS) + '</p>' +
-    '<p class="small">' + NAME('S') + ' 경장영양: ' + orderHistory() + ' (수액 병행) · 완전수유 시 약 ' + sN + 'ml/일</p>' +
-    '<p class="small">엄마 유축: 24시간 ' + d.st.pumped + 'ml · 7일 평균 ' + avg(d.ser.filter(x => !x.partial).map(x => x.pumped)) + 'ml · 목표 ' + d.st.pumpTarget + 'ml</p>' +
-    '<div class="tablewrap"><table><thead><tr><th>날짜</th><th>비우기</th><th>밤공백h</th><th>유축ml</th><th>아들처방</th><th>NICU ml</th><th>딸수유</th><th>모유/분유</th><th>소변</th><th>대변</th></tr></thead><tbody>' + rows + '</tbody></table></div>' +
-    '<p class="xs muted">* 오늘(진행 중). 빨간 숫자는 기준 미달' + (th.confirmed ? ' (소아과 확인 기준)' : ' (소아과 확인 전 기본값)') + '. 밤공백은 엄마가 가장 길게 잔 시간 추정.</p>';
-  if (d.fl.length) h += d.fl.map(f => '<p class="small"><b>' + { now: '즉시', today: '당일 연락', visit: '진료 때 상의', plan: '공급 관리' }[f.level] + '</b> · ' + esc(f.text) + '</p>').join('');
-  if (d.mc.length) h += '<p class="small"><b>엄마</b> ' + d.mc.map(m => fmtMD(m.t) + ' ' + esc(describe(m).replace('엄마 상태', ''))).join(' · ') + '</p>';
-  if (d.notes.length) h += '<p class="small"><b>메모</b> ' + d.notes.map(n => fmtMD(n.t) + ' ' + esc(n.text)).join(' · ') + '</p>';
-  h += '</div>' + (state.links && state.links.sheet ? '<a class="btn gray" href="' + esc(state.links.sheet) + '" target="_blank" rel="noopener">구글 시트에서 전체 기록 보기</a>' : '<div class="row2"><button class="btn gray" id="dl-html">리포트 파일</button><button class="btn gray" id="dl-csv">전체 기록 CSV</button></div>');
-  return h;
-}
 const avg = a => { const v = a.filter(x => x > 0); return v.length ? Math.round(v.reduce((s, x) => s + x, 0) / v.length) : 0; };
 async function download(kind) {
   const dl = window.claude && window.claude.use ? await window.claude.use('downloads') : null;
@@ -1915,7 +1876,6 @@ async function download(kind) {
   }
   try { await dl.save({ filename, data }); } catch (e) { if (e && e.code !== 'declined') toast('저장하지 못했어요 (' + (e.code || '오류') + ')', true); }
 }
-
 /* ---------- 렌더 ---------- */
 function render() {
   const ae = document.activeElement;
@@ -1930,25 +1890,28 @@ function render() {
   sy.title = state.mode === 'db' ? '공유 중' : '공유 안 됨';
   const views = { feed: viewFeed, todo: viewTodo, kids: viewKids, milk: viewMilk, log: viewLog };
   $('#main').innerHTML = (state.me ? undoBar() : '') + (state.me ? (views[state.tab] || viewFeed)() : viewRole());
-  // 아빠 할 일 화면의 하단 고정 빠른 기록
+  // 아빠 할 일 화면의 하단 고정 빠른 기록 (고른 아기에게)
   const dock = state.me === 'dad' && state.tab === 'todo';
   $('#dock').hidden = !dock;
   $('#mainEl').classList.toggle('with-dock', dock);
-  if (dock) $('#dockIn').innerHTML = '<div class="quick four">' + qk('wet', 'pee', 'pee', '소변') + qk('stool', 'poop', 'poop', '대변') + qk('both', 'both', 'diaper', '둘 다') + qk('bottle', 'bottle', 'bottle', '젖병') + '</div>';
+  if (dock) $('#dockIn').innerHTML = babySeg('dockseg') + '<div class="quick four">' + qk('wet', 'pee', 'pee', '소변') + qk('stool', 'poop', 'poop', '대변') + qk('both', 'both', 'diaper', '둘 다') + qk('bottle', 'bottle', 'bottle', '젖병') + '</div>';
   const tabs = TABS[state.me] || [];
-  const urgent = state.me === 'dad' ? tasks(state.events, state.bags, state.cfg, Date.now()).filter(t => t.kind === 'process' || t.kind === 'expired' || t.kind === 'deficit' || (t.kind === 'wash' && t.urgent)).length : 0;
+  const urgent = state.me === 'dad' ? tasks(state.events, state.bags, state.cfg, Date.now()).filter(t => t.kind === 'stale' || t.kind === 'process' || t.kind === 'expired' || (t.kind === 'wash' && t.urgent)).length : 0;
   $('#tabs').innerHTML = tabs.map(([id, label, ic]) => '<button data-tab="' + id + '" aria-current="' + (id === state.tab ? 'page' : 'false') + '">' + icon(ic) + label + (id === 'todo' && urgent ? '<span class="badge">' + urgent + '</span>' : '') + '</button>').join('');
   $('nav.tabs').hidden = !state.me;
   tick();
 }
 const longWarned = new Set();
+const clockText = t => { const s = Math.max(0, Math.floor((Date.now() - t) / 1000)); return (s >= 3600 ? Math.floor(s / 3600) + ':' : '') + pad(Math.floor(s / 60) % 60) + ':' + pad(s % 60); };
 function tick() {
-  const r = running(), el = document.getElementById('clock');
-  if (r && state.me === 'dad' && state.standby && r.kind !== 'pump' && isNight(Date.now()) && Date.now() - r.t > 30 * 60e3 && !longWarned.has(r.id) && !inWindow(Date.now(), state.cfg.dadSleep)) {
+  const now = Date.now(), open = openSessions();
+  // ntfy를 쓰면 30분 경고는 서버가 보내므로 이 폰에서는 울리지 않음
+  const ntfy = state.links && state.links.ntfy;
+  for (const r of open) if (!ntfy && state.me === 'dad' && state.standby && r.kind !== 'pump' && isNight(now) && now - r.t > 30 * 60e3 && !longWarned.has(r.id) && !inWindow(now, state.cfg.dadSleep)) {
     longWarned.add(r.id); chime(); try { navigator.vibrate && navigator.vibrate([300, 150, 300]); } catch {}
     toast('엄마 수유가 30분 넘었어요. 아기를 안고 잠들지 않았는지 봐 주세요.', true, 15000);
   }
-  if (r && el) { const s = Math.floor((Date.now() - r.t) / 1000); el.textContent = (s >= 3600 ? Math.floor(s / 3600) + ':' : '') + pad(Math.floor(s / 60) % 60) + ':' + pad(s % 60); }
+  document.querySelectorAll('[data-clock]').forEach(el => { const r = open.find(x => x.id === el.dataset.clock); if (r) el.textContent = clockText(r.t); });
 }
 setInterval(tick, 1000);
 setInterval(() => { if ($('#sheet').hidden) render(); reconcileBottles(); }, 30000);
@@ -1960,22 +1923,25 @@ document.addEventListener('click', async e => {
   const d = b.dataset;
   if (d.tab || d.go) { state.tab = d.tab || d.go; ls.set('tf.tab2', state.tab); render(); window.scrollTo(0, 0); return; }
   if (d.role) { state.me = d.role; ls.set('tf.me', state.me); state.tab = null; render(); return; }
+  if (d.pickbaby) { setBaby(d.pickbaby); state.side = null; render(); return; }
   if (b.id === 'night') { state.night = !state.night; ls.set('tf.night', state.night); render(); return; }
   if (b.id === 'gear') return settingsSheet();
   if (b.id === 'cryhelp') return crySheet();
   if (d.safesleep) return safeSleepSheet();
   if (d.careitem) return careSheet(d.carebaby, d.careitem);
-  if (d.start) return startSession(d.start);
+  if (d.start) return startSession(d.start, d.start === 'pump' ? null : d.tandem ? 'both' : state.baby);
   if (d.end) { const r = state.events.find(x => x.id === d.end); if (r) endSession(r); return; }
   if (d.cancel) { const r = state.events.find(x => x.id === d.cancel); if (r) cancelSession(r); return; }
   if (d.switch) { const r = state.events.find(x => x.id === d.switch); if (r) switchSide(r); return; }
+  if (d.stale) { const r = state.events.find(x => x.id === d.stale); if (r) staleSheet(r); return; }
+  if (d.plan) return planSheet(d.plan);
   if (d.tlf) { state.tlFilter = d.tlf; ls.set('tf.tlf', d.tlf); render(); return; }
+  if (d.tlb) { state.tlBaby = d.tlb; ls.set('tf.tlb', d.tlb); render(); return; }
   if (d.side) { state.side = d.side; render(); return; }
   if (d.proc) { const r = state.events.find(x => x.id === d.proc); if (r) processSheet(r); return; }
   if (d.wash) return washDone(Number(d.wash));
   if (d.bag) { const bg = state.bags[d.bag]; if (bg) bagSheet(bg); return; }
   if (d.ev) { const r = state.events.find(x => x.id === d.ev); if (r) eventSheet(r); return; }
-  if (d.send) return sendSheet();
   if (d.add) return addSheet();
   if (d.logview) { state.logView = d.logview; render(); return; }
   if (b.id === 'standby') {
@@ -1994,7 +1960,6 @@ document.addEventListener('click', async e => {
     case 'bottle': return bottleSheet();
     case 'weightD': return weightSheet('D');
     case 'weightS': return weightSheet('S');
-    case 'order': return orderSheet();
     case 'mom': return momSheet();
     case 'note': return noteSheet();
   }

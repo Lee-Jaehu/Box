@@ -53,14 +53,14 @@ const root = path.join(__dirname, '..');
   const res = {};
   res.syncOk = await p.$eval('#sync', x => x.className);
   // 단축어로 직수 시작 → 화면(8초 주기 대신 다시 불러오기)에 진행 중 표시
-  res.siriStart = await p.evaluate(() => window.shortcut({ a: 'start', kind: '직수', side: '왼' }));
+  res.siriStart = await p.evaluate(() => window.shortcut({ a: 'start', kind: '직수', side: '왼', baby: '딸' }));
   // 페이지는 8초마다 바뀐 게 있는지 확인: 진행 중 표시가 뜰 때까지 최대 20초
-  await p.waitForFunction(() => /직수 중/.test((document.querySelector('.title h1') || {}).textContent || ''), null, { timeout: 20000 }).catch(() => {});
+  await p.waitForFunction(() => /딸 중이에요/.test((document.querySelector('.title h1') || {}).textContent || ''), null, { timeout: 20000 }).catch(() => {});
   res.momTitle = await p.textContent('.title h1');
   res.siriEnd = await p.evaluate(() => window.shortcut({ a: 'end' }));
   // 아빠가 팩을 하나 저장해 두고, 엄마가 단축어로 모유 젖병 60ml → 아빠 화면이 열리면 차감
-  await p.evaluate(() => { api_setBag(window.TF_TOKEN, { id: 'bagA', code: '1122-0800', ml: 100, state: 'fridge', for: 'any', pumpedAt: Date.now() - 3600e3, stateAt: Date.now() }); });
-  res.siriBottle = await p.evaluate(() => window.shortcut({ a: 'bottle', ml: '60', milk: '모유' }));
+  await p.evaluate(() => { api_setBag(window.TF_TOKEN, { id: 'bagA', code: '1122-0800', ml: 100, state: 'fridge', pumpedAt: Date.now() - 3600e3, stateAt: Date.now() }); });
+  res.siriBottle = await p.evaluate(() => window.shortcut({ a: 'bottle', ml: '60', milk: '모유', baby: '아들' }));
   res.siriCry = await p.evaluate(() => window.shortcut({ a: 'cry' }));
   await p.evaluate(() => localStorage.setItem('tf.me', '"dad"')); await p.reload();
   // 아빠 화면이 열리면 팩 차감이 끝날 때까지 최대 10초 기다림
@@ -77,6 +77,6 @@ const root = path.join(__dirname, '..');
   res.dadNotified = await p.evaluate(() => window.__sent.filter(m => /-dad$/.test(m.topic)).map(m => m.title));
   console.log(JSON.stringify(res, null, 1)); console.log('errors', errs);
   await b.close();
-  const ok = res.syncOk.includes('ok') && /왼쪽 직수 중/.test(res.momTitle) && res.bagAfter.startsWith('40:') && res.bottleApplied[0] === true && res.logHasCry && /exec\?k=/.test(res.execUrlShown || '') && new RegExp('^tf-\\w+-' + res.role + '$').test(res.topicShown || '') && res.dadNotified.includes('도와줘요') && !errs.length;
+  const ok = res.syncOk.includes('ok') && /딸 중이에요/.test(res.momTitle) && /^딸 왼쪽 직수 시작/.test(res.siriStart) && /^아들 젖병 모유 60밀리/.test(res.siriBottle) && res.bagAfter.startsWith('40:') && res.bottleApplied[0] === true && res.logHasCry && /exec\?k=/.test(res.execUrlShown || '') && new RegExp('^tf-\\w+-' + res.role + '$').test(res.topicShown || '') && res.dadNotified.includes('도와줘요') && !errs.length;
   console.log(ok ? 'PASS' : 'FAIL'); process.exit(ok ? 0 : 1);
 })();
