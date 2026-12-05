@@ -726,6 +726,10 @@ function describe(e) {
     case 'session': return e.kind !== 'pump' ? (e.baby ? NAME(e.baby) + ' ' : '') + (splitText(e) ? '양쪽 직수' + (e.kind === 'nurse+pump' ? '+유축' : '') + ' (' + splitText(e) + ')' : kindDesc(e.kind, curSide(e))) + (e.end ? ' ' + fmtDur(e.end - e.t) : ' 중') + (e.tandem ? ' (같이)' : '') + (e.processed ? ' · ' + sessionMl(e) + 'ml' : '') : '양쪽 유축' + (e.end ? ' ' + fmtDur(e.end - e.t) : ' 중') + (e.processed ? ' · ' + sessionMl(e) + 'ml' : '');
     case 'bottle': return NAME(e.baby) + ' 젖병 ' + (e.milk === 'ebm' ? '모유 ' : '분유 ') + e.ml + 'ml';
     case 'diaper': return NAME(e.baby) + ' 기저귀 ' + (e.wet && e.stool ? '소변+대변' : e.wet ? '소변' : '대변');
+    case 'temp': return NAME(e.baby) + ' 체온 ' + e.c + '°C';
+    case 'stoolcolor': return NAME(e.baby) + ' 대변 색 ' + (e.pale ? '옅음' : '정상');
+    case 'mile': return NAME(e.baby) + ' 이정표 ' + (e.on ? '✓ ' : '취소 ') + (MILESTONES[e.set] ? MILESTONES[e.set][e.idx] : '');
+    case 'exp': return NAME(e.baby) + ' 막수 실험 ' + ({ base: '기준선 시작', stage: '단계: ' + (e.change ? DIM_KO[e.change.dim] + ' ' + e.change.value : ''), stop: '끝냄' + (e.note ? ' (' + e.note + ')' : '') }[e.act] || '');
     case 'weight': return NAME(e.baby) + ' 체중 ' + n0(e.g) + 'g' + ({ home: ' (집)', clinic: ' (소아과)', nicu: ' (병원)' }[weighedAt(e)] || '');
     case 'nicu': return 'NICU에 모유 ' + e.ml + 'ml 보냄';
     case 'wash': return '유축 부품 세척';
@@ -766,9 +770,10 @@ function settingsSheet() {
       '<p class="xs muted">두 아이에게 같이 써요. 소아과·산과에서 숫자를 확인받은 뒤 고치고 아래 스위치를 켜 주세요.</p><div class="grid2">' +
       f('wetMin', '아기 소변 최소 (24시간)', c.th.wetMin, 'numeric') + f('stoolMin', '아기 대변 최소', c.th.stoolMin, 'numeric') +
       f('feedsMin', '아기 수유 최소 횟수', c.th.feedsMin, 'numeric') + f('feedGapH', '최대 수유 간격 (시간)', c.th.feedGapH, 'decimal', '넘으면 깨워 먹이기 알림') +
-      f('gainMin', '최소 증가 (g/일, 0=끔)', c.th.gainMin, 'numeric') + f('momTemp', '엄마 체온 기준 °C', c.th.momTemp, 'decimal') +
+      f('momTemp', '엄마 체온 기준 °C', c.th.momTemp, 'decimal') +
       f('removalsMin', '젖 비우기 목표 (회)', c.th.removalsMin, 'numeric') + f('maxGapH', '가장 긴 공백 목표 (시간)', c.th.maxGapH, 'decimal') +
       f('epdsTh', 'K-EPDS 기준 점수', c.th.epds, 'numeric') + '</div>' +
+      '<button class="li" data-q="clinic">' + bub('clip', 'green') + '<span class="tx"><span class="t">소아과 질문지</span><span class="d">출생 기준·체온·성장·막수 동의·비타민 D·고관절</span></span>' + icon('chev', 'chev') + '</button>' +
       '<div class="li"><span class="tx"><span class="t">소아과 확인 완료</span></span><button class="switch" id="confirmed" role="switch" aria-checked="' + !!c.th.confirmed + '" aria-label="소아과 확인 완료"></button></div>') +
     '<button class="li" data-safesleep="1">' + bub('moon', 'violet') + '<span class="tx"><span class="t">안전한 잠자리 점검</span><span class="d">' + (c.safeSleep && c.safeSleep.checkedAt ? fmtMD(c.safeSleep.checkedAt) + ' 확인함' : '아직 안 함') + '</span></span>' + icon('chev', 'chev') + '</button>' +
     grp('babies', 'girl', '아기 정보',
@@ -785,6 +790,7 @@ function settingsSheet() {
     root.querySelectorAll('[data-savecfg]').forEach(b => b.addEventListener('click', () => saveSettings(root)));
     const ssb = root.querySelector('[data-safesleep]'); if (ssb) ssb.addEventListener('click', () => safeSleepSheet());
     root.querySelectorAll('[data-plan]').forEach(b => b.addEventListener('click', () => planSheet(b.dataset.plan)));
+    root.querySelectorAll('[data-q="clinic"]').forEach(b => b.addEventListener('click', () => clinicSheet()));
   });
 }
 function saveSettings(root) {
@@ -799,7 +805,7 @@ function saveSettings(root) {
     roomH: n('roomH', c.roomH), homeFridgeH: n('homeFridgeH', c.homeFridgeH), freezerD: n('freezerD', c.freezerD), thawedH: n('thawedH', c.thawedH),
     momSleep: { start: hm('momStart', c.momSleep.start), end: hm('momEnd', c.momSleep.end) }, dadSleep: { start: hm('dadStart', c.dadSleep.start), end: hm('dadEnd', c.dadSleep.end) },
     spareSets: n('spareSets', c.spareSets),
-    th: { confirmed: root.querySelector('#confirmed').getAttribute('aria-checked') === 'true', removalsMin: n('removalsMin', c.th.removalsMin), maxGapH: n('maxGapH', c.th.maxGapH), wetMin: n('wetMin', c.th.wetMin), stoolMin: n('stoolMin', c.th.stoolMin), feedsMin: n('feedsMin', c.th.feedsMin), feedGapH: n('feedGapH', c.th.feedGapH), momTemp: n('momTemp', c.th.momTemp), epds: n('epdsTh', c.th.epds), gainMin: n('gainMin', c.th.gainMin) },
+    th: Object.assign({}, c.th, { confirmed: root.querySelector('#confirmed').getAttribute('aria-checked') === 'true', removalsMin: n('removalsMin', c.th.removalsMin), maxGapH: n('maxGapH', c.th.maxGapH), wetMin: n('wetMin', c.th.wetMin), stoolMin: n('stoolMin', c.th.stoolMin), feedsMin: n('feedsMin', c.th.feedsMin), feedGapH: n('feedGapH', c.th.feedGapH), momTemp: n('momTemp', c.th.momTemp), epds: n('epdsTh', c.th.epds) }),
   });
   act(() => Store.setConfig(cfg), '설정을 저장했어요');
 }
@@ -946,7 +952,7 @@ function kidCard(baby, now) {
   const cfg = state.cfg, st = stats24(state.events, now, cfg).b[baby], n = nextFeed(state.events, cfg, baby, now);
   const w = latestWeight(state.events, baby), g = w ? w.g : cfg.birthG[baby], sl = weightSlope(state.events, baby, now, 7), d = g - cfg.birthG[baby];
   const fl = flags(state.events, cfg, now).filter(f => f.who === baby);
-  return '<div class="card"><div class="kid-head">' + face(baby) + '<div><div class="nm">' + esc(NAME(baby)) + '</div><div class="where">' + (w ? pctLabel(baby, dayOfLife(now, cfg), g) : '퇴원 뒤 체중을 적으면 백분위가 보여요') + '</div></div><button class="sbtn gray" data-q="weight' + baby + '">체중 적기</button></div>' +
+  return '<div class="card"><div class="kid-head">' + face(baby) + '<div><div class="nm">' + esc(NAME(baby)) + '</div><div class="where">' + growthWhere(baby, now) + '</div></div><button class="sbtn gray" data-q="weight' + baby + '">체중 적기</button></div>' +
     '<div><div class="big">' + n0(g) + '<small>g' + (w ? '' : ' (출생)') + '</small></div><div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">' + (w ? '<span class="pill ' + (d > 0 ? 'up' : d < 0 ? 'down' : 'flat') + '">출생보다 ' + (d >= 0 ? '+' : '') + n0(d) + 'g</span>' : '') + (sl !== null ? '<span class="pill flat">7일 ' + (sl >= 0 ? '+' : '') + Math.round(sl) + 'g/일</span>' : '') + (w ? '<span class="pill flat">' + fmtMD(w.t) + ' 측정</span>' : '') + '</div></div>' +
     '<button class="li" data-plan="' + baby + '" style="border-top:1px solid var(--line)">' + bub('clip', baby === 'S' ? 'boy' : 'girl') + '<span class="tx"><span class="t">1회 ' + n.plan.ml + 'ml · ' + n.plan.gapH + '시간마다' + (n.plan.mlSet ? '' : ' (체중 기준)') + '</span><span class="d">다음 ' + dueText(n, now) + (n.plan.note ? ' · ' + esc(n.plan.note) : '') + '</span></span>' + icon('chev', 'chev') + '</button>' +
     '<div class="stats3">' +
@@ -960,12 +966,9 @@ function kidCard(baby, now) {
 function viewKids() {
   const now = Date.now(), cfg = state.cfg;
   let h = title('두 아이의 오늘이에요', '생후 ' + dayOfLife(now, cfg) + '일 · ' + fmtMD(now));
-  h += syncBanner() + kidCard('D', now) + kidCard('S', now) + careCard(now) + guideCard(now);
-  for (const b of BABIES) {
-    const w = latestWeight(state.events, b), g = w ? w.g : cfg.birthG[b];
-    h += '<div class="card"><h2>' + bub('scale', b === 'S' ? 'boy' : 'girl') + esc(NAME(b)) + ' 성장</h2><p class="small">' + pctLabel(b, dayOfLife(now, cfg), g) + ' · 출생 때 ' + pctLabel(b, 0, cfg.birthG[b]) + measureText(b) + '</p>' + growthChart(b, now) + growthLegend() + '</div>';
-  }
-  h += '<p class="foot">백분위 띠는 질병관리청 2017 소아청소년 성장도표(36개월 미만은 WHO 성장기준)의 개월별 값을 날짜 사이로 이어 그린 근사치예요. 한 번의 숫자보다 자기 선을 따라 꾸준히 크는지가 중요해요.</p>';
+  h += syncBanner() + kidCard('D', now) + kidCard('S', now) + healthCard(now) + careCard(now) + growthCard('D', now) + growthCard('S', now) + dreamCard(now) + guideCard(now);
+  h += '<button class="btn gray" data-q="clinic">' + icon('clip') + '소아과 질문지' + (state.cfg.th.confirmed ? ' (확인 완료)' : '') + '</button>';
+  h += '<p class="foot">성장: WHO 성장기준(2006) 일별 LMS로 z·백분위를 계산하고, 선은 UK-WHO 차트의 9개 백분위선(2/3 SD 간격)이에요. 한 번의 숫자보다 자기 선을 따라 크는지가 중요해요.</p>';
   return h;
 }
 function guideCard(now) {
@@ -980,13 +983,206 @@ function guideCard(now) {
     row('clock', 'blue', '수유텀 (시작→시작)', fp.median ? fmtDur(fp.median) : '—', '계획 ' + feedPlan(state.events, cfg, baby).gapH + '시간 · 책: ' + br.gap + ' · 최근 24시간 ' + fp.count + '회' + (fp.clusters ? ', 30분 안에 이어진 수유 ' + fp.clusters + '번' : '')) +
     row('swap', baby === 'S' ? 'boy' : 'girl', '한쪽 평균 직수 시간', fp.sideAvgMin ? Math.round(fp.sideAvgMin) + '<small>분</small>' : '—', '책: 보통 한쪽 10~15분 (아기마다 달라요)' + (fp.sideAvgMin && fp.sideAvgMin < 8 ? '. 짧게 자주 먹는 편이라면 IBCLC에 직수 효율을 물어보세요' : '')) +
     row('scale', baby === 'S' ? 'boy' : 'girl', '직수로 먹은 양 (수유 전후 체중)', wAvg !== null ? '약 ' + wAvg + '<small>ml</small>' : '—', wAvg !== null ? '최근 24시간 ' + fp.weighed.length + '회 평균' : '신생아 체중계로 수유 전후를 재면 기록 탭에서 적을 수 있어요 (1g ≈ 1ml)') +
-    row('report', 'green', '체중 증가', sl !== null ? (sl >= 0 ? '+' : '') + Math.round(sl) + '<small>g/일</small>' : '—', '책: 하루 20~30g (한 달 600~900g). 기준은 소아과와 정해요') +
+    row('report', 'green', '체중 증가', sl !== null ? (sl >= 0 ? '+' : '') + Math.round(sl) + '<small>g/일</small>' : '—', '7일 기울기. 판단은 아래 성장 카드의 WHO 속도표(같은 출생체중 아기들)와 NICE NG75로') +
     '<details class="grp" style="padding:0 0 4px"><summary>' + bub('babies', '') + '쌍둥이라 책과 다르게 한 점' + icon('chev', 'chev') + '</summary><div class="body small">' +
     '<p>· 두 아이 모두 책의 평균 아기보다 작게 태어났고 지금 체중도 서로 달라서, 월령표 대신 <b>아이마다 지금 체중</b>으로 양을 계산하고 계획을 따로 둬요.</p>' +
     '<p>· 다음 수유 시각도 아이마다 마지막 수유 시작부터 따로 세요. 한 명이 깨면 다른 한 명도 깨워 같이 먹이는 집도 많아요. 맞출지는 소아과와 정해요.</p>' +
     '<p>· 37주에 태어나 성장도표는 실제 나이로 봐요. 교정 나이는 보통 37주 전에 태어난 아기에게 써요 (소아과 확인).</p>' +
     '<p>· 원더윅스 표는 넣지 않았어요. 근거가 약하고, 정한다면 출산예정일 기준으로 세야 해서 실제 판단에 쓰기 어려워요.</p>' +
     '</div></details></div>';
+}
+
+/* ---------- 성장 (WHO 일별 LMS · NG75 · WHO 속도 · INTERGROWTH) ---------- */
+const BAND_KO = { lt5: '5백분위 미만', lt10: '5~10백분위', lt25: '10~25백분위', lt50: '25~50백분위', ge50: '50백분위 이상' };
+function growthWhere(baby, now) {
+  const tr = weightTrack(state.events, state.cfg, baby), last = tr.filter(p => !p.birth).pop();
+  if (!last || last.z === null) return '체중을 적으면 WHO 곡선 위치가 보여요';
+  return 'WHO ' + pctText(last.pct) + ' · 출생 대비 ' + (last.spaces >= 0 ? '−' : '+') + Math.abs(last.spaces).toFixed(1) + '칸';
+}
+function growthCard(baby, now) {
+  const cfg = state.cfg, gc = growthCheck(state.events, cfg, baby, now), need = gc.need, bp = need.bp, last = gc.last;
+  const tone = baby === 'S' ? 'boy' : 'girl';
+  const refTxt = { ig: 'INTERGROWTH 기준(소아과 확인)', who: 'WHO 0일 기준(소아과 확인)', same: '두 기준이 같음', min: '두 기준이 달라 더 민감한 쪽 (소아과 확인 전)' }[need.ref];
+  const row = (k, v, d) => '<div class="li"><span class="tx"><span class="t">' + k + '</span>' + (d ? '<span class="d">' + d + '</span>' : '') + '</span><span class="v">' + v + '</span></div>';
+  let h = '<div class="card tight"><div class="li">' + bub('scale', tone) + '<span class="tx"><span class="t" style="font-weight:700">' + esc(NAME(baby)) + ' 성장 — 자기 선을 따라가는지</span><span class="d">다른 아이와 비교하지 않아요. 출생 위치 → 지금 위치 → 그 사이 속도</span></span></div>';
+  h += '<div style="padding:0 12px">' + growthChart(baby, now) + '</div>' + growthLegend();
+  h += row('출생 위치 (재태 37+0주)', bp.band, 'INTERGROWTH-21st 신생아 표준 · WHO 0일로 보면 ' + pctText(bp.whoPct) + ' (' + zText(bp.whoZ) + '). 37주 아기는 WHO 출생 곡선(만삭 평균)에서 낮게 나와요');
+  h += row('NICE NG75 하락 기준', need.spaces + '칸', refTxt + '. 1칸 = UK-WHO 차트 선 사이(2/3 SD)');
+  h += row('지금', last && last.z !== null ? n0(last.g) + 'g · ' + pctText(last.pct) : '—', last && last.z !== null ? '생후 ' + last.day + '일 ' + zText(last.z) + ' · 출생 대비 ' + (last.spaces >= 0 ? '−' : '+') + Math.abs(last.spaces).toFixed(2) + '칸' : '체중을 적어 주세요 (기본 ' + cfg.th.weighDays + '일마다)');
+  const v = velocity60(state.events, cfg, baby).filter(x => x.to <= 60);
+  h += '<div style="padding:4px 16px 8px"><p class="lab" style="margin:6px 0">WHO 체중 속도 (출생~60일, 출생체중 ' + (v[0].group || '—') + 'g 아기들, g/일)</p><div class="tablewrap"><table><thead><tr><th>구간(일)</th><th>우리</th><th>50th</th><th>25th</th><th>10th</th><th>5th</th></tr></thead><tbody>' +
+    v.map(x => '<tr><td>' + x.iv + '</td>' + (x.gpd !== undefined ? '<td' + (x.band === 'lt5' ? ' class="bad"' : '') + '>' + Math.round(x.gpd) + '</td>' : '<td class="muted">—</td>') + (x.ref ? ['p50', 'p25', 'p10', 'p5'].map(k => '<td>' + (x.ref[k] === null ? '·' : x.ref[k]) + '</td>').join('') : '<td colspan="4">—</td>') + '</tr>').join('') +
+    '</tbody></table></div><p class="xs muted">구간 끝 날짜(7·14·28·42·60일)에 가깝게 잰 두 값이 있어야 계산해요 (7·14일 ±1일, 그 뒤 ±3일). WHO 표는 경험적 백분위라 진단 기준이 아니에요.</p></div>';
+  const inc = increments1m(state.events, cfg, baby);
+  if (inc.length) h += row('WHO 1개월 증가량', inc.map(x => x.iv.replace('wks', '주').replace('mo', '개월') + ' ' + x.inc + 'g').join(' · '), inc.map(x => pctText(x.pct)).join(' · '));
+  const mz = measureZ(state.events, cfg, baby).pop();
+  if (mz) h += row('키 · 머리둘레 (' + fmtMD(mz.t) + ')', (mz.len ? mz.len.v + 'cm' : '—') + ' · ' + (mz.hc ? mz.hc.v + 'cm' : '—'), (mz.len ? '키 ' + pctText(mz.len.pct) : '') + (mz.len && mz.hc ? ' · ' : '') + (mz.hc ? '머리 ' + pctText(mz.hc.pct) : ''));
+  h += gc.items.map(f => '<div class="alert info" style="margin:8px 16px">' + icon('alert') + '<div><b>' + esc(f.text) + '</b><span>' + esc(f.act) + '</span></div></div>').join('');
+  return h + '</div>';
+}
+
+/* ---------- 건강 점검표: 결정이 바뀌는 항목만 ---------- */
+function healthCard(now) {
+  const cfg = state.cfg, baby = state.baby, tone = baby === 'S' ? 'boy' : 'girl', age = dayOfLife(now, cfg);
+  const lastOf = type => state.events.filter(e => e.type === type && e.baby === baby).sort((a, b) => b.t - a.t)[0];
+  const lt = lastOf('temp'), ls = lastOf('stoolcolor'), set = milestoneSet(cfg, now), ms = milestoneState(state.events, baby, set);
+  const cl = cfg.clinic, q = v => v === null || v === undefined || v === '' ? '<span class="muted">확인 필요</span>' : esc(v);
+  const row = (ic, tn, t, v, d, btn) => '<div class="li">' + bub(ic, tn) + '<span class="tx"><span class="t">' + t + '</span><span class="d">' + d + '</span></span>' + (btn || '<span class="v">' + v + '</span>') + '</div>';
+  const site = { axilla: '겨드랑이(전자)', rectal: '항문(전자)', ear: '귀(적외선)', forehead: '이마' }[cfg.th.tempSite];
+  let h = '<div class="card tight"><div class="li">' + bub('heart', 'red') + '<span class="tx"><span class="t" style="font-weight:700">건강 점검</span><span class="d">매일 재는 게 아니라, 이럴 때 이렇게 — 소아과 답이 들어가면 숫자가 바뀌어요</span></span></div>' +
+    '<div style="padding:0 16px 8px">' + babySeg() + '</div>';
+  h += row('alert', 'red', '열 날 때만 재기', lt ? lt.c + '°C' : '', (age < 90 ? '생후 3개월 미만: ' + cfg.th.feverC.toFixed(1) + '°C 이상이면 바로 소아과/응급실' : '3개월 이상: 소아과 기준대로') + ' · 측정: ' + (site || '<span class="muted">부위 확인 필요</span>') + (lt ? ' · 마지막 ' + fmtMD(lt.t) + ' ' + fmtT(lt.t) : ''), '<button class="sbtn" data-q="temp">재기</button>');
+  h += row('poop', 'amber', '대변 색 (담도폐쇄증 선별)', '', '회백·크림·연노랑이면 오늘 소아과. 모자보건수첩 대변 색 카드와 비교' + (ls ? ' · 마지막 ' + fmtMD(ls.t) + (ls.pale ? ' 옅음' : ' 정상') : ' · 주 1회 확인'), '<button class="sbtn" data-q="stoolc">확인</button>');
+  if (baby === 'S') h += row('alert', 'red', '수술 뒤 바로 병원 신호', '', esc(cl.sonPostop || SON_POSTOP) + (cl.sonPostop ? ' (수술 병원 안내)' : ' — 수술 병원 퇴원 안내문으로 바꿔 넣어 주세요'));
+  h += row('milk', 'blue', '비타민 D', q(cl.vitD[baby] ? cl.vitD[baby] + ' IU/일' : null), '모유를 먹는 아기는 보충을 권해요. 용량·시작일은 소아과 답으로');
+  h += row('babies', tone, '고관절', q({ no: '추가 검사 없음', us: '초음파 예정' }[cl.hip[baby]]), '둔위(거꾸로)였는지에 따라 초음파 여부가 달라져요 — 분만 기록 필요');
+  h += row('check', 'green', '발달 (CDC ' + (set === '2m' ? '2' : '4') + '개월 이정표)', ms.done + '/' + ms.total, (age < (set === '2m' ? 61 : 122) ? '생후 ' + (set === '2m' ? '2' : '4') + '개월에 봐요. 미리 보기만' : '하나라도 안 되면 소아과에 말하기') + ' · 선별검사(K-DST)는 영유아검진에서', '<button class="sbtn gray" data-q="mile">보기</button>');
+  h += '<p class="xs muted" style="padding:0 16px 12px">근거와 빠진 항목은 docs/health-review.md. 체온을 매일 적는 건 넣지 않았어요 (판단이 바뀌지 않음).</p>';
+  return h + '</div>';
+}
+function tempSheet(baby) {
+  let site = state.cfg.th.tempSite || 'axilla';
+  const age = dayOfLife(Date.now(), state.cfg);
+  openSheet(sheetHead(NAME(baby) + ' 체온', age < 90 ? '생후 3개월 미만은 ' + state.cfg.th.feverC.toFixed(1) + '°C 이상이면 바로 병원이에요' : '') +
+    '<label class="f">체온 °C<input id="c" inputmode="decimal" placeholder="37.2"></label>' +
+    '<p class="lab">어디서 쟀나요?</p>' + chips('site', [['axilla', '겨드랑이'], ['rectal', '항문'], ['ear', '귀'], ['forehead', '이마']], site) +
+    '<p class="xs muted">NICE(영국)는 4주 미만 전자 체온계로 겨드랑이, AAP(미국)는 3개월 미만 항문이 가장 정확하다고 해요. 어느 쪽으로 잴지는 소아과 답을 따라요.</p>' +
+    '<div class="alert now" id="fw" hidden>' + icon('alert') + '<div><b>바로 소아과·응급실로</b><span>생후 3개월 미만 ' + state.cfg.th.feverC.toFixed(1) + '°C 이상은 고위험이에요 (NICE NG143 1.2.12). 해열제로 열을 먼저 내리려 하지 마세요.</span></div></div>' +
+    '<button class="btn" id="save">기록하기</button>', root => {
+    bindChips(root, 'site', v => { site = v; });
+    const inp = root.querySelector('#c'); inp.focus();
+    inp.addEventListener('input', () => { root.querySelector('#fw').hidden = !(Number(inp.value) >= state.cfg.th.feverC && age < 90); });
+    root.querySelector('#save').addEventListener('click', async () => {
+      const c = Number(inp.value);
+      if (!(c > 33 && c < 43)) { toast('°C로 적어 주세요 (예: 37.2)', true); return; }
+      if (await act(() => Store.addEvent({ type: 'temp', baby, c, site, t: Date.now(), by: by() }), NAME(baby) + ' ' + c + '°C를 기록했어요')) closeSheet();
+    });
+  });
+}
+function stoolColorSheet(baby) {
+  openSheet(sheetHead(NAME(baby) + ' 대변 색', '모자보건수첩 대변 색 카드와 밝은 곳에서 비교해요') +
+    '<div class="row2"><button class="btn" data-pale="0">정상 (노랑·초록·갈색)</button><button class="btn gray" data-pale="1">옅음 (회백·크림·연노랑)</button></div>' +
+    '<p class="xs muted">옅은 색이 나오면 기저귀 사진을 찍어 오늘 소아과에 가요. 담도폐쇄증은 빨리 찾을수록 수술 결과가 좋아요.</p>', root => {
+    root.querySelectorAll('[data-pale]').forEach(b => b.addEventListener('click', async () => {
+      const pale = b.dataset.pale === '1';
+      if (await act(() => Store.addEvent({ type: 'stoolcolor', baby, pale, t: Date.now(), by: by() }), pale ? '옅은 색으로 기록했어요. 오늘 소아과에 연락해 주세요' : '정상으로 기록했어요')) closeSheet();
+    }));
+  });
+}
+function mileSheet(baby) {
+  const set = milestoneSet(state.cfg, Date.now()), ms = milestoneState(state.events, baby, set);
+  openSheet(sheetHead(NAME(baby) + ' · CDC ' + (set === '2m' ? '2' : '4') + '개월 이정표', '대부분의 아기(75% 이상)가 이 나이까지 하는 것 (CDC 2022). 하나라도 안 되면 소아과에 말해요') +
+    MILESTONES[set].map((t, i) => '<button class="li" data-mi="' + i + '"><span class="tx"><span class="t">' + esc(t) + '</span></span><span class="v">' + (ms.on.has(i) ? icon('check') : '') + '</span></button>').join('') +
+    '<p class="xs muted">이정표는 선별검사를 대신하지 않아요. 37+0주 출생이라 교정 나이는 보통 쓰지 않아요 (소아과 확인).</p>', root => {
+    root.querySelectorAll('[data-mi]').forEach(b => b.addEventListener('click', async () => {
+      const idx = Number(b.dataset.mi), on = !milestoneState(state.events, baby, set).on.has(idx);
+      if (await act(() => Store.addEvent({ type: 'mile', baby, set, idx, on, t: Date.now(), by: by() }))) mileSheet(baby);
+    }));
+  });
+}
+
+/* ---------- 막수(꿈수유) 실험 ---------- */
+const DIM_KO = { time: '막수 시각', ml: '막수 양', who: '먹이는 사람·방법' };
+function dreamCard(now) {
+  const cfg = state.cfg, baby = state.baby, tone = baby === 'S' ? 'boy' : 'girl', sm = expSummary(state.events, cfg, baby, now);
+  const pre = expPre(state.events, cfg, baby, now), preOk = pre.every(p => p.ok), stops = expStops(state.events, cfg, baby, now);
+  const running = sm && !sm.ex.stopped;
+  let h = '<div class="card tight"><div class="li">' + bub('moon', 'violet') + '<span class="tx"><span class="t" style="font-weight:700">막수 실험 — ' + esc(NAME(baby)) + '</span><span class="d">기준선 7일 → 한 번에 하나만 바꾸고 3~7일씩 비교. 아이마다 따로</span></span></div>' +
+    '<div style="padding:0 16px 8px">' + babySeg() + '</div>';
+  h += stops.map(s => '<div class="alert ' + (s.level === 'stop' ? 'now' : 'info') + '" style="margin:0 16px 8px">' + icon('alert') + '<div><b>' + (s.level === 'stop' ? '중단: ' : '주의: ') + esc(s.text) + '</b><span>' + esc(s.act) + '</span></div></div>').join('');
+  h += '<details class="grp"' + (running ? '' : ' open') + '><summary>' + bub('check', preOk ? 'green' : 'amber') + '바꾸기 전 조건 ' + pre.filter(p => p.ok).length + '/' + pre.length + icon('chev', 'chev') + '</summary><div class="body">' +
+    pre.map(p => '<p class="small">' + (p.ok ? '✓ ' : '☐ ') + esc(p.t) + '</p>').join('') + '<p class="xs muted">동의 체크는 설정 → 소아과 질문지에서 해요.</p></div></details>';
+  if (sm) {
+    const f = (v, d) => v === null || v === undefined ? '—' : v.toFixed(d);
+    const dl = (v, d, unit) => v === null ? '' : ' <small>(' + (v >= 0 ? '+' : '') + v.toFixed(d) + unit + ')</small>';
+    h += '<div style="padding:0 16px 8px">' + expChart(sm) + '<div class="tablewrap"><table><thead><tr><th>블록</th><th>밤</th><th>최장 간격h</th><th>젖병ml</th><th>직수</th><th>소변</th><th>엄마 밤 유축</th></tr></thead><tbody>' +
+      sm.blocks.map(b => '<tr><td>' + (b.kind === 'base' ? '기준선' : b.i + '. ' + DIM_KO[b.change.dim] + ' ' + esc(b.change.value)) + '</td><td>' + b.nights.length + '</td><td>' + f(b.longestH, 1) + (b !== sm.base ? dl(b.longestH !== null && sm.base.longestH !== null ? b.longestH - sm.base.longestH : null, 1, '') : '') + '</td><td>' + f(b.bottle, 0) + '</td><td>' + f(b.nurse, 1) + '</td><td>' + f(b.wet, 1) + '</td><td>' + f(b.nightPump, 0) + '</td></tr>').join('') +
+      '</tbody></table></div><p class="xs muted">최장 간격 = 잠자리(' + cfg.dream.bed + ')~기상(' + cfg.dream.wake + ') 사이 수유 시작 간격 중 가장 긴 것. 다른 칸은 그날 잠자리부터 24시간. 끝난 밤만 셈.</p></div>';
+  }
+  h += '<div class="row2" style="padding:0 16px 14px">' +
+    (!running ? '<button class="btn" data-q="expbase">기준선 7일 시작</button>' :
+      '<button class="btn' + (preOk && !stops.some(s => s.level === 'stop') && sm.cur.nights.length >= (sm.cur === sm.base ? 7 : cfg.dream.minBlock) ? '' : ' gray') + '" data-q="expstage">다음 단계</button><button class="btn gray" data-q="expstop">끝내기·되돌리기</button>') + '</div>';
+  h += '<p class="xs muted" style="padding:0 16px 12px">근거가 약해요: Pinilla & Birch 1993(소규모 연구) 하나뿐이라 효과를 가정하지 않고 우리 기록으로 확인해요. 엄마 공급을 지키려고 밤 유축 1회는 유지해요. 잠은 늘 등을 대고, 따로 된 아기 침대에서 (AAP: 쌍둥이도 같이 재우지 않기).</p>';
+  return h + '</div>';
+}
+function expChart(sm) {
+  const nights = []; sm.blocks.forEach(b => b.nights.forEach(n => nights.push({ v: n.longestH, base: b.kind === 'base', key: n.key })));
+  if (!nights.length) return '<p class="xs muted">첫 밤이 끝나면 그래프가 보여요.</p>';
+  const W = 340, Hh = 120, L = 28, B = 18, T = 8, R = 8, mx = Math.max(6, ...nights.map(n => n.v || 0));
+  const x = i => L + (W - L - R) * (i + 0.5) / nights.length, y = v => T + (Hh - T - B) * (1 - v / mx), bw = Math.max(3, (W - L - R) / nights.length - 3);
+  let s = '<svg class="chart" viewBox="0 0 ' + W + ' ' + Hh + '" role="img" aria-label="밤마다 가장 긴 수유 간격">';
+  for (let v = 0; v <= mx; v += 2) s += '<line class="grid" x1="' + L + '" x2="' + (W - R) + '" y1="' + y(v) + '" y2="' + y(v) + '"/><text x="' + (L - 4) + '" y="' + (y(v) + 3) + '" text-anchor="end">' + v + 'h</text>';
+  nights.forEach((n, i) => { if (n.v !== null) s += '<rect class="' + (n.base ? 'bar-p low' : 'bar-p') + '" x="' + (x(i) - bw / 2).toFixed(1) + '" y="' + y(n.v).toFixed(1) + '" width="' + bw.toFixed(1) + '" height="' + (y(0) - y(n.v)).toFixed(1) + '" rx="2"/>'; });
+  if (sm.base.longestH !== null) s += '<line class="p50" x1="' + L + '" x2="' + (W - R) + '" y1="' + y(sm.base.longestH) + '" y2="' + y(sm.base.longestH) + '"/><text x="' + (L + 3) + '" y="' + (y(sm.base.longestH) - 3) + '">기준선 평균</text>';
+  return s + '</svg>';
+}
+function expSheet(baby, act0) {
+  const cfg = state.cfg, d = cfg.dream;
+  if (act0 === 'base') {
+    openSheet(sheetHead(NAME(baby) + ' 기준선 7일', '지금 하던 대로 7일 기록만 해요. 아무것도 바꾸지 않아요') +
+      '<p class="small">미리 숫자로 정한 중단 기준 (설정에서 바꿀 수 있어요):</p>' +
+      '<p class="small">· 하루 소변 ' + cfg.th.wetMin + '회 미만인 날 → 즉시 중단<br>· 성장 경고(NG75·WHO 속도) → 즉시 중단<br>· 젖병 섭취가 ' + d.stopDays + '일 연속 기준선보다 ' + d.stopIntakePct + '% 넘게 적음 → 중단<br>· 엄마 밤 유축량이 ' + d.stopDays + '일 연속 ' + d.stopPumpPct + '% 넘게 적음 → 다음 단계 멈춤<br>· 한 블록 최소 ' + d.minBlock + '일, 최대 ' + d.maxBlock + '일</p>' +
+      '<p class="xs muted">이 숫자들은 가족이 정하는 출발점이에요. 실험 전에 소아과와 확인하세요.</p><button class="btn" id="go">기준선 시작</button>', root => {
+      root.querySelector('#go').addEventListener('click', async () => { if (await act(() => Store.addEvent({ type: 'exp', baby, act: 'base', t: Date.now(), by: by() }), '기준선을 시작했어요')) closeSheet(); });
+    });
+    return;
+  }
+  if (act0 === 'stop') {
+    openSheet(sheetHead(NAME(baby) + ' 실험 끝내기', '원래 수유로 돌아가요. 기록은 그대로 남아요') +
+      '<label class="f">이유 (선택)<input id="why" placeholder="예: 소변 줄어듦 / 효과 없음 / 목표 달성"></label><button class="btn" id="go">끝내기</button>', root => {
+      root.querySelector('#go').addEventListener('click', async () => { if (await act(() => Store.addEvent({ type: 'exp', baby, act: 'stop', note: root.querySelector('#why').value.trim(), t: Date.now(), by: by() }), '실험을 끝냈어요')) closeSheet(); });
+    });
+    return;
+  }
+  let dim = 'time';
+  const pre = expPre(state.events, cfg, baby, Date.now());
+  openSheet(sheetHead(NAME(baby) + ' 다음 단계', '딱 하나만 바꿔요. 나머지는 그대로') +
+    (pre.every(p => p.ok) ? '' : '<div class="alert info">' + icon('alert') + '<div><b>아직 조건이 다 맞지 않아요</b><span>' + pre.filter(p => !p.ok).map(p => esc(p.t)).join(' · ') + '</span></div></div>') +
+    '<p class="lab">무엇을 바꾸나요?</p>' + chips('dim', [['time', '막수 시각'], ['ml', '막수 양'], ['who', '먹이는 사람·방법']], dim) +
+    '<label class="f">바꾼 값<input id="val" placeholder="예: 22:30 / 90ml / 아빠가 젖병"></label>' +
+    '<p class="xs muted">시각은 30분씩, 양은 조금씩. 바꾼 뒤 최소 ' + d.minBlock + '일은 그대로 두고 비교해요.</p><button class="btn" id="go">이 단계 시작</button>', root => {
+    bindChips(root, 'dim', v => { dim = v; });
+    root.querySelector('#go').addEventListener('click', async () => {
+      const value = root.querySelector('#val').value.trim();
+      if (!value) { toast('바꾼 값을 적어 주세요', true); return; }
+      if (await act(() => Store.addEvent({ type: 'exp', baby, act: 'stage', change: { dim, value }, t: Date.now(), by: by() }), '새 단계를 시작했어요')) closeSheet();
+    });
+  });
+}
+
+/* ---------- 소아과 질문지: 답이 설정(기준값)을 바꾸고 '소아과 확인 완료'를 켠다 ---------- */
+function clinicSheet() {
+  const c = state.cfg, th = c.th, cl = c.clinic, dr = c.dream;
+  const opt = (id, cur, list) => '<select id="' + id + '">' + list.map(([v, l]) => '<option value="' + esc(v) + '"' + (String(cur ?? '') === String(v) ? ' selected' : '') + '>' + esc(l) + '</option>').join('') + '</select>';
+  const yn = (id, cur) => opt(id, cur ? '1' : '', [['', '아직'], ['1', '예']]);
+  const f = (id, label, val, mode) => '<label class="f">' + label + '<input id="' + id + '" value="' + esc(val ?? '') + '"' + (mode ? ' inputmode="' + mode + '"' : '') + '></label>';
+  openSheet(sheetHead('소아과 질문지', '1차 영유아검진(12/11까지) 때 물어보고 답을 적으면 앱 기준이 바뀌어요') +
+    '<p class="lab">1. 출생 위치는 어느 기준으로 볼까요? (37+0주)</p>' + opt('q_birthRef', th.birthRef, [['', '아직 (민감한 쪽 사용)'], ['ig', 'INTERGROWTH (재태주수 반영)'], ['who', 'WHO 0일']]) +
+    '<p class="lab">2. 체온은 어디서, 몇 도부터 연락할까요?</p><div class="grid2">' + opt('q_site', th.tempSite, [['', '아직'], ['axilla', '겨드랑이'], ['rectal', '항문'], ['ear', '귀'], ['forehead', '이마']]) + f('q_fever', '연락 기준 °C', th.feverC, 'decimal') + '</div>' +
+    '<p class="lab">3. 성장 경고 기준</p><div class="grid2">' + f('q_vel', 'WHO 속도 경고 백분위 (5 또는 10)', th.velPct, 'numeric') + f('q_weigh', '체중 재는 간격 (일)', th.weighDays, 'numeric') + '</div>' +
+    '<p class="lab">4. 수유 기준 (두 아이 공통)</p><div class="grid2">' + f('q_gap', '최대 수유 간격 (시간)', th.feedGapH, 'decimal') + f('q_feeds', '하루 수유 최소 (회)', th.feedsMin, 'numeric') + f('q_wet', '하루 소변 최소 (회)', th.wetMin, 'numeric') + f('q_stool', '하루 대변 최소 (회)', th.stoolMin, 'numeric') + '</div>' +
+    '<p class="lab">5. 막수 조정 동의</p><div class="grid2"><label class="f">' + esc(NAME('D')) + ' (소아과)' + yn('q_okD', dr.okPed.D) + '</label><label class="f">' + esc(NAME('S')) + ' (소아과)' + yn('q_okS', dr.okPed.S) + '</label><label class="f">' + esc(NAME('S')) + ' (수술한 병원)' + yn('q_okSurg', dr.okSurg) + '</label></div>' +
+    '<p class="lab">6. 비타민 D (IU/일, 모르면 비워 두기)</p><div class="grid2">' + f('q_vitD', esc(NAME('D')), cl.vitD.D, 'numeric') + f('q_vitS', esc(NAME('S')), cl.vitD.S, 'numeric') + '</div>' +
+    '<p class="lab">7. 고관절 초음파가 필요한가요? (둔위였는지)</p><div class="grid2">' + opt('q_hipD', cl.hip.D, [['', '확인 필요'], ['no', esc(NAME('D')) + ': 필요 없음'], ['us', esc(NAME('D')) + ': 초음파']]) + opt('q_hipS', cl.hip.S, [['', '확인 필요'], ['no', esc(NAME('S')) + ': 필요 없음'], ['us', esc(NAME('S')) + ': 초음파']]) + '</div>' +
+    '<p class="lab">8. ' + esc(NAME('S')) + ' 수술 뒤 바로 병원에 가야 하는 신호 (수술 병원 안내문 그대로)</p><label class="f"><input id="q_postop" value="' + esc(cl.sonPostop) + '" placeholder="' + esc(SON_POSTOP) + '"></label>' +
+    '<p class="lab">9. 확인해 준 곳</p>' + f('q_by', '병원·의사 (선택)', th.confirmedBy) +
+    '<div class="li"><span class="tx"><span class="t">소아과 확인 완료</span><span class="d">' + (th.confirmed && th.confirmedAt ? fmtMD(th.confirmedAt) + ' 확인' : '켜면 보고서와 경고에 \'소아과 확인 기준\'으로 표시돼요') + '</span></span><button class="switch" id="q_done" role="switch" aria-checked="' + !!th.confirmed + '" aria-label="소아과 확인 완료"></button></div>' +
+    '<button class="btn" id="save">답 저장하기</button>', root => {
+    const sw = root.querySelector('#q_done'); sw.addEventListener('click', () => sw.setAttribute('aria-checked', sw.getAttribute('aria-checked') !== 'true'));
+    root.querySelector('#save').addEventListener('click', () => {
+      const v = id => root.querySelector('#' + id).value.trim();
+      const n = (id, d) => { const x = Number(v(id)); return v(id) !== '' && Number.isFinite(x) ? x : d; };
+      const done = sw.getAttribute('aria-checked') === 'true';
+      const raw = state.cfgRaw || {};
+      const cfg = Object.assign({}, raw, {
+        th: Object.assign({}, c.th, { birthRef: v('q_birthRef') || null, tempSite: v('q_site') || null, feverC: n('q_fever', th.feverC), velPct: n('q_vel', th.velPct) === 10 ? 10 : 5, weighDays: n('q_weigh', th.weighDays),
+          feedGapH: n('q_gap', th.feedGapH), feedsMin: n('q_feeds', th.feedsMin), wetMin: n('q_wet', th.wetMin), stoolMin: n('q_stool', th.stoolMin), confirmed: done, confirmedAt: done ? (th.confirmedAt || Date.now()) : null, confirmedBy: v('q_by') }),
+        dream: Object.assign({}, c.dream, { okPed: { D: !!v('q_okD'), S: !!v('q_okS') }, okSurg: !!v('q_okSurg') }),
+        clinic: Object.assign({}, c.clinic, { vitD: { D: v('q_vitD') ? n('q_vitD', null) : null, S: v('q_vitS') ? n('q_vitS', null) : null }, hip: { D: v('q_hipD') || null, S: v('q_hipS') || null }, sonPostop: v('q_postop') }),
+      });
+      act(() => Store.setConfig(cfg), '소아과 답을 저장했어요').then(ok => { if (ok) closeSheet(); });
+    });
+  });
 }
 
 /* ---------- 화면: 모유 ---------- */
@@ -1124,40 +1320,77 @@ function viewReport() {
   if (d.mc.length) h += '<p class="small"><b>엄마</b> ' + d.mc.map(m => fmtMD(m.t) + ' ' + esc(describe(m).replace('엄마 상태', ''))).join(' · ') + '</p>';
   if (d.notes.length) h += '<p class="small"><b>메모</b> ' + d.notes.map(n => fmtMD(n.t) + ' ' + esc(n.text)).join(' · ') + '</p>';
   h += '</div>' + (state.links && state.links.sheet ? '<a class="btn gray" href="' + esc(state.links.sheet) + '" target="_blank" rel="noopener">구글 시트에서 전체 기록 보기</a>' : '<div class="row2"><button class="btn gray" id="dl-html">리포트 파일</button><button class="btn gray" id="dl-csv">전체 기록 CSV</button></div>');
+  h += '<button class="btn" data-q="checkup">' + icon('report') + '검진용 1장 (질문지 포함) 저장</button>';
   return h;
 }
-function measureText(baby) {
-  const m = state.events.filter(e => e.type === 'weight' && e.baby === baby && (e.lengthCm || e.hcCm)).sort((a, b) => b.t - a.t)[0];
-  return m ? '<br><span class="xs muted">' + fmtMD(m.t) + ' 검진: ' + (m.lengthCm ? '키 ' + m.lengthCm + 'cm' : '') + (m.lengthCm && m.hcCm ? ' · ' : '') + (m.hcCm ? '머리둘레 ' + m.hcCm + 'cm' : '') + ' (백분위는 검진 결과지·질병관리청 성장 계산기로)</span>' : '';
-}
-function growthLegend() { return '<div class="legend"><span><i style="background:var(--primary-weak);height:8px"></i>25~75백분위</span><span><i style="background:var(--fill);height:8px;border:1px solid var(--line)"></i>1~25 · 75~99</span><span><i style="background:var(--muted)"></i>50백분위</span></div>'; }
+function growthLegend() { return '<div class="legend"><span><i style="background:var(--primary-weak);height:8px"></i>25~75백분위</span><span><i style="background:var(--fill);height:8px;border:1px solid var(--line)"></i>2~25 · 75~98</span><span><i style="background:var(--muted)"></i>50백분위</span></div>'; }
 function growthChart(baby, now) {
-  const cfg = state.cfg, pts = weightPoints(state.events, baby, cfg);
-  const W = 340, Hh = 180, L = 40, B = 22, T = 10, R = 26;
-  const dolNow = dayOfLife(now, cfg), xmax = Math.max(42, Math.ceil((dolNow + 10) / 7) * 7);
-  const days = []; for (let d = 0; d <= xmax; d += 3) days.push(d); if (days[days.length - 1] !== xmax) days.push(xmax);
-  const bands = days.map(d => wfaAt(baby, d));
-  const ws = pts.map(p => p.g);
-  const lo = Math.floor((Math.min(bands[0].p1, ...ws) - 100) / 250) * 250, hi = Math.ceil((Math.max(bands[bands.length - 1].p75, ...ws) + 100) / 250) * 250;
+  const cfg = state.cfg, tr = weightTrack(state.events, cfg, baby);
+  const W = 340, Hh = 190, L = 40, B = 22, T = 10, R = 30;
+  const dolNow = dayOfLife(now, cfg), xmax = Math.min(365, Math.max(42, Math.ceil((dolNow + 10) / 7) * 7));
+  const days = []; for (let d = 0; d <= xmax; d += 2) days.push(d); if (days[days.length - 1] !== xmax) days.push(xmax);
+  const lines = CENTILE_LINES.filter(([z]) => Math.abs(z) <= 2.01);
+  const val = (d, z) => curveG(baby, d, z);
+  const ws = tr.map(p => p.g);
+  const lo = Math.floor((Math.min(val(0, -2), ...ws) - 100) / 250) * 250, hi = Math.ceil((Math.max(val(xmax, 0.67), ...ws) + 150) / 250) * 250;
   const x = d => L + (W - L - R) * d / xmax;
   const y = g => T + (Hh - T - B) * (1 - (Math.max(lo, Math.min(hi, g)) - lo) / (hi - lo));
-  const line = k => days.map((d, i) => x(d).toFixed(1) + ',' + y(bands[i][k]).toFixed(1)).join(' ');
-  const area = (a, b) => line(a) + ' ' + days.slice().reverse().map((d, i) => x(d).toFixed(1) + ',' + y(bands[days.length - 1 - i][b]).toFixed(1)).join(' ');
-  let s = '<svg class="chart" viewBox="0 0 ' + W + ' ' + Hh + '" role="img" aria-label="' + NAME(baby) + ' 체중과 성장도표 백분위">';
+  const line = z => days.map(d => x(d).toFixed(1) + ',' + y(val(d, z)).toFixed(1)).join(' ');
+  const area = (z1, z2) => line(z1) + ' ' + days.slice().reverse().map(d => x(d).toFixed(1) + ',' + y(val(d, z2)).toFixed(1)).join(' ');
+  let s = '<svg class="chart" viewBox="0 0 ' + W + ' ' + Hh + '" role="img" aria-label="' + esc(NAME(baby)) + ' 체중과 WHO 성장곡선">';
   for (let g = lo; g <= hi; g += 250) if (g % 500 === 0) s += '<line class="grid" x1="' + L + '" x2="' + (W - R) + '" y1="' + y(g) + '" y2="' + y(g) + '"/><text x="' + (L - 4) + '" y="' + (y(g) + 3) + '" text-anchor="end">' + (g / 1000).toFixed(1) + 'kg</text>';
-  s += '<polygon class="band1" points="' + area('p1', 'p25') + '"/><polygon class="band2" points="' + area('p25', 'p75') + '"/><polygon class="band1" points="' + area('p75', 'p99') + '"/>';
-  s += '<polyline class="p50" points="' + line('p50') + '"/>';
-  for (const k of ['p1', 'p25', 'p50', 'p75']) { const v = bands[bands.length - 1][k]; if (v >= lo && v <= hi) s += '<text x="' + (W - R + 3) + '" y="' + (y(v) + 3) + '">' + k.slice(1) + '</text>'; }
-  for (let d = 0; d <= xmax; d += 14) s += '<text x="' + x(d) + '" y="' + (Hh - 6) + '" text-anchor="middle">' + (d ? d + '일' : '출생') + '</text>';
-  const c = baby;
-  s += '<polyline class="l' + c + '" points="' + pts.map(p => x((p.t - birthTime(cfg)) / DAY).toFixed(1) + ',' + y(p.g).toFixed(1)).join(' ') + '"/>';
-  pts.forEach((p, i) => { s += '<circle class="p' + c + '" cx="' + x((p.t - birthTime(cfg)) / DAY).toFixed(1) + '" cy="' + y(p.g).toFixed(1) + '" r="' + (i === pts.length - 1 ? 4.5 : 3) + '"/>'; });
+  s += '<polygon class="band1" points="' + area(-2, -0.67) + '"/><polygon class="band2" points="' + area(-0.67, 0.67) + '"/><polygon class="band1" points="' + area(0.67, 2) + '"/>';
+  for (const [z, lab] of lines) { const v = val(xmax, z); s += '<polyline class="' + (z === 0 ? 'p50' : 'grid') + '" fill="none" points="' + line(z) + '"/>'; if (v >= lo && v <= hi) s += '<text x="' + (W - R + 3) + '" y="' + (y(v) + 3) + '">' + lab + '</text>'; }
+  for (let d = 0; d <= xmax; d += (xmax > 120 ? 30 : 14)) s += '<text x="' + x(d) + '" y="' + (Hh - 6) + '" text-anchor="middle">' + (d ? d + '일' : '출생') + '</text>';
+  s += '<polyline class="l' + baby + '" points="' + tr.map(p => x(p.day).toFixed(1) + ',' + y(p.g).toFixed(1)).join(' ') + '"/>';
+  tr.forEach((p, i) => { s += '<circle class="p' + baby + '" cx="' + x(p.day).toFixed(1) + '" cy="' + y(p.g).toFixed(1) + '" r="' + (i === tr.length - 1 ? 4.5 : 3) + '"/>'; });
   s += '<line class="grid" x1="' + x(dolNow) + '" x2="' + x(dolNow) + '" y1="' + T + '" y2="' + (Hh - B) + '" stroke-dasharray="2 3"/>';
   return s + '</svg>';
 }
 const avg = a => { const v = a.filter(x => x > 0); return v.length ? Math.round(v.reduce((s, x) => s + x, 0) / v.length) : 0; };
+// 검진용 1장: 숫자 요약 + 질문지(빈칸). 원자료가 없는 칸은 '확인 필요'
+function checkupHtml() {
+  const now = Date.now(), cfg = state.cfg, ser = dailySeries(state.events, cfg, now, 7).filter(x => !x.partial), fl = flags(state.events, cfg, now);
+  const td = v => '<td>' + v + '</td>', need = '<span class="need">확인 필요</span>';
+  const col = b => {
+    const gc = growthCheck(state.events, cfg, b, now), bp = gc.need.bp, last = gc.last, sl = weightSlope(state.events, b, now, 7);
+    const v60 = velocity60(state.events, cfg, b).filter(x => x.gpd !== undefined), mz = measureZ(state.events, cfg, b).pop(), ex = expSummary(state.events, cfg, b, now);
+    const a = k => avg(ser.map(x => x.b[b][k]));
+    return {
+      birth: n0(cfg.birthG[b]) + 'g · INTERGROWTH 37+0 ' + bp.band + ' · WHO 0일 ' + pctText(bp.whoPct) + ' (' + zText(bp.whoZ) + ')',
+      birthLen: need,
+      last: last && last.z !== null ? fmtMD(last.t) + ' ' + n0(last.g) + 'g (' + ({ home: '집', clinic: '소아과', nicu: '병원' }[last.where] || '') + ') · WHO ' + pctText(last.pct) + ' ' + zText(last.z) + ' · 출생 대비 ' + (last.spaces >= 0 ? '−' : '+') + Math.abs(last.spaces).toFixed(2) + '칸' : '측정 없음',
+      vel: (sl === null ? '7일 —' : '7일 ' + (sl >= 0 ? '+' : '') + Math.round(sl) + 'g/일') + (v60.length ? ' · WHO ' + v60.map(x => x.iv + '일 ' + Math.round(x.gpd) + '(' + BAND_KO[x.band] + ')').join(', ') : ''),
+      lenhc: mz ? (mz.len ? '키 ' + mz.len.v + 'cm ' + pctText(mz.len.pct) : '') + (mz.hc ? ' · 머리 ' + mz.hc.v + 'cm ' + pctText(mz.hc.pct) : '') : '이번 검진에서 측정',
+      feed: '수유 ' + a('feeds') + '회 · 젖병 모유 ' + a('ebm') + '/분유 ' + a('formula') + 'ml · 소변 ' + a('wet') + ' · 대변 ' + a('stool') + ' (7일 평균)',
+      plan: (() => { const pl = feedPlan(state.events, cfg, b); return '1회 ' + pl.ml + 'ml · ' + pl.gapH + '시간마다' + (pl.mlSet ? '' : ' (체중 기준)'); })(),
+      exp: ex ? (ex.ex.stopped ? '끝남' : ex.blocks.length === 1 ? '기준선 ' + ex.base.nights.length + '밤째' : '단계 ' + (ex.blocks.length - 1) + ' · 최장 간격 ' + (ex.cur.longestH === null ? '—' : ex.cur.longestH.toFixed(1)) + 'h (기준선 ' + (ex.base.longestH === null ? '—' : ex.base.longestH.toFixed(1)) + 'h)') : '시작 안 함',
+    };
+  };
+  const D = col('D'), S = col('S');
+  const rows = [['출생', 'birth'], ['출생 키·머리둘레', 'birthLen'], ['최근 체중', 'last'], ['체중 속도', 'vel'], ['키·머리둘레', 'lenhc'], ['먹는 양', 'feed'], ['수유 계획', 'plan'], ['막수 실험', 'exp']];
+  const Q = [
+    '출생 위치를 INTERGROWTH(37+0주)로 볼까요, WHO 0일로 볼까요? (NICE NG75 하락 기준이 1칸↔2칸으로 바뀜)',
+    '체온은 어디서(겨드랑이/항문) 재고, 몇 °C부터 연락할까요? (NICE는 겨드랑이, AAP는 항문을 권함)',
+    '체중 속도 경고를 WHO 5백분위로 둘까요, 10백분위로 둘까요? 체중은 며칠마다 잴까요?',
+    '최대 수유 간격·하루 수유/소변/대변 최소 횟수는요? (지금 ' + cfg.th.feedGapH + '시간 · ' + cfg.th.feedsMin + '회 · ' + cfg.th.wetMin + '회 · ' + cfg.th.stoolMin + '회)',
+    '막수 조정을 시작해도 될까요? ' + esc(NAME('D')) + ' / ' + esc(NAME('S')) + ' 각각 (' + esc(NAME('S')) + ': 수술한 병원 의견도)',
+    '비타민 D 보충 용량과 시작 시점은요? (두 아이 각각)',
+    '고관절 초음파가 필요한가요? (분만 때 둔위였는지 — 분만 기록 확인)',
+    '37+0주 출생 — 성장·발달을 실제 나이로 봐도 될까요?',
+    esc(NAME('S')) + ': 수술 뒤 바로 병원에 와야 하는 신호와 다음 외래 일정은요?',
+    '황달이 남아 있나요? 대변 색 카드는 어떻게 쓰면 될까요?',
+  ];
+  return '<!doctype html><meta charset="utf-8"><title>쌍둥이 1차 영유아검진 메모</title><style>@page{size:A4;margin:12mm}body{font-family:system-ui,"Malgun Gothic",sans-serif;font-size:11.5px;color:#191F28;max-width:780px;margin:16px auto;padding:0 12px}h1{font-size:16px;margin:0 0 2px}p{margin:3px 0}table{border-collapse:collapse;width:100%;margin:6px 0}th,td{border:1px solid #cfd4da;padding:4px 6px;vertical-align:top;text-align:left}th{background:#f2f4f6;width:16%}.need{color:#c2410c;font-weight:700}ol{margin:4px 0;padding-left:18px}li{margin:0 0 9px}li .ans{display:block;border-bottom:1px solid #999;height:14px;margin-top:2px}.xs{font-size:9.5px;color:#6b7684}</style>' +
+    '<h1>쌍둥이 1차 영유아건강검진 메모 — ' + dayKey(now) + '</h1><p>' + esc(cfg.birthDate) + ' 출생 · 재태 37+0주 · 생후 ' + dayOfLife(now, cfg) + '일 · ' + esc(NAME('D')) + '(여) · ' + esc(NAME('S')) + '(남, 장회전이상 수술 후 퇴원) · 두 아이 모두 직수·모유 젖병·분유</p>' +
+    '<table><tr><th></th><th>' + esc(NAME('D')) + '</th><th>' + esc(NAME('S')) + '</th></tr>' + rows.map(([k, f]) => '<tr><th>' + k + '</th>' + td(D[f]) + td(S[f]) + '</tr>').join('') + '</table>' +
+    (fl.length ? '<p><b>앱 경고</b> ' + fl.map(f => esc(f.text)).join(' · ') + '</p>' : '<p><b>앱 경고</b> 없음</p>') +
+    '<p><b>질문</b> (답을 앱 → 설정 → 소아과 질문지에 적으면 기준이 바뀌어요)</p><ol>' + Q.map(q => '<li>' + q + '<span class="ans"></span></li>').join('') + '</ol>' +
+    '<p class="xs">계산: WHO Child Growth Standards 2006 일별 LMS(z·백분위), WHO Growth Velocity Standards 2009(출생~60일 g/일 · 1개월 증가량), NICE NG75 1.1.2·1.1.4·1.2.1, INTERGROWTH-21st Newborn Size(Villar 2014, 원표 대조 확인 필요). 1칸 = 2/3 SD. 기준값 ' + (cfg.th.confirmed ? '소아과 확인됨' + (cfg.th.confirmedAt ? ' ' + fmtMD(cfg.th.confirmedAt) : '') : '소아과 확인 전 기본값') + '. 앱은 진단하지 않아요.</p>';
+}
 async function download(kind) {
   const dl = window.claude && window.claude.use ? await window.claude.use('downloads') : null;
+  if (!dl && kind === 'checkup') { const w = window.open('', '_blank'); if (w) { w.document.write(checkupHtml()); w.document.close(); } else toast('팝업이 막혔어요. 기록 탭 → 진료용 7일 화면을 캡처해 주세요.', true); return; }
   if (!dl) { toast('여기서는 파일 저장을 쓸 수 없어요. 화면 캡처를 써 주세요.', true); return; }
   const stamp = dayKey(Date.now());
   let filename, data;
@@ -1166,6 +1399,9 @@ async function download(kind) {
     const lines = [['시각', '종류', '아기', '기록자', '내용', 'ml', '원본'].map(q).join(',')];
     for (const e of state.events) lines.push([new Date(e.t).toLocaleString('ko-KR'), e.type, NAME(e.baby), e.by, describe(e), e.type === 'session' ? sessionMl(e) : (e.ml ?? ''), JSON.stringify(e)].map(q).join(','));
     filename = 'twin-feeding-' + stamp + '.csv'; data = '﻿' + lines.join('\n');
+  } else if (kind === 'checkup') {
+    filename = 'twin-checkup-' + stamp + '.html';
+    data = checkupHtml();
   } else {
     filename = 'twin-feeding-report-' + stamp + '.html';
     data = '<!doctype html><meta charset="utf-8"><title>쌍둥이 수유 리포트 ' + stamp + '</title><style>body{font-family:system-ui,"Malgun Gothic",sans-serif;max-width:760px;margin:24px auto;padding:0 16px;color:#191F28}table{border-collapse:collapse;width:100%;font-size:13px}th,td{border-bottom:1px solid #ccc;padding:6px;text-align:right}th:first-child,td:first-child{text-align:left}.bad{color:#EF4452;font-weight:700}.xs,.muted{color:#8B95A1;font-size:12px}svg{display:none}h2{font-size:17px}</style>' + $('#report').innerHTML;
@@ -1258,6 +1494,14 @@ document.addEventListener('click', async e => {
     case 'weightS': return weightSheet('S');
     case 'mom': return momSheet();
     case 'note': return noteSheet();
+    case 'temp': return tempSheet(state.baby);
+    case 'stoolc': return stoolColorSheet(state.baby);
+    case 'mile': return mileSheet(state.baby);
+    case 'expbase': return expSheet(state.baby, 'base');
+    case 'expstage': return expSheet(state.baby, 'stage');
+    case 'expstop': return expSheet(state.baby, 'stop');
+    case 'clinic': return clinicSheet();
+    case 'checkup': return download('checkup');
   }
 });
 

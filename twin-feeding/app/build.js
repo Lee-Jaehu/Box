@@ -4,8 +4,10 @@
 //  → stage1/gas/appsscript.json : Apps Script 매니페스트 (시간대·권한·웹 앱 설정)
 const fs = require('fs'), path = require('path');
 const src = f => fs.readFileSync(path.join(__dirname, 'src', f), 'utf8');
+const logic = src('logic.js').replace('/*WHO_DATA*/', () => src('who-data.js').trim());
+if (!logic.includes('const WHO_LMS')) throw new Error('who-data.js가 logic에 들어가지 않았어요');
 const body = (pre) => src('shell.html').replace('<!--ICONS-->', src('icons.svg.html').trim())
-  + pre + '\n<script id="logic">\n' + src('logic.js') + '</script>\n<script>\n' + src('ui.js') + '</script>\n';
+  + pre + '\n<script id="logic">\n' + logic + '</script>\n<script>\n' + src('ui.js') + '</script>\n';
 const art = body('');
 fs.writeFileSync(path.join(__dirname, 'index.html'), art);
 const gasDir = path.join(__dirname, '..', 'stage1', 'gas');

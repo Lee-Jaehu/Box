@@ -10,7 +10,7 @@ const html = fs.readFileSync(path.join(__dirname, '..', 'app', 'index.html'), 'u
 const src = html.split('/* LOGIC START')[1].split('/* LOGIC END */')[0].replace(/^[^\n]*\n/, '');
 const ctx = {};
 vm.createContext(ctx);
-vm.runInContext(src + '\n;Object.assign(this, {careSchedule, careStatus, careDue, cryEpisode, wfaAt, pctLabel, feedGuide, bookRow, feedPattern, HOUR, DAY, STALE, DEFAULT_CONFIG, mergeConfig, dayKey, dayOfLife, inWindow, stats24, nightGap, dailySeries, weightSlope, bagExpiry, inventory, pickBags, tasks, flags, feedPlan, nextFeed, lastFeed, isOpen, isStale, weighedAt, weightPoints});', ctx);
+vm.runInContext(src + '\n;Object.assign(this, {careSchedule, careStatus, careDue, cryEpisode, growthZ, lmsZ, normCdf, normInv, curveG, birthPosition, ng75Need, growthCheck, velocity60, increments1m, weightTrack, measureZ, WHO_INC1M, birthTimeOf: birthTime, expBlocks, expSummary, expPre, expStops, babyHealthFlags, milestoneState, milestoneSet, MILESTONES, feedGuide, bookRow, feedPattern, HOUR, DAY, STALE, DEFAULT_CONFIG, mergeConfig, dayKey, dayOfLife, inWindow, stats24, nightGap, dailySeries, weightSlope, bagExpiry, inventory, pickBags, tasks, flags, feedPlan, nextFeed, lastFeed, isOpen, isStale, weighedAt, weightPoints});', ctx);
 const L = ctx;
 const H = L.HOUR, D = L.DAY;
 
@@ -136,13 +136,83 @@ test('nurse-only session: counts as removal and a feed for that baby, not pumped
   assert.ok(!tk.some(t => t.kind === 'process' || t.kind === 'wash'));
 });
 
-test('growth percentiles: book/WHO values at birth, interpolation, labels for our twins', () => {
-  assert.strictEqual(L.wfaAt('D', 0).p50, 3200);
-  assert.strictEqual(L.wfaAt('S', 0).p99, 4600);
-  const m1 = L.wfaAt('D', 30.4375); assert.strictEqual(m1.p50, 4200);
-  assert.strictEqual(L.pctLabel('D', 0, 2630), '1~25백분위');      // 출생: 2.3 < 2.63 < 2.9
-  assert.strictEqual(L.pctLabel('D', 11, 2800), '1~25백분위');
-  assert.strictEqual(L.pctLabel('S', 11, 2730), '1~25백분위');
+// 기대값은 앱과 다른 경로로 계산했다: WHO R 패키지 anthro의 일별 표(anthro 1.1.1 PyPI에 실린 사본)로
+// Python에서 WHO 식(체중은 |z|>3 보정)을 직접 돌린 값. 앱은 rcpchgrowth의 사본을 쓴다(두 사본 차이 ≤ 0.00005).
+test('WHO z-scores match an independent calculation (anthro day tables)', () => {
+  const cases = [['wfa', 'D', 0, 2630, -1.3993, 8.087], ['wfa', 'S', 0, 2640, -1.5585, 5.956], ['wfa', 'D', 29, 3200, -1.8206, 3.433], ['wfa', 'S', 29, 3500, -1.6725, 4.721],
+    ['wfa', 'S', 0, 5500, 3.7678, 99.992], ['wfa', 'D', 60, 2600, -4.6792, 0.000], ['lhfa', 'S', 30, 52.0, -1.3696, 8.541], ['lhfa', 'D', 100, 58.3, -1.0344, 15.048]];
+  for (const [ind, b, d, v, z, pct] of cases) {
+    const r = L.growthZ(ind, b, d, v);
+    assert.ok(Math.abs(r.z - z) < 0.002, ind + b + d + ' z ' + r.z);
+    assert.ok(Math.abs(r.pct - pct) < 0.01, ind + b + d + ' pct ' + r.pct);
+  }
+});
+test('WHO published SD lines land on whole z (expanded daily tables) and head circumference median is z 0', () => {
+  // WHO 확장표(일별) 여아 체중 28일: SD2neg 3.088kg, SD0 4.099, SD2 5.366 / 남아 키 45일: SD2neg 52.657cm, SD1 58.58
+  assert.ok(Math.abs(L.growthZ('wfa', 'D', 28, 3088).z + 2) < 0.005);
+  assert.ok(Math.abs(L.growthZ('wfa', 'D', 28, 4099).z) < 0.005);
+  assert.ok(Math.abs(L.growthZ('wfa', 'D', 28, 5366).z - 2) < 0.005);
+  assert.ok(Math.abs(L.growthZ('lhfa', 'S', 45, 52.657).z + 2) < 0.005);
+  assert.ok(Math.abs(L.growthZ('lhfa', 'S', 45, 58.58).z - 1) < 0.005);
+  // WHO 머리둘레 주별표(pygrowup 사본) 여아 0주 M = 33.8787
+  assert.ok(Math.abs(L.growthZ('hcfa', 'D', 0, 33.8787).z) < 1e-6);
+  assert.strictEqual(L.growthZ('wfa', 'D', 400, 9000), null);   // 표 밖(366일 이상)은 계산 안 함
+  assert.ok(Math.abs(L.normInv(L.normCdf(-1.3)) + 1.3) < 1e-6);
+});
+test('WHO 1-month increment LMS reproduces the published percentile columns', () => {
+  // ttt-weight-boys-1mon-p.xlsx: 0–4주 5th 460g, 50th 1023g / girls 4주–2개월 50th 1011g, 15th 734g
+  const r = row => L.lmsZ(row.v + row.delta, row, false);
+  const b0 = Object.assign({ v: 460 }, L.WHO_INC1M.S[0]), b1 = Object.assign({ v: 1023 }, L.WHO_INC1M.S[0]);
+  const g1 = Object.assign({ v: 1011 }, L.WHO_INC1M.D[1]), g2 = Object.assign({ v: 734 }, L.WHO_INC1M.D[1]);
+  assert.strictEqual(L.WHO_INC1M.S[0].iv, '0-4wks'); assert.strictEqual(L.WHO_INC1M.D[1].iv, '4wks-2mo');
+  assert.ok(Math.abs(r(b0) + 1.6449) < 0.01, r(b0));
+  assert.ok(Math.abs(r(b1)) < 0.01);
+  assert.ok(Math.abs(r(g1)) < 0.01);
+  assert.ok(Math.abs(r(g2) + 1.0364) < 0.01, r(g2));
+});
+test('birth position: INTERGROWTH 37+0 says mid, WHO day-0 says below 9th → NG75 uses 1 space until the pediatrician picks', () => {
+  const bd = L.birthPosition(cfg, 'D'), bs = L.birthPosition(cfg, 'S');
+  assert.strictEqual(bd.band, '25~50백분위'); assert.strictEqual(bs.band, '25~50백분위');
+  assert.strictEqual(bd.catIg, 'mid'); assert.strictEqual(bd.catWho, 'lt9'); assert.strictEqual(bs.catWho, 'lt9');
+  assert.strictEqual(L.ng75Need(cfg, 'D').spaces, 1);
+  assert.strictEqual(L.ng75Need(L.mergeConfig({ th: { birthRef: 'ig' } }), 'D').spaces, 2);
+  assert.strictEqual(L.ng75Need(L.mergeConfig({ th: { birthRef: 'who' } }), 'S').spaces, 1);
+});
+test('NG75 growth checks: >10% early loss, not regained by 3 weeks, centile-space fall, below 2nd', () => {
+  const t = d => L.birthTimeOf(cfg) + d * D + 10 * H;
+  const loss = [{ type: 'weight', baby: 'D', g: 2350, t: t(4) }];
+  assert.ok(L.growthCheck(loss, cfg, 'D', t(5)).items.some(i => i.code === 'ng75-1.1.2'));
+  const slow = [{ type: 'weight', baby: 'S', g: 2600, t: t(20) }];
+  assert.ok(L.growthCheck(slow, cfg, 'S', t(22)).items.some(i => i.code === 'ng75-1.1.4'));
+  assert.ok(!L.growthCheck(slow, cfg, 'S', t(20)).items.some(i => i.code === 'ng75-1.1.4'));
+  // 아들 출생 z −1.5585. 40일에 z가 0.7 이상 떨어지면(1칸) 우려 — 기본(민감) 기준 1칸
+  const z0 = L.growthZ('wfa', 'S', 0, 2640).z, g40 = L.curveG('S', 40, z0 - 0.75);
+  const fall = [{ type: 'weight', baby: 'S', g: 2700, t: t(10) }, { type: 'weight', baby: 'S', g: g40, t: t(40) }];
+  const it = L.growthCheck(fall, cfg, 'S', t(40)).items.map(i => i.code);
+  assert.ok(it.includes('ng75-drop'), it);
+  assert.ok(!L.growthCheck(fall, L.mergeConfig({ th: { birthRef: 'ig' } }), 'S', t(40)).items.some(i => i.code === 'ng75-drop'));
+  // 같은 선을 따라가면(z 유지) 경고 없음
+  const along = [{ type: 'weight', baby: 'S', g: L.curveG('S', 40, z0), t: t(40) }];
+  assert.strictEqual(L.growthCheck(along, cfg, 'S', t(40)).items.length, 0);
+  // 2백분위 미만
+  const low = [{ type: 'weight', baby: 'D', g: L.curveG('D', 30, -2.2), t: t(30) }];
+  assert.ok(L.growthCheck(low, cfg, 'D', t(30)).items.some(i => i.code === 'ng75-below2'));
+  assert.ok(L.flags(low, cfg, t(30)).some(f => f.who === 'D' && /2백분위 미만/.test(f.text)));
+});
+test('WHO 0–60 day velocity by birth-weight group (2500–3000 g) and 1-month increment', () => {
+  const t = d => L.birthTimeOf(cfg) + d * D + 10 * H;
+  const ev = [{ type: 'weight', baby: 'D', g: 2600, t: t(7) }, { type: 'weight', baby: 'D', g: 2750, t: t(14) }, { type: 'weight', baby: 'D', g: 3350, t: t(28) }];
+  const v = L.velocity60(ev, cfg, 'D');
+  assert.strictEqual(v[0].group, '2500-3000');
+  assert.strictEqual(Math.round(v[0].gpd), -4); assert.strictEqual(v[0].band, 'lt25');   // 여아 0–7일: p25 0, p10 −14
+  assert.strictEqual(Math.round(v[2].gpd), 43); assert.strictEqual(v[2].ref.p50, 43); assert.strictEqual(v[2].band, 'lt50');   // 42.9 < 43
+  assert.strictEqual(v[3].gpd, undefined);                                                 // 42일 측정 없음
+  const slow = ev.concat([{ type: 'weight', baby: 'D', g: 3550, t: t(42) }]);             // 28–42일 14g/일 < 2500–3000g 여아 p5 21
+  assert.strictEqual(L.velocity60(slow, cfg, 'D')[3].band, 'lt5');
+  assert.ok(L.growthCheck(slow, cfg, 'D', t(42)).items.some(i => i.code === 'vel-28-42'));
+  const inc = L.increments1m(ev, cfg, 'D');
+  assert.strictEqual(inc[0].iv, '0-4wks'); assert.strictEqual(inc[0].inc, 720);           // 출생 2630 → 28일 3350
+  assert.ok(inc[0].pct > 25 && inc[0].pct < 50, inc[0].pct);                              // 여아 0–4주 25th 697 < 720 < 50th 879
 });
 test('weight-based feeding guide (몸무게 × 120~150ml, 1회 = ÷ 8~12회, 1,000ml 상한)', () => {
   assert.strictEqual(JSON.stringify(L.feedGuide(2800)), JSON.stringify({ dayMin: 336, dayMax: 420, perMin: 28, perMax: 53 }));
@@ -247,12 +317,65 @@ test('a session open for 4+ hours is forgotten: not running and becomes the firs
   assert.strictEqual(tk.filter(t => t.kind === 'stale').length, 1);
 });
 test('weigh task per baby; where a weight was taken (old "src" field still read)', () => {
-  const ev = [{ type: 'weight', baby: 'D', g: 3000, t: NOW - D, where: 'home' }, { type: 'weight', baby: 'S', g: 2900, t: NOW - 5 * D, src: 'nicu' }];
+  const ev = [{ type: 'weight', baby: 'D', g: 3000, t: NOW - D, where: 'home' }, { type: 'weight', baby: 'S', g: 2900, t: NOW - 8 * D, src: 'nicu' }];
   const w = L.tasks(ev, {}, cfg, NOW).filter(t => t.kind === 'weigh');
   assert.strictEqual(w.map(t => t.baby).join(), 'S');
   assert.strictEqual(L.weighedAt(ev[0]), 'home'); assert.strictEqual(L.weighedAt(ev[1]), 'nicu');
   assert.strictEqual(L.weighedAt({ src: 'siri' }), null);
   assert.strictEqual(L.weightPoints(ev, 'S', cfg)[1].where, 'nicu');
+});
+
+// 막수 실험: 7일 기준선(21·00·03·06시 수유 → 밤 최장 3시간) 뒤 22:30 막수 단계(22:30 → 03:30 → 06:30 = 5시간)
+function nightFeeds(baby, day0, nDays, times, extra) {
+  const ev = [];
+  for (let d = 0; d < nDays; d++) {
+    const base = L.birthTimeOf(cfg) + (day0 + d) * D;
+    for (const hm of times) { const [h, m] = hm.split(':').map(Number); ev.push({ type: 'bottle', baby, milk: 'ebm', ml: 60, t: base + (h < 12 ? 24 + h : h) * H + m * 60e3 }); }
+    for (let k = 0; k < 7; k++) ev.push({ type: 'diaper', baby, wet: true, t: base + (8 + k * 2) * H });
+    if (extra) extra(ev, base);
+  }
+  return ev;
+}
+test('dream-feed experiment: blocks vs 7-day baseline, nightly longest feed gap and intake', () => {
+  const t0 = L.birthTimeOf(cfg) + 30 * D;
+  const ev = nightFeeds('D', 30, 7, ['21:00', '00:00', '03:00', '06:00']).concat(nightFeeds('D', 37, 4, ['21:00', '22:30', '03:30', '06:30']));
+  ev.push({ type: 'exp', baby: 'D', act: 'base', t: t0 + 9 * H }, { type: 'exp', baby: 'D', act: 'stage', change: { dim: 'time', value: '22:30' }, t: t0 + 7 * D + 9 * H });
+  const now = t0 + 11 * D + 12 * H;
+  const sm = L.expSummary(ev, cfg, 'D', now);
+  assert.strictEqual(sm.blocks.length, 2); assert.strictEqual(sm.base.nights.length, 7); assert.strictEqual(sm.cur.nights.length, 3);   // 넷째 밤은 아직 안 끝남
+  assert.strictEqual(sm.base.longestH, 3); assert.strictEqual(sm.cur.longestH, 5); assert.strictEqual(sm.delta.longestH, 2);
+  assert.strictEqual(sm.base.bottle, 240); assert.strictEqual(sm.cur.wet, 7);
+  assert.strictEqual(L.expStops(ev, cfg, 'D', now).length, 0);
+  // 단계 블록에서 소변이 기준 미만인 날 → 중단
+  const dry2 = ev.filter(e => !(e.type === 'diaper' && e.t >= t0 + 9 * D && e.t < t0 + 10 * D && e.t >= t0 + 9 * D + 12 * H));
+  assert.ok(L.expStops(dry2, cfg, 'D', now).some(x => x.level === 'stop' && /소변/.test(x.text)));
+  // 젖병 섭취가 3일 연속 10% 넘게 줄면 중단
+  const less = ev.map(e => e.type === 'bottle' && e.t > t0 + 7 * D ? Object.assign({}, e, { ml: 50 }) : e);
+  assert.ok(L.expStops(less, cfg, 'D', now).some(x => /섭취/.test(x.text)));
+  // 중단 기록 뒤에는 경고 없음
+  assert.strictEqual(L.expStops(less.concat([{ type: 'exp', baby: 'D', act: 'stop', t: now - H }]), cfg, 'D', now).length, 0);
+  assert.strictEqual(L.expBlocks(ev, 'S'), null);
+});
+test('dream-feed preconditions: regained, recent velocity, pediatrician; son also needs the surgical team', () => {
+  const now = L.birthTimeOf(cfg) + 30 * D;
+  const z0 = L.growthZ('wfa', 'S', 0, 2640).z;   // 자기 선(출생 z)을 따라 크는 아들
+  const w = [{ type: 'weight', baby: 'S', g: L.curveG('S', 20, z0), t: now - 10 * D }, { type: 'weight', baby: 'S', g: L.curveG('S', 29, z0), t: now - D }];
+  assert.strictEqual(JSON.stringify(L.expPre(w, cfg, 'S', now).map(x => x.ok)), '[true,true,false,false]');
+  const ok = L.mergeConfig({ dream: { okPed: { S: true }, okSurg: true } });
+  assert.ok(L.expPre(w, ok, 'S', now).every(x => x.ok));
+  assert.strictEqual(ok.dream.okPed.D, false);   // 한 아이 동의가 다른 아이로 번지지 않음
+  assert.strictEqual(L.expPre([], ok, 'D', now).length, 3);
+});
+test('baby fever under 3 months is immediate; pale stool is same-day; milestones toggle', () => {
+  const now = L.birthTimeOf(cfg) + 29 * D;
+  const f = L.flags([{ type: 'temp', baby: 'S', c: 38.0, site: 'axilla', t: now - H }, { type: 'stoolcolor', baby: 'D', pale: true, t: now - H }], cfg, now);
+  assert.strictEqual(f[0].level, 'now'); assert.ok(/아들 체온 38/.test(f[0].text));
+  assert.ok(f.some(x => x.level === 'today' && /대변 색/.test(x.text)));
+  assert.strictEqual(L.babyHealthFlags([{ type: 'temp', baby: 'S', c: 37.8, t: now - H }], cfg, now).length, 0);
+  assert.strictEqual(L.MILESTONES['2m'].length, 11); assert.strictEqual(L.MILESTONES['4m'].length, 13);
+  const m = L.milestoneState([{ type: 'mile', baby: 'D', set: '2m', idx: 3, on: true, t: 1 }, { type: 'mile', baby: 'D', set: '2m', idx: 4, on: true, t: 2 }, { type: 'mile', baby: 'D', set: '2m', idx: 3, on: false, t: 3 }], 'D', '2m');
+  assert.strictEqual(m.done, 1); assert.ok(m.on.has(4));
+  assert.strictEqual(L.milestoneSet(cfg, now), '2m');
 });
 
 console.log('\n' + n + ' tests passed');

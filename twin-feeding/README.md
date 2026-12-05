@@ -14,6 +14,10 @@
 | `docs/safety-sheet.pdf` | 소아과·보건소에 보여줄 안전 문구 확인지 (A4 1장) |
 | `docs/book-vs-twins.md` | 수유 책 가이드·질병관리청 성장도표 중 앱에 넣은 것과 쌍둥이라 바꾼 점 |
 | `docs/handsfree-plan.md` | 화면 안 보고 기록하기 설계: 동작별 조작 경로표, 2단계 조건, 울음 기능, 2주 검증 계획 |
+| `docs/health-review.md` | 건강·발달 점검을 '결정 근거'로: 필요한 원자료와 없으면 못 하는 일, 항목별 결정·행동 기준·1차 출처·포함/제외 표, 성장 계산(WHO 일별 LMS·WHO 속도·NICE NG75·INTERGROWTH) 검증, 원문 인용 |
+| `docs/dream-feed-protocol.md` | 막수 실험: 시작 조건, 기준선 7일 + 하나씩 바꾸는 3~7일 블록, 지표 정의, 미리 정한 중단 규칙, 엄마 공급 보호, 근거 수준 |
+| `docs/checkup-questions.md` | 1차 영유아검진 질문지와 답 → 앱 기준값 반영 흐름 |
+| `tools/` | `make_who_data.py`·`make_ig_37w.py`(원표 → `app/src/who-data.js`), `who-src/`(WHO 속도표 원본 파일) |
 | `forms/daily-log.pdf` | 오늘부터 쓰는 종이 기록지 (A4 가로 2쪽: 24시간 기록 / 모유 재고·NICU 배송·체중) |
 | `tests/` | `logic.test.js`(계산), `gas.test.js`(Apps Script 서버, 구글 환경 흉내), `gas-web.check.js`(웹 화면+서버 브라우저 연동, Playwright), `widget.test.js`(잠금화면 위젯, 가짜 Scriptable 환경) |
 
