@@ -11,6 +11,8 @@ npm start            # → 사회자 화면 http://localhost:3000/host
 
 인터넷이 없어도 돌아간다. 글꼴(SUIT)과 아이콘(Lucide)까지 폴더 안에 들어 있다.
 
+**Node.js 설치가 막힌 Windows PC**: 배포용 zip에는 설치 없이 쓰는 `node\node.exe`(Node.js 22 공식 Windows x64 빌드)와 패키지가 들어 있다. 압축을 풀고 **`start.bat`을 더블클릭**하면 끝. 관리자 권한도, `npm install`도 필요 없다. (`node/` 폴더는 용량 때문에 저장소에는 넣지 않는다.)
+
 사회자 화면에 QR 코드와 참가 주소(`http://<노트북 IP>:3000/join/ABCD`)가 나온다. 참가자는 브라우저로 접속해 이름만 넣으면 된다.
 
 ---
