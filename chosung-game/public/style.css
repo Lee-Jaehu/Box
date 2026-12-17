@@ -580,3 +580,136 @@ dialog[open] { animation: pop 220ms var(--ease-out); }
 .compact .composer .help { display: none; }
 .compact .fb { min-height: 0; font-size: 14px; }
 .compact .play > div:last-child { grid-area: mine; }
+
+/* ───────────── 게임 방법 (사회자 화면 애니메이션) ───────────── */
+.tutorial {
+  --fg: #ffffff; --fg-2: #c9d0ff; --fg-3: #b3bcff;
+  --surface: rgba(255, 255, 255, 0.07); --surface-2: rgba(255, 255, 255, 0.12); --edge: rgba(255, 255, 255, 0.16);
+  position: fixed; inset: 0; z-index: 35; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; gap: 2vh;
+  padding: 3vh max(4vw, env(safe-area-inset-right)) 4vh max(4vw, env(safe-area-inset-left));
+  color: #fff; background: var(--stage-bg); background-attachment: fixed;
+}
+.tutorial[hidden] { display: none; }
+.tutorial :focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
+.tu-top { display: grid; gap: 1.6vh; }
+.tu-progress { display: flex; gap: 8px; }
+.tu-progress i { position: relative; flex: 1; height: 6px; border-radius: 99px; background: rgba(255, 255, 255, 0.18); overflow: hidden; }
+.tu-progress i::after { content: ''; position: absolute; inset: 0; background: #fff; transform: scaleX(0); transform-origin: left; }
+.tu-progress i.done::after { transform: none; }
+.tu-progress i.cur::after { animation: tu-fill var(--d, 6s) linear forwards; }
+.tutorial.manual .tu-progress i.cur::after { animation: none; transform: none; opacity: 0.6; }
+@keyframes tu-fill { to { transform: none; } }
+.tu-meta { display: flex; align-items: center; gap: 8px; justify-content: flex-end; }
+.tu-step { margin-right: auto; font-weight: 700; color: var(--fg-2); font-size: clamp(14px, 1.9vh, 18px); }
+.tutorial .btn-ghost { background: var(--surface); color: #fff; border-color: var(--edge); }
+.tutorial .btn-ghost:hover { background: var(--surface-2); }
+.tutorial .btn-ghost[aria-pressed='false'] { color: var(--fg-2); }
+.tutorial .btn-primary { background: #fff; color: var(--cobalt-950); }
+.tu-stage { position: relative; display: grid; min-height: 0; }
+.tu-scene { display: grid; place-items: center; min-height: 0; animation: tu-in 420ms var(--ease-out) both; }
+@keyframes tu-in { from { opacity: 0; transform: translateY(1.2vh); } }
+.tu-foot { display: flex; align-items: flex-end; justify-content: space-between; gap: 24px; flex-wrap: wrap; }
+.tu-caption { font-size: clamp(22px, 4vh, 44px); font-weight: 800; letter-spacing: -0.03em; line-height: 1.25; max-width: 32ch; text-wrap: balance; }
+.tu-caption small { display: block; margin-top: 0.5em; font-size: 0.5em; font-weight: 600; letter-spacing: -0.01em; color: var(--fg-2); }
+.tu-ctl { display: flex; gap: 10px; }
+
+/* 1. 초성이란 */
+.tu-center { display: grid; justify-items: center; }
+.tu-pair { display: flex; gap: 5vh; font-weight: 900; font-size: min(36vh, 26vw); line-height: 1; text-shadow: 0 2vh 6vh rgba(10, 16, 96, 0.45); }
+.tu-cell { display: inline-grid; }
+.tu-cell > span { grid-area: 1 / 1; text-align: center; }
+.tu-cell .s { opacity: 0; }
+.tu-sub { margin-top: 2vh; font-size: clamp(18px, 3.6vh, 40px); font-weight: 600; color: var(--fg-2); opacity: 0; }
+.tu-sub b { color: #fff; font-weight: 800; }
+
+/* 2. 정답 후보 */
+.tu-col { display: grid; justify-items: center; gap: 5vh; }
+.tu-glyph-sm { font-size: 18vh; font-weight: 900; line-height: 1; letter-spacing: 0.04em; }
+.tu-words { display: flex; gap: 2.4vh; flex-wrap: wrap; justify-content: center; }
+.tu-word { display: grid; justify-items: center; align-content: start; gap: 1.6vh; min-width: 20vh; padding: 2.6vh 3.4vh; border-radius: 20px; background: var(--surface); border: 1px solid var(--edge); }
+.tu-word .w { position: relative; font-size: 7vh; font-weight: 800; line-height: 1.1; }
+.tu-word .ch { display: flex; gap: 1vh; }
+.tu-word .ch i { display: grid; place-items: center; width: 5.4vh; height: 5.4vh; border-radius: 12px; background: #fff; color: var(--cobalt-800); font-style: normal; font-weight: 900; font-size: 3.2vh; }
+.tu-word.bad { background: rgba(255, 107, 94, 0.12); border-color: rgba(255, 107, 94, 0.4); }
+.tu-word.bad .w { color: #ffb0a8; }
+.tu-word .strike { position: absolute; left: -4%; right: -4%; top: 52%; height: 0.7vh; border-radius: 99px; background: var(--coral); transform: scaleX(0); transform-origin: left; }
+.tu-word .why { font-size: 2.6vh; font-weight: 800; color: #ffb0a8; opacity: 0; }
+
+/* 3. 쓰는 법 */
+.tu-laptop { display: grid; justify-items: center; gap: 3.4vh; }
+.tu-screen { width: min(76vw, 100vh); display: grid; gap: 2.4vh; padding: 3.4vh 4vh; border-radius: 24px; background: var(--paper); color: var(--ink); box-shadow: 0 3vh 9vh rgba(10, 16, 96, 0.5); }
+.tu-mini-head { display: flex; align-items: baseline; justify-content: space-between; }
+.tu-mini-head .g { font-size: 10vh; font-weight: 900; line-height: 1; letter-spacing: 0.05em; color: var(--cobalt-700); }
+.tu-mini-head .t { font-size: 4vh; font-weight: 900; font-variant-numeric: tabular-nums; }
+.tu-mini-band { height: 1.1vh; border-radius: 99px; background: var(--line); overflow: hidden; }
+.tu-mini-band i { display: block; height: 100%; background: var(--cobalt-600); transform-origin: left; }
+.tu-input { display: flex; align-items: center; height: 9vh; padding: 0 1.2vh 0 2.4vh; border: 3px solid var(--cobalt-600); border-radius: 18px; background: #fff; box-shadow: 0 0 0 0.8vh rgba(48, 68, 230, 0.12); font-size: 4.6vh; font-weight: 700; }
+.tu-input .txt { white-space: pre; }
+.tu-input .caret { width: 3px; height: 5vh; margin-left: 2px; background: var(--cobalt-700); animation: tu-blink 1s steps(1) infinite; }
+@keyframes tu-blink { 50% { opacity: 0; } }
+.tu-input .add { display: inline-flex; align-items: center; gap: 0.6vh; margin-left: auto; padding: 1.6vh 2.6vh; border-radius: 13px; background: var(--cobalt-700); color: #fff; font-size: 3vh; font-weight: 800; }
+.tu-input .add .ic { width: 3vh; height: 3vh; }
+.tu-chips { display: flex; flex-wrap: wrap; gap: 1.2vh; min-height: 6.4vh; }
+.tu-chip { display: inline-flex; align-items: center; height: 6.4vh; padding: 0 2.6vh; border-radius: 99px; background: #fff; border: 2px solid var(--line); font-size: 3.2vh; font-weight: 800; }
+.tu-enter { padding: 1.8vh 4vh; border-radius: 14px; background: #fff; color: var(--cobalt-900); font-size: 3.2vh; font-weight: 900; box-shadow: 0 1vh 2.6vh rgba(10, 16, 96, 0.4); }
+
+/* 4. 채점 · 6. 전략 공용 단어 칩 */
+.tw { position: relative; display: inline-flex; align-items: center; gap: 1vh; height: 7vh; padding: 0 3vh; border-radius: 99px; background: var(--surface-2); color: #fff; font-size: 3.8vh; font-weight: 800; transition: background-color 420ms var(--ease-out), color 420ms var(--ease-out); }
+.tw.dup { background: rgba(255, 255, 255, 0.06); color: var(--fg-3); }
+.tw.dup .t { text-decoration: line-through; text-decoration-thickness: 0.4vh; }
+.tw .x { padding: 0.2vh 1.1vh; border-radius: 99px; background: var(--fg-2); color: var(--cobalt-950); font-size: 2.2vh; font-weight: 900; }
+.tw.uniq { background: var(--gold); color: var(--cobalt-950); }
+.tu-plus { position: absolute; right: -1.2vh; top: -3vh; font-size: 3.4vh; font-weight: 900; color: var(--gold); pointer-events: none; opacity: 0; }
+.tu-board { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 3vw; width: min(100%, 150vh); }
+.tu-p { display: grid; justify-items: center; align-content: start; gap: 2vh; padding: 3.4vh 2vh; border-radius: 22px; background: var(--surface); border: 1px solid var(--edge); }
+.tu-p .av, .tu-side .av { width: 9vh; height: 9vh; font-size: 4vh; }
+.tu-p .nm { font-size: 3.6vh; font-weight: 800; }
+.tu-p-words { display: grid; justify-items: center; gap: 1.6vh; }
+.tu-p-score { font-size: 3vh; font-weight: 700; color: var(--fg-2); }
+.tu-p-score b { display: inline-block; margin-right: 0.4vh; font-size: 7.6vh; font-weight: 900; color: var(--gold); font-variant-numeric: tabular-nums; }
+
+/* 5. 애매한 단어 */
+.tu-rules { display: grid; gap: 2.6vh; width: min(100%, 140vh); }
+.tu-rule { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); align-items: center; gap: 4vh; padding: 2.8vh 3.6vh; border-radius: 22px; background: var(--surface); border: 1px solid var(--edge); }
+.tu-rule .demo { display: flex; align-items: center; gap: 2vh; flex-wrap: wrap; }
+.tu-rule .desc { font-size: 3.2vh; font-weight: 700; color: var(--fg-2); }
+.tu-raw { display: inline-flex; padding: 1.2vh 2.4vh; border-radius: 16px; border: 2px dashed var(--edge); font-size: 4.4vh; font-weight: 800; }
+.tu-raw span { display: inline-block; overflow: hidden; white-space: pre; }
+.tu-raw .sp { max-width: 1.2em; }
+.tu-raw .bang { max-width: 1em; }
+.tu-arrow { display: grid; color: var(--fg-2); opacity: 0; }
+.tu-arrow .ic { width: 6vh; height: 6vh; stroke-width: 2.4; }
+.tu-tag { padding: 0.8vh 1.6vh; border-radius: 99px; background: rgba(255, 255, 255, 0.14); font-size: 2.4vh; font-weight: 800; }
+.tu-seg { position: relative; display: inline-flex; padding: 0.7vh; border-radius: 16px; background: rgba(255, 255, 255, 0.1); }
+.tu-seg i { position: relative; z-index: 1; padding: 1.2vh 2.4vh; border-radius: 11px; font-style: normal; font-size: 2.8vh; font-weight: 800; transition: color 300ms; }
+.tu-seg .knob { position: absolute; top: 0.7vh; bottom: 0.7vh; border-radius: 11px; background: var(--coral); }
+.tu-flag { display: inline-flex; align-items: center; gap: 1vh; padding: 1.4vh 2.4vh; border-radius: 16px; background: rgba(255, 107, 94, 0.22); color: #ffb0a8; font-size: 3.2vh; font-weight: 800; }
+.tu-flag .ic { width: 3.4vh; height: 3.4vh; }
+
+/* 6. 전략 */
+.tu-vs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4vw; width: min(100%, 140vh); }
+.tu-side { display: grid; justify-items: center; align-content: start; gap: 3vh; padding: 5vh 4vh; border-radius: 26px; background: var(--surface); border: 1px solid var(--edge); }
+.tu-side .tw { height: 12vh; padding: 0 6vh; font-size: 7vh; }
+.tu-crowd { display: flex; min-height: 9vh; }
+.tu-crowd .av { box-shadow: 0 0 0 0.5vh var(--cobalt-800); }
+.tu-crowd .av + .av { margin-left: -2.4vh; }
+.tu-side .lab { font-size: 3vh; font-weight: 700; color: var(--fg-2); }
+.tu-result { font-size: 10vh; font-weight: 900; line-height: 1; font-variant-numeric: tabular-nums; }
+.tu-result.zero { color: var(--fg-3); }
+.tu-result.win { color: var(--gold); }
+
+/* 7. 준비 */
+.tu-ready { display: grid; justify-items: center; gap: 4vh; text-align: center; }
+.tu-ready h2 { font-size: 12vh; font-weight: 900; letter-spacing: -0.04em; }
+.tu-ready .keys { display: flex; gap: 1.6vh; }
+.tu-ready .key { width: 12vh; font-size: 8vh; }
+.tu-ready .url { font-size: 3.6vh; font-weight: 700; color: var(--fg-2); }
+.tu-ready .acts { display: flex; gap: 12px; flex-wrap: wrap; justify-content: center; }
+
+@media (max-width: 760px) {
+  .tu-board { grid-template-columns: 1fr; gap: 1.6vh; }
+  .tu-p { grid-template-columns: auto auto 1fr auto; justify-items: start; align-items: center; padding: 1.6vh; }
+  .tu-p-words { display: flex; flex-wrap: wrap; }
+  .tu-rule, .tu-vs { grid-template-columns: 1fr; }
+  .tu-ctl .btn-lg { min-height: 48px; padding: 0 16px; font-size: 16px; }
+}

@@ -56,6 +56,7 @@
       },
     },
     settings: { label: '게임 설정', icon: 'settings-2', run: () => openSettings() },
+    howto: { label: '게임 방법 보여주기', icon: 'circle-help', run: () => openHowto() },
   };
 
   function menuItems(s) {
@@ -65,6 +66,7 @@
     if (p === 'round') main.push(paused ? 'resume' : 'pause', 'close', 'cancel');
     if (p === 'review') main.push('cancel');
     if (p === 'lobby' || p === 'final') main.push('settings');
+    if (['lobby', 'reveal', 'final'].includes(p)) main.push('howto');
     const game = [];
     if (p !== 'final' && (p !== 'lobby' || s.roundNo > 0)) game.push('end');
     if (s.roundNo > 0 || p === 'final') game.push('reset');
@@ -148,6 +150,18 @@
   };
 
   $('#startBtn').onclick = () => cmd('host:start');
+
+  // ---------- 게임 방법 (애니메이션 설명) ----------
+  function openHowto() {
+    const canStart = state.phase === 'lobby' && state.players.length > 0;
+    Tutorial.open({
+      code: state.code,
+      url: $('#joinUrl').textContent,
+      canStart,
+      onStart: () => canStart && cmd('host:start'),
+    });
+  }
+  $('#howBtn').onclick = openHowto;
 
   // ---------- 대기실 ----------
   let lastCode = null;
@@ -490,6 +504,7 @@
     if (inGame) $('#roundPill').innerHTML = `라운드 <b class="num">${s.round.no} / ${s.settings.rounds}</b>`;
     if (!$('#menu').classList.contains('hidden')) renderMenu();
     if (p !== 'round') $('#pausedVeil').classList.add('hidden');
+    if (p === 'round' && window.Tutorial?.isOpen) Tutorial.close(); // 라운드가 시작되면 설명은 닫는다
     if (p !== 'final') confettiDone = false;
     if (p !== 'review') pinned.clear();
 
