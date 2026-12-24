@@ -41,8 +41,8 @@ const avgFits = (bars: Bar[], avg: number) => {
   return avg > lo - room && avg < hi + room
 }
 
-export const PriceLegend = ({ f, bars, avg, money = WON }: { f: StockChart['forecast']; bars?: Bar[]; avg?: number | null; money?: Money }) => <div className="lg">
-  <span><i style={{ borderColor: REF }} />20일 평균</span><span><i style={{ borderColor: MUT }} />60일 평균</span>
+export const PriceLegend = ({ f, bars, avg, money = WON, showMA = true }: { showMA?: boolean; f: StockChart['forecast']; bars?: Bar[]; avg?: number | null; money?: Money }) => <div className="lg">
+  {showMA && <><span><i style={{ borderColor: REF }} />20일 평균</span><span><i style={{ borderColor: MUT }} />60일 평균</span></>}
   <span><i className="box" style={{ background: '#5C5D70' }} /><Term id="vol" /></span>
   {bars && avg && <span>{avgFits(bars, avg) && <i style={{ borderColor: INK, borderTopStyle: 'dashed' }} />}<Term id="avg" /> {money.axis(avg)}{!avgFits(bars, avg) && ', 차트 밖이에요'}</span>}
   {f.path.length > 0 && <span><i className="box" style={{ background: f.range_kind === 'SIMPLE' ? '#DCDCE8' : '#DDD8F8' }} />앞으로 5거래일 예측 범위, 선은 가운데 값</span>}
@@ -52,7 +52,7 @@ export const PriceLegend = ({ f, bars, avg, money = WON }: { f: StockChart['fore
 export function PriceChart({ data, cap, avg, money = WON }: { data: StockChart; cap?: number | null; avg?: number | null; money?: Money }) {
   const word = useWord()
   const { bars, forecast: f } = data, n = bars.length, H = 420, top = 12, bottom = 300, vTop = 334, vH = 52
-  return <Sized height={H} label={`${data.name}의 일봉과 20일, 60일 평균`}>{W => {
+  return <Sized height={H} label={`${data.name}의 일봉 및 거래량`}>{W => {
     // 예측은 마지막으로 본 종가에서 시작한다. 오늘 봉이 이미 있으면 첫날은 그 자리다
     const from = f.path.length ? bars.findIndex(b => b.d === f.last_day) : -1, ahead = from < 0 ? [] : f.path
     const right = 64, pw = W - right, slots = Math.max(n, from + 1 + ahead.length), cw = pw / slots, bw = Math.max(1, Math.min(14, cw * 0.62))
