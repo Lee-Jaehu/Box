@@ -1,6 +1,6 @@
 import { Fragment } from 'react'
 import type { Account, Bar, Holding, Range, StockChart, Week } from './api'
-import { md, mdk, pct, signed, won } from './format'
+import { md, mdk, pct, signed, won, WON, type Money } from './format'
 import { Term, useWord } from './terms'
 import { Sized } from './ui'
 
@@ -19,9 +19,9 @@ export function ticks(lo: number, hi: number, count: number): number[] {
 const Hit = ({ x, y, w, h, tip }: { x: number; y: number; w: number; h: number; tip: string }) =>
   <rect x={x} y={y} width={Math.max(0, w)} height={h} fill="transparent" data-tip={tip} />
 
-const barTip = (b: Bar, extra = '') => [
+const barTip = (b: Bar, extra = '', m = WON.axis) => [
   `${mdk(b.d)}${b.live ? ' 지금' : ''}`,
-  b.o === null ? `종가 ${won(b.c)} (거래 없음)` : `시가 ${won(b.o)}  고가 ${won(b.h!)}\n저가 ${won(b.l!)}  ${b.live ? '현재가' : '종가'} ${won(b.c)}`,
+  b.o === null ? `종가 ${m(b.c)} (거래 없음)` : `시가 ${m(b.o)}  고가 ${m(b.h!)}\n저가 ${m(b.l!)}  ${b.live ? '현재가' : '종가'} ${m(b.c)}`,
   `거래량 ${won(b.v)}주${extra}`].join('\n')
 
 function Candle({ b, x, w, y }: { b: Bar; x: number; w: number; y: (v: number) => number }) {
@@ -35,14 +35,21 @@ function Candle({ b, x, w, y }: { b: Bar; x: number; w: number; y: (v: number) =
 
 const span = (r: Range) => `예측 범위 ${won(r.q10)}~${won(r.q90)}`
 
-export const PriceLegend = ({ f }: { f: StockChart['forecast'] }) => <div className="lg">
+/** 오래전에 산 종목은 평단이 멀리 있다. 그 선까지 담으면 봉이 납작해지므로 가까울 때만 그린다 */
+const avgFits = (bars: Bar[], avg: number) => {
+  const all = bars.flatMap(b => [b.h ?? b.c, b.l ?? b.c]), lo = Math.min(...all), hi = Math.max(...all), room = (hi - lo) * 0.35
+  return avg > lo - room && avg < hi + room
+}
+
+export const PriceLegend = ({ f, bars, avg, money = WON }: { f: StockChart['forecast']; bars?: Bar[]; avg?: number | null; money?: Money }) => <div className="lg">
   <span><i style={{ borderColor: REF }} />20일 평균</span><span><i style={{ borderColor: MUT }} />60일 평균</span>
   <span><i className="box" style={{ background: '#5C5D70' }} /><Term id="vol" /></span>
+  {bars && avg && <span>{avgFits(bars, avg) && <i style={{ borderColor: INK, borderTopStyle: 'dashed' }} />}<Term id="avg" /> {money.axis(avg)}{!avgFits(bars, avg) && ', 차트 밖이에요'}</span>}
   {f.path.length > 0 && <span><i className="box" style={{ background: f.range_kind === 'SIMPLE' ? '#DCDCE8' : '#DDD8F8' }} />앞으로 5거래일 예측 범위, 선은 가운데 값</span>}
 </div>
 
-/** S7 3번: 일봉, 이동평균, 거래량, 공시와 권리락. 오른쪽에 앞으로 5거래일의 예측 범위. S2에서는 매수 상한선도 그린다 */
-export function PriceChart({ data, cap }: { data: StockChart; cap?: number | null }) {
+/** S7 3번: 일봉, 이동평균, 거래량, 공시와 권리락. 오른쪽에 앞으로 5거래일의 예측 범위. S2에서는 매수 상한선, 미국 주식에서는 평단선도 그린다 */
+export function PriceChart({ data, cap, avg, money = WON }: { data: StockChart; cap?: number | null; avg?: number | null; money?: Money }) {
   const word = useWord()
   const { bars, forecast: f } = data, n = bars.length, H = 420, top = 12, bottom = 300, vTop = 334, vH = 52
   return <Sized height={H} label={`${data.name}의 일봉과 20일, 60일 평균`}>{W => {
@@ -51,6 +58,8 @@ export function PriceChart({ data, cap }: { data: StockChart; cap?: number | nul
     const right = 64, pw = W - right, slots = Math.max(n, from + 1 + ahead.length), cw = pw / slots, bw = Math.max(1, Math.min(14, cw * 0.62))
     const x = (i: number) => (i + 0.5) * cw
     const all = bars.flatMap(b => [b.h ?? b.c, b.l ?? b.c, ...[b.ma20, b.ma60].filter(v => v != null)]).concat(ahead.flatMap(r => [r.q10, r.q90]), cap ? [cap] : [])
+    const mine = avg && avgFits(bars, avg) ? avg : null
+    if (mine) all.push(mine)
     const lo0 = Math.min(...all), hi0 = Math.max(...all), pad = (hi0 - lo0) * 0.05 || 1
     const lo = lo0 - pad, hi = hi0 + pad, y = (v: number) => top + (hi - v) / (hi - lo) * (bottom - top)
     const vm = Math.max(1, ...bars.map(b => b.v)), index = new Map(bars.map((b, i) => [b.d, i]))
@@ -76,7 +85,7 @@ export function PriceChart({ data, cap }: { data: StockChart; cap?: number | nul
       return [{ ...c, x: x(i), mid: left + w / 2, fits }]
     })
     return <>
-      {ticks(lo, hi, 6).map(v => <Fragment key={v}><line x1={0} x2={pw} y1={y(v)} y2={y(v)} stroke={GRID} />{Math.abs(y(v) - y(last.c)) > 17 && <text x={pw + 8} y={y(v) + 4}>{won(v)}</text>}</Fragment>)}
+      {ticks(lo, hi, 6).map(v => <Fragment key={v}><line x1={0} x2={pw} y1={y(v)} y2={y(v)} stroke={GRID} />{Math.abs(y(v) - y(last.c)) > 17 && <text x={pw + 8} y={y(v) + 4}>{money.axis(v)}</text>}</Fragment>)}
       <line x1={0} x2={pw} y1={vTop + vH} y2={vTop + vH} stroke="#C4C5D4" />
       {ahead.length > 0 && (() => {
         const start: [number, number] = [x(from), y(bars[from]!.c)], at = (k: 'q10' | 'q50' | 'q90') => ahead.map((r, i): [number, number] => [x(from + 1 + i), y(r[k])])
@@ -87,6 +96,7 @@ export function PriceChart({ data, cap }: { data: StockChart; cap?: number | nul
         </>
       })()}
       {cap && <><line x1={0} x2={pw} y1={y(cap)} y2={y(cap)} stroke={REF} strokeWidth={1.8} /><text x={4} y={y(cap) - 6} className="k">매수 상한 {won(cap)}</text></>}
+      {mine && <line x1={0} x2={pw} y1={y(mine)} y2={y(mine)} stroke={INK} strokeWidth={1.4} strokeDasharray="5 4" />}
       {bars.map((b, i) => <Fragment key={b.d}>
         <Candle b={b} x={x(i)} w={bw} y={y} />
         <rect x={x(i) - bw / 2} y={vTop + vH - b.v / vm * vH} width={bw} height={b.v / vm * vH} fill={b.burst ? '#5C5D70' : '#B9BACB'} />
@@ -95,9 +105,9 @@ export function PriceChart({ data, cap }: { data: StockChart; cap?: number | nul
       <path d={line('ma20')} fill="none" stroke={REF} strokeWidth={1.8} strokeLinejoin="round" />
       <text x={0} y={vTop - 6}>거래량</text>
       <rect x={pw + 3} y={y(last.c) - 10} width={right - 3} height={20} rx={3} fill={INK} />
-      <text x={pw + 8} y={y(last.c) + 4} className="inv">{won(last.c)}</text>
+      <text x={pw + 8} y={y(last.c) + 4} className="inv">{money.axis(last.c)}</text>
       {bars.map((b, i) => i % step === 0 && i <= n - step / 2 && <text key={b.d} x={Math.max(18, x(i))} y={H - 12} textAnchor="middle">{md(b.d)}</text>)}
-      {bars.map((b, i) => <Hit key={b.d} x={x(i) - cw / 2} y={0} w={cw} h={vTop + vH} tip={barTip(b, (b.burst ? ` (${word('vol')})` : '') + (i > from && from >= 0 && ahead[i - from - 1] ? `\n${span(ahead[i - from - 1]!)}` : ''))} />)}
+      {bars.map((b, i) => <Hit key={b.d} x={x(i) - cw / 2} y={0} w={cw} h={vTop + vH} tip={barTip(b, (b.burst ? ` (${word('vol')})` : '') + (i > from && from >= 0 && ahead[i - from - 1] ? `\n${span(ahead[i - from - 1]!)}` : ''), money.axis)} />)}
       {ahead.map((r, i) => from + 1 + i >= n && <Hit key={i} x={x(from + 1 + i) - cw / 2} y={0} w={cw} h={vTop + vH}
         tip={`${r.d ? mdk(r.d) : `${i + 1}거래일째`}, ${i + 1}거래일째 종가\n${span(r)}\n가운데 ${won(r.q50)}`} />)}
       {[...marks].sort((a, b) => a[0] - b[0]).map(([i, m]) => {

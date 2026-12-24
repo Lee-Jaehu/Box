@@ -52,9 +52,11 @@ export type StockChart = { symbol: string; name: string; as_of: string | null; b
   ma20: number | null; ma60: number | null; ret20: number | null; kospi20: number | null
   range52: { low: number; high: number; days: number } | null; value20: number | null
   price: { price: number; diff: number; change: number; day: string } | null; quote_at: string | null; forecast: Forecast }
+export type UsChart = StockChart & { at: string | null; late: boolean
+  own: { qty: number; avg: number; rate: number; pct: number | null; pnl_krw: number | null; pct_krw: number | null } | null }
 export type State = { now: string; demo: boolean; market: string; session: boolean; account_at: string | null
   account_age: number | null; stale: boolean; diff: number | null; todo: { title: string; text: string }[] }
-export type Found = { symbol: string; name: string; held: boolean }
+export type Found = { symbol: string; name: string; held: boolean; us: boolean }
 
 export type Check = { id: string; ok: boolean; value: number | null; need: number; t?: number }
 export type Shown = { no: number; sharpe: number; checks: Check[]; ic: number; ic_t: number; brier_gain: number

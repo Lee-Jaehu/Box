@@ -84,7 +84,23 @@ class Watcher:
                 db.alert(self.conn, "ACTION", f"미국 주식 잔고를 받지 못하고 있습니다: {text[:200]}")
             return False
         self.us_failures = 0
+        if not session:
+            self._us_bars(now)
         return True
+
+    def _us_bars(self, now) -> None:
+        """보유한 미국 주식의 일봉. 화면에만 쓰므로 실패해도 알리지 않는다. 화면이 언제 받은 자료인지 적는다."""
+        saved = {r["symbol"]: r for r in self.conn.execute("SELECT symbol, market, at FROM us_bars")}
+        for symbol in us.held(self.conn):
+            old = saved.get(symbol, {"market": None, "at": None})
+            if not us.due(old["at"], now):
+                continue
+            try:
+                us.save_bars(self.conn, symbol, *self.c.kis_us.us_bars(symbol, old["market"]), now)
+            except ApiError as e:
+                log.error("%s의 일봉을 받지 못했습니다: %s", symbol, redact(str(e), self.c.settings.secrets))
+                if e.retry:            # 연결이 안 된다. 나머지도 기다리다 끝나므로 다음에 다시 한다
+                    return
 
     def step(self) -> int:
         """tick을 한 번 하고 다음까지 쉴 시간(초)을 돌려준다. 실패가 이어지면 간격을 늘린다."""

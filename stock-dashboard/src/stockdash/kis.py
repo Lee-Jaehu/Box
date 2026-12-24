@@ -12,10 +12,12 @@ from .config import KIS_BASE, KST, Settings
 from .http import ApiError, Http, check_status
 from .parse import to_date, to_int, to_num, ymd
 
-READ_ONLY = ("/uapi/domestic-stock/v1/quotations/", "/uapi/domestic-stock/v1/ksdinfo/")
+READ_ONLY = ("/uapi/domestic-stock/v1/quotations/", "/uapi/domestic-stock/v1/ksdinfo/",
+             "/uapi/overseas-price/v1/quotations/")
 # trading/ 아래에는 주문도 있다. 잔고 조회 주소 두 개만 글자 그대로 허용한다
 BALANCE = "/uapi/domestic-stock/v1/trading/inquire-balance"
 US_BALANCE = "/uapi/overseas-stock/v1/trading/inquire-present-balance"
+US_MARKETS = ("NAS", "NYS", "AMS")         # 나스닥, 뉴욕, 아멕스
 INDEX_CODES = {"KOSPI": "0001", "KOSDAQ": "1001"}
 MASTER_URL = "https://new.real.download.dws.co.kr/common/master/{}_code.mst.zip"
 MAX_PAGES = 50
@@ -211,6 +213,38 @@ class Kis:
                 return rows
             cont = "N"
         raise ApiError("PAGING", f"미국 주식 잔고가 {MAX_PAGES}쪽을 넘습니다")
+
+    def us_bars(self, symbol: str, known: str | None = None, count: int = 310) -> tuple[str, list[dict]]:
+        """미국 주식의 수정주가 일봉과 그 종목이 있는 거래소. 1년 차트와 60일 평균에 310일이 든다.
+
+        잔고에는 이 주소가 쓰는 거래소 코드가 없다. 차례로 물어 찾고, 다음부터는 known으로 먼저 묻는다.
+        """
+        error = ApiError("EMPTY", "나스닥, 뉴욕, 아멕스에서 일봉을 찾지 못했습니다")
+        for market in dict.fromkeys(m for m in (known, *US_MARKETS) if m):
+            try:
+                if rows := self._us_bars(symbol, market, count):
+                    return market, rows
+            except ApiError as e:
+                if e.retry:
+                    raise
+                error = e
+        raise error
+
+    def _us_bars(self, symbol: str, market: str, count: int) -> list[dict]:
+        found: dict[date, dict] = {}
+        base = ""                              # 빈칸이면 오늘부터 거슬러 온다
+        while len(found) < count:
+            body, _ = self.call("/uapi/overseas-price/v1/quotations/dailyprice", "HHDFS76240000", {
+                "AUTH": "", "EXCD": market, "SYMB": symbol, "GUBN": "0", "BYMD": base, "MODP": "1"})
+            page = {d: r for r in body.get("output2") or [] if (d := to_date(r.get("xymd"))) and to_num(r.get("clos"))}
+            fresh = {d: r for d, r in page.items() if d not in found}
+            # 겹치는 날의 종가가 다르면 두 쪽의 수정 기준이 다른 것이다. 이어 붙이면 없던 급등락이 생긴다
+            if not fresh or any(to_num(found[d]["clos"]) != to_num(page[d]["clos"]) for d in page.keys() & found.keys()):
+                break
+            found |= fresh
+            base = ymd(min(found))
+        return [{"trade_date": d, "open": to_num(r.get("open")), "high": to_num(r.get("high")), "low": to_num(r.get("low")),
+                 "close": to_num(r["clos"]), "volume": to_int(r.get("tvol")) or 0} for d, r in sorted(found.items())]
 
     def quotes(self, symbols: list[str]) -> list[dict]:
         """여러 종목의 현재가. 한 번에 30종목까지 묻는다."""

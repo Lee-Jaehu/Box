@@ -63,6 +63,7 @@ class FakeServers:
         self.us: list[dict] = []                        # 미국 주식. hold_us()로 넣는다
         self.us_account = ACCOUNT
         self.us_page = 0
+        self.us_bars: dict[tuple[str, str], dict[date, tuple]] = {}  # (거래소, 종목) -> 날짜 -> 시고저종, 거래량
 
     def add(self, symbol, name, market, start, end, price=10_000):
         self.info[symbol] = (name, market)
@@ -87,6 +88,14 @@ class FakeServers:
         rows = [h["row"] for h in self.us if h["kind"] == q["INQR_DVSN_CD"]]
         a = self.us_page * 2
         return {"output1": rows[a:a + 2], "output2": [], "output3": {}}, a + 2 < len(rows)
+
+    def dailyprice(self, q, req):
+        """기준일까지 최근 것부터 100건. 다른 거래소로 물으면 빈 값이 온다."""
+        assert req.headers["tr_id"] == "HHDFS76240000" and (q["GUBN"], q["MODP"]) == ("0", "1")
+        rows = sorted(self.us_bars.get((q["EXCD"], q["SYMB"]), {}).items(), reverse=True)
+        out = [{"xymd": ymd(d), **dict(zip(("open", "high", "low", "clos", "tvol"), map(str, b), strict=True))}
+               for d, b in rows if not q["BYMD"] or ymd(d) <= q["BYMD"]]
+        return {"output1": {"rsym": "", "zdiv": "", "nrec": ""}, "output2": out[:100]}
 
     def balance(self, q, req):
         assert q["CANO"] + "-" + q["ACNT_PRDT_CD"] == ACCOUNT
@@ -177,6 +186,8 @@ class FakeServers:
         if name == "inquire-present-balance":
             body, more = self.us_balance(q, req)
             return httpx.Response(200, json={**ok, **body}, headers={"tr_cont": "M" if more else "D"})
+        if name == "dailyprice":
+            return httpx.Response(200, json={**ok, **self.dailyprice(q, req)})
         if name == "intstock-multprice":
             out = []
             for s in [v for k, v in q.items() if k.startswith("FID_INPUT_ISCD_")]:

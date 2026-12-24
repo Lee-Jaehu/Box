@@ -208,12 +208,14 @@ def performance(conn) -> dict:
 
 # ───────────── 종목 ─────────────
 def search(conn, q: str) -> list[dict]:
-    """이름, 코드, 줄임말로 찾는다. 빈 말이면 보유 종목을 준다."""
+    """이름, 코드, 줄임말로 찾는다. 빈 말이면 보유 종목을 준다. 미국 주식은 가진 것만 나온다."""
     q = q.strip()
+    abroad = [{"symbol": s, "name": h["name"], "held": True, "us": True} for s, h in us.held(conn).items()
+              if not q or s.startswith(q.upper()) or q.upper() in h["name"].upper()]
     if not q:
         now = account.load_now(conn)
         held = now["body"]["holdings"] if now else []
-        return [{"symbol": h["symbol"], "name": h["name"], "held": True} for h in held]
+        return [{"symbol": h["symbol"], "name": h["name"], "held": True, "us": False} for h in held] + abroad
     code = TERMS["aliases"].get(q, "")
     like = q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
     rows = conn.execute("""
@@ -222,7 +224,7 @@ def search(conn, q: str) -> list[dict]:
           AND (symbol = %(code)s OR symbol LIKE %(q)s || '%%' OR name ILIKE '%%' || %(q)s || '%%')
         ORDER BY symbol = %(code)s DESC, name ILIKE %(q)s || '%%' DESC, length(name), symbol LIMIT 12""",
                         {"q": like, "code": code}).fetchall()
-    return [{**r, "held": False} for r in rows]
+    return (abroad + [{**r, "held": False, "us": False} for r in rows])[:12]
 
 
 def name_of(conn, symbol: str) -> str | None:
@@ -239,12 +241,16 @@ def chart(conn, symbol: str, days: int) -> dict | None:
         return None
     df, as_of = history(conn, [symbol], 520)
     q = quotes(conn, [symbol]).get(symbol)
-    out = {"symbol": symbol, "name": name, "as_of": as_of.isoformat() if as_of else None, "bars": [], "labels": [],
-           "crosses": [], "events": events(conn, symbol, days), "limits": restrictions(conn, [symbol]).get(symbol, []),
-           "bursts20": 0, "ma20": None, "ma60": None, "ret20": None, "kospi20": None, "range52": None, "value20": None,
-           "price": None, "quote_at": None, "closes": {}}
+    out = _blank(symbol, name) | {
+        "as_of": as_of.isoformat() if as_of else None, "events": events(conn, symbol, days),
+        "limits": restrictions(conn, [symbol]).get(symbol, []), "closes": {}}
     if len(df):
-        _fill_chart(conn, out, df.reset_index(drop=True), days)
+        done = _trend(out, df.reset_index(drop=True), days, 0)
+        out["closes"] = {t.date(): float(c) for t, c in zip(done["trade_date"], done["close"], strict=True)}
+        out["value20"] = num(done["value"].tail(20).mean(), 0) if len(done) >= 20 else None
+        if len(done) > 20:
+            a, b, k = done["trade_date"].iloc[-21].date(), done["trade_date"].iloc[-1].date(), index_closes(conn)
+            out["kospi20"] = num(k[b] / k[a] - 1, 6) if a in k.index and b in k.index else None
     if q:
         out["price"] = {"price": num(q["price"]), "diff": num(q["price"] - q["base"]),
                         "change": num(q["price"] / q["base"] - 1, 6), "day": q["trade_date"].isoformat()}
@@ -255,15 +261,49 @@ def chart(conn, symbol: str, days: int) -> dict | None:
         out["price"] = {"price": num(last["close"]), "diff": num(last["close"] - last["base"]),
                         "change": num(last["close"] / last["base"] - 1, 6), "day": closed[-1]["d"]}
         out["quote_at"] = None
+    return _moved(out)
+
+
+def us_chart(conn, symbol: str, days: int, now: datetime) -> dict | None:
+    """미국 주식 차트. 국내와 같은 모양이고 가격은 달러다. 가진 적이 없는 종목은 자료가 없다."""
+    own = us.held(conn).get(symbol)
+    saved = conn.execute("SELECT at, bars FROM us_bars WHERE symbol = %s", (symbol,)).fetchone()
+    if not own and not saved:
+        return None
+    out = _blank(symbol, own["name"] if own else symbol) | {"own": us.position(own) if own else None, "at": None, "late": False}
+    if not saved:
+        return out
+    df = pd.DataFrame(saved["bars"], columns=["trade_date", "open", "high", "low", "close", "volume"])
+    df = df.astype({c: float for c in df.columns[1:]})
+    df["trade_date"] = pd.to_datetime(df["trade_date"])
+    df["live"] = [us.is_live(d.date(), saved["at"]) for d in df["trade_date"]]
+    done, last = _trend(out, df, days, 2), df.iloc[-1]
+    base = float(df["close"].iloc[-2]) if len(df) > 1 else float(last["close"])
+    end = us.settled(now)
+    out |= {"at": saved["at"].astimezone(KST).isoformat(), "late": saved["at"] < end and now - end > us.STALE_AFTER,
+            "as_of": done["trade_date"].iloc[-1].date().isoformat() if len(done) else None,
+            "price": {"price": num(last["close"], 4), "diff": num(last["close"] - base, 4),
+                      "change": num(last["close"] / base - 1, 6), "day": last["trade_date"].date().isoformat()}}
+    if last["live"]:
+        out["quote_at"] = out["at"]
+    return _moved(out)
+
+
+def _blank(symbol: str, name: str) -> dict:
+    return {"symbol": symbol, "name": name, "as_of": None, "bars": [], "labels": [], "crosses": [], "events": [], "limits": [],
+            "bursts20": 0, "ma20": None, "ma60": None, "ret20": None, "kospi20": None, "range52": None, "value20": None,
+            "price": None, "quote_at": None}
+
+
+def _moved(out: dict) -> dict:
     if out["price"] and abs(out["price"]["change"]) >= MOVE:
         out["labels"].append("surge" if out["price"]["change"] > 0 else "plunge")
     return out
 
 
-def _fill_chart(conn, out: dict, df: pd.DataFrame, days: int) -> None:
-    """이동평균과 용어는 종가로만 정한다. 장중 값으로 바뀌지 않는다."""
+def _trend(out: dict, df: pd.DataFrame, days: int, digits: int) -> pd.DataFrame:
+    """이동평균과 용어는 종가로만 정한다. 장중 값으로 바뀌지 않는다. 종가가 정해진 날만 돌려준다."""
     done = df[~df["live"]]
-    out["closes"] = {t.date(): float(c) for t, c in zip(done["trade_date"], done["close"], strict=True)}
     ma20, ma60 = done["close"].rolling(20).mean(), done["close"].rolling(60).mean()
     burst = done["volume"] >= BURST * done["volume"].shift().rolling(20).mean()
     gap = ma20 - ma60
@@ -276,21 +316,20 @@ def _fill_chart(conn, out: dict, df: pd.DataFrame, days: int) -> None:
     out["bars"] = rows[first:]
     out["crosses"] = [{"d": rows[i]["d"], "at": num(ma60[i], 2), "term": "golden" if gap[i] > 0 else "dead"}
                       for i in done.index[cross] if i >= first]
+    year = df.tail(250)
+    out["range52"] = {"low": num(year["low"].min(), digits), "high": num(year["high"].max(), digits), "days": len(year)}
+    if done.empty:                             # 상장한 첫날
+        return done
     i, c = done.index[-1], done["close"].iloc[-1]
     if not math.isnan(ma60[i]):
         out["labels"].append("up" if ma20[i] > ma60[i] else "down")
         if ma60[i] < c < ma20[i]:
             out["labels"].append("dip")
-        out |= {"ma60": num(ma60[i], 0)}
-    out |= {"ma20": num(ma20[i], 0), "bursts20": int(burst.tail(20).sum()),
-            "value20": num(done["value"].tail(20).mean(), 0) if len(done) >= 20 else None}
+        out["ma60"] = num(ma60[i], digits)
+    out |= {"ma20": num(ma20[i], digits), "bursts20": int(burst.tail(20).sum())}
     if len(done) > 20:
-        a, b = done["trade_date"].iloc[-21].date(), done["trade_date"].iloc[-1].date()
-        k = index_closes(conn)
         out["ret20"] = num(c / done["close"].iloc[-21] - 1, 6)
-        out["kospi20"] = num(k[b] / k[a] - 1, 6) if a in k.index and b in k.index else None
-    year = df.tail(250)
-    out["range52"] = {"low": num(year["low"].min(), 0), "high": num(year["high"].max(), 0), "days": len(year)}
+    return done
 
 
 def events(conn, symbol: str, days: int) -> list[dict]:

@@ -14,7 +14,11 @@ import { Tooltip } from './ui'
 
 const MENU = [['', '종합 현황'], ['signals', '매수 신호'], [null, '주문·원장'], ['holdings', '보유 종목'], ['stock', '종목·트렌드'], ['model', '예측 모델'], ['scorecard', '성적표']] as const
 
-const read = () => { const [page = '', arg] = location.hash.replace(/^#\/?/, '').split('/'); return { page, arg: arg && /^[0-9A-Z]{6}$/.test(arg) ? arg : null } }
+// 국내는 #/stock/005930, 미국은 #/stock/us/AAPL. 종목 이름의 빗금은 %2F로 적는다
+const read = () => {
+  const [page = '', arg = '', sub = ''] = location.hash.replace(/^#\/?/, '').split('/')
+  return { page, arg: /^[0-9A-Z]{6}$/.test(arg) ? arg : null, us: arg === 'us' && /^(?:[0-9A-Z.-]|%2F){1,16}$/.test(sub) ? decodeURIComponent(sub) : null }
+}
 
 function useSaved<T extends string | number>(key: string, first: T, allowed: readonly T[]): [T, (v: T) => void] {
   const [v, set] = useState<T>(() => allowed.find(a => String(a) === localStorage.getItem(key)) ?? first)
@@ -76,7 +80,7 @@ function App() {
         {page === 'model' && model.data && <ModelPage data={model.data} />}
         {s && page === 'signals' && <SignalsPage state={s} />}
         {page === 'scorecard' && card.data && <ScorecardPage data={card.data} pick={setVersion} />}
-        {s && page === 'stock' && <Stock symbol={route.arg} days={days} state={s} />}
+        {s && page === 'stock' && <Stock symbol={route.arg} us={route.us} days={days} state={s} />}
         {!error && (!s || (main && !main.data)) && <p className="empty">불러오는 중이에요.</p>}
       </main>
     </div>

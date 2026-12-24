@@ -1,4 +1,4 @@
-"""미국 주식(미니스탁) 잔고: 읽기, 단위 검산, 저장, 국내 수집과의 분리."""
+"""미국 주식(미니스탁) 잔고와 일봉: 읽기, 단위 검산, 저장, 국내 수집과의 분리."""
 
 import dataclasses
 from datetime import date, datetime, timedelta
@@ -196,11 +196,158 @@ def test_api_and_domestic_total_stay_apart(conn, watcher, settings):
     assert s["account"]["total"] == 1_011_000 and US_ACCOUNT[:8] not in str(p)
 
 
+
+# ───────────── 일봉 ─────────────
+def weekdays(end, count):
+    return [d for i in range(count * 2) if (d := end - timedelta(i)).weekday() < 5][:count][::-1]
+
+
+def candles(end, count, last=100.0):
+    """하루에 0.1씩 올라 end에 last가 되는 일봉"""
+    out = {}
+    for i, d in enumerate(reversed(weekdays(end, count))):
+        c = round(last - 0.1 * i, 2)
+        out[d] = (c - 0.5, c + 1, c - 1, c, 1000)
+    return out
+
+
+def bars_asked(fake):
+    return [r.url.params for r in fake.log if r.url.path.endswith("/dailyprice")]
+
+
+def test_bars_find_the_exchange_and_join_pages(fake, mine, http_kw):
+    fake.us_bars["NYS", "BRK/B"] = candles(D, 400)
+    kis = Kis(mine.for_us(), **http_kw)
+    market, rows = kis.us_bars("BRK/B")
+    days = [r["trade_date"] for r in rows]
+    assert market == "NYS" and days == weekdays(D, 400)[-len(days):] and len(days) >= 310
+    assert [q["EXCD"] for q in bars_asked(fake)][:2] == ["NAS", "NYS"]
+    fake.log.clear()
+    kis.us_bars("BRK/B", "NYS")
+    assert {q["EXCD"] for q in bars_asked(fake)} == {"NYS"}
+    with pytest.raises(ApiError, match="EMPTY"):
+        kis.us_bars("ZZZZ")
+
+
+def test_young_stock_stops_at_its_first_day(fake, mine, http_kw):
+    fake.us_bars["NAS", "NEWW"] = candles(D, 7)
+    assert len(Kis(mine.for_us(), **http_kw).us_bars("NEWW")[1]) == 7
+    assert len(bars_asked(fake)) == 2
+
+
+def test_pages_on_a_different_split_basis_are_not_joined(fake, mine, http_kw, monkeypatch):
+    """기준일마다 수정 기준이 달라 앞 쪽이 두 배로 오면, 이어 붙이지 않고 아는 데까지만 쓴다."""
+    fake.us_bars["NAS", "AAAA"] = candles(D, 250)
+    real = fake.dailyprice
+
+    def twice(q, req):
+        body = real(q, req)
+        if q["BYMD"]:
+            for r in body["output2"]:
+                r["clos"] = str(float(r["clos"]) * 2)
+        return body
+    monkeypatch.setattr(fake, "dailyprice", twice)
+    assert len(Kis(mine.for_us(), **http_kw).us_bars("AAAA")[1]) == 100
+
+
+def test_when_bars_are_asked_again():
+    wed = us.settled(at("08:00", date(2026, 12, 24)))
+    assert wed == datetime(2026, 12, 23, 16, 15, tzinfo=us.NEW_YORK)
+    assert us.settled(at("20:00", date(2026, 12, 27))).date() == date(2026, 12, 25)      # 일요일 → 금요일
+    assert us.due(None, at("20:00"))
+    assert us.due(at("23:40"), at("23:50"))                                               # 정규장이 열려 있다
+    assert us.due(at("23:40"), at("06:20", date(2026, 12, 24)))                           # 받은 뒤 장이 끝났다
+    assert not us.due(at("06:20", date(2026, 12, 24)), at("08:50", date(2026, 12, 24)))   # 종가를 이미 받았다
+
+
+def test_unopened_and_untraded_days(conn):
+    rows = [{"trade_date": D - timedelta(1), "open": 0, "high": 0, "low": 0, "close": 10, "volume": 0},
+            {"trade_date": D, "open": 12, "high": 11, "low": 10, "close": 10.5, "volume": 5}]
+    us.save_bars(conn, "AAAA", "NAS", rows, at("23:00"))              # 뉴욕 09:00. 오늘 줄은 아직 거래가 아니다
+    assert views.us_chart(conn, "AAAA", 60, at("23:00"))["price"]["price"] == 10
+    us.save_bars(conn, "AAAA", "NAS", rows, at("23:40"))
+    c = views.us_chart(conn, "AAAA", 60, at("23:40"))
+    assert c["bars"][0]["o"] is None and not c["bars"][0]["live"]
+    assert c["bars"][1]["live"] and (c["bars"][1]["o"], c["bars"][1]["h"]) == (12, 12)    # 시가가 고가 밖이면 고가를 늘린다
+    assert c["quote_at"].startswith("2026-12-23T23:40") and c["as_of"] == "2026-12-22"
+
+
+def test_first_trading_day(conn):
+    us.save_bars(conn, "AAAA", "NAS", [{"trade_date": D, "open": 1, "high": 2, "low": 1, "close": 2, "volume": 5}], at("23:40"))
+    c = views.us_chart(conn, "AAAA", 60, at("23:40"))
+    assert c["as_of"] is None and c["ma20"] is None and c["price"]["diff"] == 0 and len(c["bars"]) == 1
+
+
+def test_chart_has_averages_and_my_position(conn):
+    us.save(conn, {"rows": [*body(("AAAA", 0.5, 90, 100, 60_000))["rows"],
+                            {**body(("AAAA", 1.5, 80, 100, 160_000))["rows"][0], "kind": "STOCK"}]}, at("08:00"))
+    day = date(2026, 12, 22)
+    rows = [{"trade_date": d, **dict(zip(("open", "high", "low", "close", "volume"), b, strict=True))}
+            for d, b in sorted(candles(day, 310).items())]
+    us.save_bars(conn, "AAAA", "NAS", rows, at("08:00"))
+    c = views.us_chart(conn, "AAAA", 60, at("08:00"))
+    assert len(c["bars"]) == 60 and all(b["ma60"] for b in c["bars"]) and c["labels"] == ["up"]
+    assert c["ma20"] == pytest.approx(99.05, abs=0.011) and c["price"]["price"] == 100 and c["quote_at"] is None
+    assert c["ret20"] == pytest.approx(100 / 98 - 1, abs=1e-6) and c["range52"]["days"] == 250
+    own = c["own"]
+    assert own["qty"] == 2 and own["avg"] == 82.5 and own["pnl_krw"] == 280_000 - 220_000
+    assert not c["late"] and views.us_chart(conn, "AAAA", 60, at("20:00"))["late"] is False
+    assert views.us_chart(conn, "AAAA", 60, at("20:00", date(2026, 12, 24)))["late"]
+    assert views.us_chart(conn, "ZZZZ", 60, at("08:00")) is None
+
+
+def test_watch_gets_bars_only_when_they_change(conn, watcher, fake):
+    fake.us_bars["NAS", "AAAA"] = candles(date(2026, 12, 22), 150)
+    watcher("10:00").step()
+    assert not bars_asked(fake)                          # 국내 장중에는 잔고만 한 번
+    watcher("20:00").step()
+    first = len(bars_asked(fake))
+    assert first and views.us_chart(conn, "AAAA", 60, at("20:00"))["as_of"] == "2026-12-22"
+    watcher("20:10").step()
+    assert len(bars_asked(fake)) == first                # 장이 열리기 전에는 달라질 것이 없다
+    fake.us_bars["NAS", "AAAA"][D] = (100, 103, 99, 102, 500)
+    watcher("23:40").step()
+    c = views.us_chart(conn, "AAAA", 60, at("23:40"))
+    assert c["price"]["price"] == 102 and c["bars"][-1]["live"]
+    watcher("06:20", date(2026, 12, 24)).step()
+    assert not views.us_chart(conn, "AAAA", 60, at("06:20", date(2026, 12, 24)))["bars"][-1]["live"]
+
+
+def test_one_missing_symbol_does_not_stop_the_others(conn, watcher, fake):
+    fake.hold_us("BBBB", 1, 10, 11)
+    fake.us_bars["AMS", "BBBB"] = candles(date(2026, 12, 22), 30)
+    w = watcher("20:00")
+    w.step()
+    assert w.us_failures == 0 and us.view(conn) and not conn.execute("SELECT 1 FROM alert_log").fetchone()
+    assert [r["symbol"] for r in conn.execute("SELECT symbol FROM us_bars")] == ["BBBB"]
+    assert views.us_chart(conn, "AAAA", 60, at("20:00"))["bars"] == []
+
+
+def test_chart_api_and_search(conn, watcher, fake, settings):
+    from contextlib import contextmanager
+
+    @contextmanager
+    def connect():
+        yield conn
+    fake.hold_us("BRK/B", 0.2, 400, 410)
+    fake.us_bars["NYS", "BRK/B"] = candles(date(2026, 12, 22), 80)
+    watcher("20:00").step()
+    client = TestClient(create_app(settings, connect), base_url="http://localhost")
+    r = client.get("/api/us/chart", params={"symbol": "BRK/B", "days": 60})
+    assert r.status_code == 200 and r.json()["forecast"]["status"] == "NONE" and len(r.json()["bars"]) == 60
+    assert client.get("/api/us/chart", params={"symbol": "ZZZZ"}).status_code == 404
+    assert client.get("/api/us/chart", params={"symbol": "a b;"}).status_code == 422
+    found = client.get("/api/symbols").json()
+    assert [(f["symbol"], f["us"]) for f in found] == [("000010", False), ("AAAA", True), ("BRK/B", True)]
+    assert [f["symbol"] for f in client.get("/api/symbols", params={"q": "brk"}).json()] == ["BRK/B"]
+
+
 def test_doctor_keeps_symbols_and_amounts_out(conn, mine, fake, http_kw, capsys):
     fake.hold_us("AAAA", 0.5, 200, 77.77)
+    fake.us_bars["NAS", "AAPL"] = candles(D, 20)
     doctor.run(mine, conn, D, http_kw)
     out = capsys.readouterr().out
     saved = next(mine.state_dir.rglob("한투_미국_주식.json")).read_text(encoding="utf-8")
-    assert "✓ 한투 미국 주식" in out and '"MINI": 1' in saved and '"fractional": 1' in saved
+    assert "✓ 한투 미국 주식" in out and "✓ 한투 미국 일봉" in out and '"MINI": 1' in saved and '"fractional": 1' in saved
     for word in ("AAAA", "77.77", US_ACCOUNT[:8]):
         assert word not in out + saved

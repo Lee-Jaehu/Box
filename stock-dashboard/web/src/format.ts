@@ -1,4 +1,9 @@
 export const won = (v: number) => Math.round(v).toLocaleString('ko-KR')
+export const usd = (v: number) => `$${v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+/** 차트의 돈 표시. axis는 자리가 좁은 눈금, full은 문장 안 */
+export type Money = { axis: (v: number) => string; full: (v: number) => string }
+export const WON: Money = { axis: v => won(v), full: v => `${won(v)}원` }
+export const USD: Money = { axis: usd, full: usd }
 export const signed = (v: number) => (v > 0 ? '+' : v < 0 ? '−' : '') + won(Math.abs(v))
 export const pct = (v: number, digits = 2) => {
   const t = (Math.abs(v) * 100).toFixed(digits)

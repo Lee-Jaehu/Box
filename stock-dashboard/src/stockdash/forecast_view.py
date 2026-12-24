@@ -124,11 +124,14 @@ def brief(conn, now: datetime) -> dict | None:
 
 
 # ───────────── S7 종목 ─────────────
+EMPTY = {"status": "NONE", "why": None, "date": None, "prob": None, "base": None, "exp": None, "rank": None, "total": None,
+         "last_day": None, "path": [], "range_kind": None, "reasons": [], "rest": None, "past": [], "past_need": MIN_PAST,
+         "candidate": False, "cap": None}
+
+
 def stock(conn, now: datetime, symbol: str, closes: dict[date, float]) -> dict:
     """closes: 화면과 같은 수정종가. 예측 범위는 '전일 종가 대비'로 저장해 두어 권리락 뒤에도 맞는다."""
-    out = {"status": "NONE", "why": None, "date": None, "prob": None, "base": None, "exp": None, "rank": None, "total": None,
-           "last_day": None, "path": [], "range_kind": None, "reasons": [], "rest": None, "past": [], "past_need": MIN_PAST,
-           "candidate": False, "cap": None}
+    out = dict(EMPTY)
     run = latest(conn)
     if not run:
         return out

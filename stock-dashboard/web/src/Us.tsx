@@ -1,13 +1,13 @@
 import type { Us } from './api'
 import { LineChart } from './charts'
-import { hm, md, mdk, pct, signed, tone, won } from './format'
+import { hm, md, mdk, pct, signed, tone, usd, won } from './format'
 import { Term } from './terms'
 import { Card, Kpi, Table, Tag } from './ui'
 
 const KIND = { MINI: '미니스탁', STOCK: '일반 계좌' } as const
-const usd = (v: number) => `$${v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
-const shares = (v: number) => `${v.toLocaleString('ko-KR', { maximumFractionDigits: 6 })}주`
-const kind = (v: number | null) => (!v ? '' : v > 0 ? 'r' : 'b')
+export const usLink = (symbol: string) => `#/stock/us/${encodeURIComponent(symbol)}`
+export const shares = (v: number) => `${v.toLocaleString('ko-KR', { maximumFractionDigits: 6 })}주`
+export const kind = (v: number | null) => (!v ? '' : v > 0 ? 'r' : 'b')
 
 /** S1: 미국 주식 한 줄 */
 export function UsLine({ us, total }: { us: Us; total: number | null }) {
@@ -33,7 +33,7 @@ export function UsStocks({ us }: { us: Us }) {
     {us.rows.length ? <div className="scroll"><table className="list">
       <thead><tr><th>종목</th><th className="wide">수량</th><th>지금 가격</th><th className="wide">달러 수익률</th><th className="wide">평가금액</th><th>손익</th></tr></thead>
       <tbody>{us.rows.map(r => <tr key={r.kind + r.symbol}>
-        <th>{r.name} <small>{r.symbol}, {KIND[r.kind]}</small></th>
+        <th><a href={usLink(r.symbol)}>{r.name}</a> <small>{r.symbol}, {KIND[r.kind]}</small></th>
         <td className="wide">{shares(r.qty)}</td><td>{usd(r.price)}</td>
         <td className="wide"><span className={tone(r.pct)}>{r.pct === null ? '−' : pct(r.pct)}</span></td><td className="wide">{won(r.value_krw)}원</td>
         <td>{r.pnl_krw === null ? '−' : <b className={tone(r.pnl_krw)}>{signed(r.pnl_krw)}원</b>}</td></tr>)}</tbody>

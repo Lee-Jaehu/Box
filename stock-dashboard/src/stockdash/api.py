@@ -20,6 +20,7 @@ from .costs import load_costs
 log = logging.getLogger("stockdash")
 DIST = ROOT / "web" / "dist"
 SYMBOL = r"^[0-9A-Z]{6}$"
+US_SYMBOL = r"^[0-9A-Z./-]{1,16}$"      # BRK/B 같은 종목이 있어 주소가 아니라 조건으로 받는다
 TOUCH = ("INSERT INTO quote_watch (symbol, touched_at) VALUES (%s, now()) "
          "ON CONFLICT (symbol) DO UPDATE SET touched_at = EXCLUDED.touched_at")
 
@@ -101,6 +102,12 @@ def create_app(settings: Settings, connect=None, dist=DIST) -> FastAPI:
             raise HTTPException(404, "그런 종목이 없어요")
         c.execute(TOUCH, (symbol,))
         return out | {"forecast": forecast_view.stock(c, clock(c)[0], symbol, out.pop("closes"))}
+
+    @app.get("/api/us/chart")
+    def us_chart(c: Conn, symbol: Annotated[str, Query(pattern=US_SYMBOL)], days: Days = 60):
+        if (out := views.us_chart(c, symbol, days, clock(c)[0])) is None:
+            raise HTTPException(404, "미국 주식은 보유한 종목만 볼 수 있어요")
+        return out | {"forecast": forecast_view.EMPTY}
 
     @app.get("/api/market")
     def market(c: Conn, days: Days = 60):

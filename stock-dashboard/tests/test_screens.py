@@ -396,6 +396,8 @@ def test_init_db_twice_and_upgrade(conn):
     assert db.init_schema(conn) == ["004_observe.sql"]
     conn.execute("DROP TABLE us_daily")
     assert db.init_schema(conn) == ["005_us.sql"]
+    conn.execute("DROP TABLE us_bars")
+    assert db.init_schema(conn) == ["006_us_bars.sql"]
 
 
 def test_model_page_before_any_trial(client, conn):

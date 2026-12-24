@@ -23,8 +23,8 @@ CLOSED = {date(2025, 10, 3), date(2025, 10, 6), date(2025, 10, 7), date(2025, 10
 # 이름, 어제 종가, 오늘 등락, 수량, 평단
 HELD = [("D", 8570, -50, 118, 8430), ("C", 23350, -250, 41, 23950), ("B", 53200, 200, 19, 51900)]
 # 미국 주식. 이름, 구분, 수량, 산 가격(달러), 지금 가격, 산 때의 환율. 환율과 가격은 모두 지어낸 값이다
-US_HELD = [("A", "MINI", 1.284173, 212.40, 241.85, 1391.0), ("B", "MINI", 0.602911, 428.10, 402.36, 1452.0),
-           ("C", "MINI", 3.018264, 58.72, 60.05, 1437.0), ("D", "STOCK", 2, 131.50, 139.20, 1405.0)]
+US_HELD = [("A", "MINI", 1.284173, 241.85, 0.018, 1391.0), ("B", "MINI", 0.602911, 402.36, 0.015, 1452.0),
+           ("C", "MINI", 3.018264, 60.05, 0.022, 1437.0), ("D", "STOCK", 2, 139.20, 0.012, 1405.0)]
 CASH = 2_077_940
 SEED = 5_000_000
 
@@ -157,18 +157,40 @@ def _account(conn, rng, days) -> None:
         account.save_day(conn, d, a, datetime.combine(d, time(15, 41), KST))
 
 
+def _us_walk(rng, days, last, vol) -> list[dict]:
+    """끝 값이 last인 달러 일봉"""
+    logs = [0.0]
+    for _ in days[1:]:
+        logs.append(logs[-1] + rng.gauss(0.0006, vol))
+    out, prev = [], None
+    for d, v in zip(days, logs, strict=True):
+        c = round(last * math.exp(v - logs[-1]), 2)
+        o = round((prev or c) * (1 + rng.gauss(0, vol / 4)), 2)
+        hi, lo = (round(f(o, c) * (1 + s * abs(rng.gauss(0, vol / 3))), 2) for f, s in ((max, 1), (min, -1)))
+        volume = int(rng.lognormvariate(0, 0.35) * 4e8 / c * (3 if rng.random() < 0.03 else 1))
+        out.append({"trade_date": d, "open": o, "high": hi, "low": lo, "close": c, "volume": volume})
+        prev = c
+    return out
+
+
 def _us(conn, rng) -> None:
     """미국 주식 40일. 종목을 하나씩 사 모은 것처럼 만든다. 저장은 진짜 코드가 한다."""
     at = NOW.replace(hour=8, minute=47)
+    end = us.day_of(at)
+    days = [d for i in range(520, -1, -1) if (d := end - timedelta(days=i)).weekday() < 5]
+    bars = {name: _us_walk(rng, days, last, vol) for name, _, _, last, vol, _ in US_HELD}
+    close = {name: {b["trade_date"]: b["close"] for b in rows} for name, rows in bars.items()}
+    for name, rows in bars.items():
+        us.save_bars(conn, f"DEMO{name}", "NAS", rows, at)
     ats = [t for i in range(56, -1, -1) if us.day_of(t := at - timedelta(days=i)) == t.astimezone(us.NEW_YORK).date()]
     for n, t in enumerate(ats):
         left = 1 - n / (len(ats) - 1)      # 처음 1, 마지막 0
         rate = 1418.0 + 26 * math.sin(5 * left) * left
         rows = []
-        for i, (name, kind, qty, buy, price, bought) in enumerate(US_HELD):
+        for i, (name, kind, qty, _, _, bought) in enumerate(US_HELD):
             if n < i * 9:
                 continue
-            p = round(price + (buy - price) * left + price * rng.gauss(0, 0.012) * (n < len(ats) - 1), 2)
+            p, buy = close[name][us.day_of(t)], close[name][us.day_of(ats[i * 9])]
             rows.append({"pdno": f"DEMO{name}", "prdt_name": f"가상 미국 {name}", "ccld_qty_smtl1": str(qty), "buy_crcy_cd": "USD",
                          "ovrs_now_pric1": str(p), "bass_exrt": f"{rate:.2f}", "frcr_evlu_amt2": f"{qty * p:.6f}",
                          "frcr_pchs_amt": f"{qty * buy:.6f}", "pchs_rmnd_wcrc_amt": f"{qty * buy * bought:.0f}", "kind": kind})
