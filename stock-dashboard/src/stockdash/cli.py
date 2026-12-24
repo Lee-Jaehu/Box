@@ -15,8 +15,11 @@ from .watch import Watcher
 
 DAILY = {"morning": "06:30 토큰과 달력", "prep": "07:30 거래 제한과 공시",
          "official": "13:30 어제 공식 시세", "evening": "20:30 당일 시세와 공시"}
+FORECAST = {"predict": "21:00 내일 예측 저장", "lock": "07:50 예측 잠그고 해시를 메일로",
+            "score": "13:50 어제 예측 다시 계산, 5거래일 지난 예측 채점"}
 # 묶음마다 성공해야 하는 작업. 휴장일에도 도는 것과 거래일에만 도는 것을 나눈다
-EXPECTED = ["token", "calendar", "master", "disclosures", "prices_evening", "index", "corp_actions", "breadth"]
+EXPECTED = ["token", "calendar", "master", "disclosures", "prices_evening", "index", "corp_actions", "breadth", "lock",
+            "recheck", "score", "predict"]
 FLOWS = {"입금": "DEPOSIT", "출금": "WITHDRAW", "배당": "DIVIDEND", "이자": "INTEREST"}
 
 
@@ -28,7 +31,7 @@ def main(argv: list[str] | None = None) -> int:
     b = sub.add_parser("backfill", help="과거 자료 받기. 끊기면 다시 실행해 이어 간다")
     b.add_argument("--from", dest="start", type=date.fromisoformat, default=FIRST_DAY)
     b.add_argument("--max-calls", type=int, default=9000, help="오늘 쓸 공공데이터 호출 수")
-    for name, text in DAILY.items():
+    for name, text in {**DAILY, **FORECAST}.items():
         sub.add_parser(name, help=text)
     sub.add_parser("status", help="오늘 작업과 남은 문제")
     v = sub.add_parser("verify", help="1단계를 끝내도 되는지 확인")
@@ -102,6 +105,9 @@ def _run(args, settings, conn) -> bool:
         return doctor.run(settings, conn, c.today)
     if args.cmd in DAILY:
         return getattr(c, args.cmd)()
+    if args.cmd in FORECAST:
+        from .model import observe
+        return getattr(observe, args.cmd)(c)
     if args.cmd == "backfill":
         return c.backfill(args.start, args.max_calls)
     if args.cmd == "status":

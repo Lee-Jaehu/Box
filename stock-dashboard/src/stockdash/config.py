@@ -46,6 +46,11 @@ class Settings:
     dart_key: str | None = field(default=None, repr=False)
     kis_account: str | None = field(default=None, repr=False)   # 12345678-01
     costs_file: Path = ROOT / "config" / "costs.toml"
+    mail_host: str | None = None
+    mail_port: int = 465
+    mail_user: str | None = field(default=None, repr=False)
+    mail_password: str | None = field(default=None, repr=False)
+    mail_to: str | None = field(default=None, repr=False)       # 없으면 mail_user에게 보낸다
 
     def __post_init__(self):
         if self.kis_env not in KIS_BASE:
@@ -62,9 +67,14 @@ class Settings:
         return value
 
     @property
+    def mail_ready(self) -> bool:
+        return bool(self.mail_host and self.mail_user and self.mail_password)
+
+    @property
     def secrets(self) -> list[str]:
         account = [self.kis_account, self.kis_account[:8]] if self.kis_account else []
-        return [s for s in (self.kis_app_key, self.kis_app_secret, self.data_go_kr_key, self.dart_key, *account) if s]
+        return [s for s in (self.kis_app_key, self.kis_app_secret, self.data_go_kr_key, self.dart_key, *account,
+                            self.mail_password, self.mail_user, self.mail_to) if s]
 
 
 def load_settings() -> Settings:
@@ -80,6 +90,11 @@ def load_settings() -> Settings:
         dart_key=_secret("DART_KEY"),
         kis_account=_secret("KIS_ACCOUNT"),
         costs_file=Path(os.environ.get("STOCKDASH_COSTS_FILE", ROOT / "config" / "costs.toml")),
+        mail_host=os.environ.get("MAIL_HOST", "").strip() or None,
+        mail_port=int(os.environ.get("MAIL_PORT", "465")),
+        mail_user=_secret("MAIL_USER"),
+        mail_password=_secret("MAIL_PASSWORD"),
+        mail_to=_secret("MAIL_TO"),
     )
 
 

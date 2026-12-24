@@ -360,6 +360,13 @@ def test_demo_fills_only_an_empty_db(conn, settings, client, capsys):
     assert s["demo"] and s["todo"] == [] and s["session"] and s["diff"] == 0
     assert a["account"]["total"] == 5_045_000 and a["account"]["today"] == -12_350
     assert a["performance"]["unexplained"] == [] and a["market"]["mood"]
+    assert a["signals"]["current"] and 0 < len(a["signals"]["rows"]) <= 3
+    sig, card = client.get("/api/signals").json(), client.get("/api/scorecard").json()
+    assert {r["status"] for r in sig["rows"]} == {"ok", "over", "out"} and sig["rows"][0]["size"]["qty"] > 0
+    old = client.get(f"/api/signals?date={sig['dates'][10]}").json()
+    assert not old["current"] and all(r["net"] is not None and r["price"] is None for r in old["rows"])
+    assert card["progress"]["missing"] == card["progress"]["wrong"] == [] and card["live"]["days"] == 32
+    assert client.get("/api/scorecard?version=없음").json()["version"] == card["version"]
     m = client.get("/api/model").json()
     assert m["status"] == "PASSED" and all(c["ok"] for c in m["shown"]["checks"]) and len(m["shown"]["checks"]) == 7
     assert m["shown"]["sharpe"] > m["need"] and [t["passed"] for t in m["trials"]].count(True) == 1
@@ -383,6 +390,10 @@ def test_init_db_twice_and_upgrade(conn):
     assert db.init_schema(conn) == ["002_screens.sql"]
     conn.execute("DROP TABLE model_check, trial_data, trial_verdict")
     assert db.init_schema(conn) == ["003_model.sql"]
+    conn.execute("DROP TABLE prediction_check, score_day, prediction_reason, prediction_run")
+    conn.execute("DROP FUNCTION forbid_after_lock, digest_guard CASCADE")
+    conn.execute("DROP TRIGGER no_delete ON prediction_digest; DROP TRIGGER no_truncate ON prediction_digest")
+    assert db.init_schema(conn) == ["004_observe.sql"]
 
 
 def test_model_page_before_any_trial(client, conn):

@@ -51,6 +51,7 @@ def recipe(kind: str, info: str) -> dict:
                  "slippage": SLIPPAGE, "fee": FEE, "value_share": VALUE_SHARE,
                  "stages": {k: asdict(v) for k, v in STAGES.items()}},
         "universe": {"days": features.MIN_DAYS, "value": features.MIN_VALUE, "close": features.MIN_CLOSE},
+        "judge": judge.RULES,
     }
 
 

@@ -1,5 +1,5 @@
 import { Fragment } from 'react'
-import type { Account, Bar, Holding, StockChart, Week } from './api'
+import type { Account, Bar, Holding, Range, StockChart, Week } from './api'
 import { md, mdk, pct, signed, won } from './format'
 import { Term, useWord } from './terms'
 import { Sized } from './ui'
@@ -33,14 +33,24 @@ function Candle({ b, x, w, y }: { b: Bar; x: number; w: number; y: (v: number) =
   </>
 }
 
-/** S7 3번: 일봉, 이동평균, 거래량, 공시와 권리락 */
-export function PriceChart({ data }: { data: StockChart }) {
+const span = (r: Range) => `예측 범위 ${won(r.q10)}~${won(r.q90)}`
+
+export const PriceLegend = ({ f }: { f: StockChart['forecast'] }) => <div className="lg">
+  <span><i style={{ borderColor: REF }} />20일 평균</span><span><i style={{ borderColor: MUT }} />60일 평균</span>
+  <span><i className="box" style={{ background: '#5C5D70' }} /><Term id="vol" /></span>
+  {f.path.length > 0 && <span><i className="box" style={{ background: f.range_kind === 'SIMPLE' ? '#DCDCE8' : '#DDD8F8' }} />앞으로 5거래일 예측 범위, 선은 가운데 값</span>}
+</div>
+
+/** S7 3번: 일봉, 이동평균, 거래량, 공시와 권리락. 오른쪽에 앞으로 5거래일의 예측 범위. S2에서는 매수 상한선도 그린다 */
+export function PriceChart({ data, cap }: { data: StockChart; cap?: number | null }) {
   const word = useWord()
-  const { bars } = data, n = bars.length, H = 420, top = 12, bottom = 300, vTop = 334, vH = 52
+  const { bars, forecast: f } = data, n = bars.length, H = 420, top = 12, bottom = 300, vTop = 334, vH = 52
   return <Sized height={H} label={`${data.name}의 일봉과 20일, 60일 평균`}>{W => {
-    const right = 64, pw = W - right, cw = pw / n, bw = Math.max(1, Math.min(14, cw * 0.62))
+    // 예측은 마지막으로 본 종가에서 시작한다. 오늘 봉이 이미 있으면 첫날은 그 자리다
+    const from = f.path.length ? bars.findIndex(b => b.d === f.last_day) : -1, ahead = from < 0 ? [] : f.path
+    const right = 64, pw = W - right, slots = Math.max(n, from + 1 + ahead.length), cw = pw / slots, bw = Math.max(1, Math.min(14, cw * 0.62))
     const x = (i: number) => (i + 0.5) * cw
-    const all = bars.flatMap(b => [b.h ?? b.c, b.l ?? b.c, ...[b.ma20, b.ma60].filter(v => v != null)])
+    const all = bars.flatMap(b => [b.h ?? b.c, b.l ?? b.c, ...[b.ma20, b.ma60].filter(v => v != null)]).concat(ahead.flatMap(r => [r.q10, r.q90]), cap ? [cap] : [])
     const lo0 = Math.min(...all), hi0 = Math.max(...all), pad = (hi0 - lo0) * 0.05 || 1
     const lo = lo0 - pad, hi = hi0 + pad, y = (v: number) => top + (hi - v) / (hi - lo) * (bottom - top)
     const vm = Math.max(1, ...bars.map(b => b.v)), index = new Map(bars.map((b, i) => [b.d, i]))
@@ -54,7 +64,7 @@ export function PriceChart({ data }: { data: StockChart }) {
       m.lines.push(`${md(e.d)} ${e.text}`)
       marks.set(i, m)
     }
-    const last = bars[n - 1]!, step = Math.max(1, Math.ceil(n / Math.floor(pw / 76)))
+    const last = bars[n - 1]!, step = Math.max(1, Math.ceil(slots / Math.floor(pw / 76)))
     let used = -Infinity
     // 교차가 잦으면 이름이 겹친다. 들어갈 자리가 있는 것만 적고 나머지는 동그라미와 설명으로 둔다
     let end = -Infinity
@@ -66,8 +76,17 @@ export function PriceChart({ data }: { data: StockChart }) {
       return [{ ...c, x: x(i), mid: left + w / 2, fits }]
     })
     return <>
-      {ticks(lo, hi, 6).map(v => <Fragment key={v}><line x1={0} x2={pw} y1={y(v)} y2={y(v)} stroke={GRID} /><text x={pw + 8} y={y(v) + 4}>{won(v)}</text></Fragment>)}
+      {ticks(lo, hi, 6).map(v => <Fragment key={v}><line x1={0} x2={pw} y1={y(v)} y2={y(v)} stroke={GRID} />{Math.abs(y(v) - y(last.c)) > 17 && <text x={pw + 8} y={y(v) + 4}>{won(v)}</text>}</Fragment>)}
       <line x1={0} x2={pw} y1={vTop + vH} y2={vTop + vH} stroke="#C4C5D4" />
+      {ahead.length > 0 && (() => {
+        const start: [number, number] = [x(from), y(bars[from]!.c)], at = (k: 'q10' | 'q50' | 'q90') => ahead.map((r, i): [number, number] => [x(from + 1 + i), y(r[k])])
+        const color = f.range_kind === 'SIMPLE' ? '#DCDCE8' : '#DDD8F8'
+        return <>
+          <path d={path([start, ...at('q90'), ...at('q10').reverse()]) + 'Z'} fill={color} />
+          <path d={path([start, ...at('q50')])} fill="none" stroke={f.range_kind === 'SIMPLE' ? '#5C5D70' : ME} strokeWidth={2} />
+        </>
+      })()}
+      {cap && <><line x1={0} x2={pw} y1={y(cap)} y2={y(cap)} stroke={REF} strokeWidth={1.8} /><text x={4} y={y(cap) - 6} className="k">매수 상한 {won(cap)}</text></>}
       {bars.map((b, i) => <Fragment key={b.d}>
         <Candle b={b} x={x(i)} w={bw} y={y} />
         <rect x={x(i) - bw / 2} y={vTop + vH - b.v / vm * vH} width={bw} height={b.v / vm * vH} fill={b.burst ? '#5C5D70' : '#B9BACB'} />
@@ -77,8 +96,10 @@ export function PriceChart({ data }: { data: StockChart }) {
       <text x={0} y={vTop - 6}>거래량</text>
       <rect x={pw + 3} y={y(last.c) - 10} width={right - 3} height={20} rx={3} fill={INK} />
       <text x={pw + 8} y={y(last.c) + 4} className="inv">{won(last.c)}</text>
-      {bars.map((b, i) => i % step === 0 && i <= n - step / 2 && <text key={b.d} x={Math.max(14, x(i))} y={H - 12} textAnchor="middle">{md(b.d)}</text>)}
-      {bars.map((b, i) => <Hit key={b.d} x={x(i) - cw / 2} y={0} w={cw} h={vTop + vH} tip={barTip(b, b.burst ? ` (${word('vol')})` : '')} />)}
+      {bars.map((b, i) => i % step === 0 && i <= n - step / 2 && <text key={b.d} x={Math.max(18, x(i))} y={H - 12} textAnchor="middle">{md(b.d)}</text>)}
+      {bars.map((b, i) => <Hit key={b.d} x={x(i) - cw / 2} y={0} w={cw} h={vTop + vH} tip={barTip(b, (b.burst ? ` (${word('vol')})` : '') + (i > from && from >= 0 && ahead[i - from - 1] ? `\n${span(ahead[i - from - 1]!)}` : ''))} />)}
+      {ahead.map((r, i) => from + 1 + i >= n && <Hit key={i} x={x(from + 1 + i) - cw / 2} y={0} w={cw} h={vTop + vH}
+        tip={`${r.d ? mdk(r.d) : `${i + 1}거래일째`}, ${i + 1}거래일째 종가\n${span(r)}\n가운데 ${won(r.q50)}`} />)}
       {[...marks].sort((a, b) => a[0] - b[0]).map(([i, m]) => {
         const b = bars[i]!, yy = Math.min(bottom - 20, y(b.l ?? b.c) + 8), label = x(i) - used > 40
         if (label) used = x(i)
@@ -119,9 +140,9 @@ export function MiniChart({ h }: { h: Holding }) {
 }
 
 /** S1 5번: 막대는 나, 가로선은 코스피 */
-export function WeeklyChart({ weeks }: { weeks: Week[] }) {
+export function WeeklyChart({ weeks, who = '나' }: { weeks: Week[]; who?: string }) {
   const H = 236
-  return <Sized height={H} label="주별 수익, 나와 코스피">{W => {
+  return <Sized height={H} label={`주별 수익, ${who} vs 코스피`}>{W => {
     const vals = weeks.flatMap(w => [w.mine ?? 0, w.kospi ?? 0]).map(v => v * 100)
     const hi = Math.max(1, ...vals) * 1.1, lo = Math.min(-1, ...vals) * 1.1
     const y = (v: number) => 12 + (hi - v) / (hi - lo) * 164, left = 40, cw = (W - left) / weeks.length, bw = Math.min(28, cw * 0.5)
@@ -136,7 +157,7 @@ export function WeeklyChart({ weeks }: { weeks: Week[] }) {
           {beat && <circle cx={x} cy={188} r={5} fill="#A9DDBB" />}
           <text x={x} y={210} className="k" textAnchor="middle">{w.mine === null ? '확인' : pct(w.mine, W < 420 ? 1 : 2).replace('%', '')}</text>
           {(cw >= 44 || (weeks.length - 1 - i) % 2 === 0) && <text x={x} y={228} textAnchor="middle">{md(w.from)}</text>}
-          <Hit x={x - cw / 2} y={0} w={cw} h={H} tip={`${md(w.from)}~${md(w.to)}\n나 ${w.mine === null ? '모르는 돈이 있어 계산하지 않았어요' : pct(w.mine)}\n코스피 ${w.kospi === null ? '자료 없음' : pct(w.kospi)}${beat ? '\n코스피를 이겼어요' : ''}`} />
+          <Hit x={x - cw / 2} y={0} w={cw} h={H} tip={`${md(w.from)}~${md(w.to)}\n${who} ${w.mine === null ? '모르는 돈이 있어 계산하지 않았어요' : pct(w.mine)}\n코스피 ${w.kospi === null ? '자료 없음' : pct(w.kospi)}${beat ? '\n코스피를 이겼어요' : ''}`} />
         </Fragment>
       })}
     </>

@@ -4,7 +4,7 @@ import logging
 import os
 import re
 from collections.abc import Iterator
-from datetime import datetime
+from datetime import date, datetime
 from typing import Annotated
 
 import psycopg
@@ -13,13 +13,15 @@ from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from . import db, model_view, views
+from . import db, forecast_view, model_view, scorecard, views
 from .config import KST, ROOT, Settings
 from .costs import load_costs
 
 log = logging.getLogger("stockdash")
 DIST = ROOT / "web" / "dist"
 SYMBOL = r"^[0-9A-Z]{6}$"
+TOUCH = ("INSERT INTO quote_watch (symbol, touched_at) VALUES (%s, now()) "
+         "ON CONFLICT (symbol) DO UPDATE SET touched_at = EXCLUDED.touched_at")
 
 Days = Annotated[int, Query(ge=20, le=250)]
 
@@ -67,11 +69,26 @@ def create_app(settings: Settings, connect=None, dist=DIST) -> FastAPI:
 
     @app.get("/api/summary")
     def summary(c: Conn):
-        return {"market": views.market(c), "account": views.holdings(c, costs), "performance": views.performance(c)}
+        return {"market": views.market(c), "account": views.holdings(c, costs), "performance": views.performance(c),
+                "signals": forecast_view.brief(c, clock(c)[0])}
+
+    @app.get("/api/signals")
+    def signals(c: Conn, day: Annotated[date | None, Query(alias="date")] = None):
+        out = forecast_view.signals(c, clock(c)[0], day)
+        if out["current"]:                    # 살 후보의 현재가를 watch가 받아 오게 한다
+            with c.cursor() as cur:
+                cur.executemany(TOUCH, [(r["symbol"],) for r in out["rows"] if r["candidate"]])
+        return out
+
+    @app.get("/api/scorecard")
+    def score(c: Conn, version: Annotated[str | None, Query(max_length=20)] = None):
+        return scorecard.card(c, clock(c)[0], version)
 
     @app.get("/api/positions")
     def positions(c: Conn):
-        return {"account": views.holdings(c, costs), "performance": views.performance(c),
+        account = views.holdings(c, costs)
+        exp = forecast_view.expected(c, clock(c)[0], [r["symbol"] for r in account["rows"]]) if account else {}
+        return {"account": account, "performance": views.performance(c), "expected": exp,
                 "costs": {"fee": costs.fee, "tax": costs.tax, "slippage": costs.slippage}}
 
     @app.get("/api/symbols")
@@ -82,9 +99,8 @@ def create_app(settings: Settings, connect=None, dist=DIST) -> FastAPI:
     def chart(c: Conn, symbol: str, days: Days = 60):
         if not re.fullmatch(SYMBOL, symbol) or (out := views.chart(c, symbol, days)) is None:
             raise HTTPException(404, "그런 종목이 없어요")
-        c.execute("INSERT INTO quote_watch (symbol, touched_at) VALUES (%s, now()) "
-                  "ON CONFLICT (symbol) DO UPDATE SET touched_at = EXCLUDED.touched_at", (symbol,))
-        return out
+        c.execute(TOUCH, (symbol,))
+        return out | {"forecast": forecast_view.stock(c, clock(c)[0], symbol, out.pop("closes"))}
 
     @app.get("/api/market")
     def market(c: Conn, days: Days = 60):

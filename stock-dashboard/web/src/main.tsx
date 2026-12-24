@@ -1,16 +1,18 @@
 import { StrictMode, useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { usePoll, type Model, type Positions, type State, type Summary } from './api'
+import { usePoll, type Model, type Positions, type Scorecard, type State, type Summary } from './api'
 import { hm, md, won } from './format'
 import { Holdings } from './Holdings'
 import { Home } from './Home'
 import { ModelPage } from './Model'
+import { ScorecardPage } from './Scorecard'
+import { SignalsPage } from './Signals'
 import { PERIODS, Stock } from './Stock'
 import './style.css'
 import { DICT, VoiceContext, type Voice } from './terms'
 import { Tooltip } from './ui'
 
-const MENU = [['', '종합 현황'], [null, '매수 신호'], [null, '주문·원장'], ['holdings', '보유 종목'], ['stock', '종목·트렌드'], ['model', '예측 모델'], [null, '성적표']] as const
+const MENU = [['', '종합 현황'], ['signals', '매수 신호'], [null, '주문·원장'], ['holdings', '보유 종목'], ['stock', '종목·트렌드'], ['model', '예측 모델'], ['scorecard', '성적표']] as const
 
 const read = () => { const [page = '', arg] = location.hash.replace(/^#\/?/, '').split('/'); return { page, arg: arg && /^[0-9A-Z]{6}$/.test(arg) ? arg : null } }
 
@@ -31,13 +33,18 @@ function App() {
   }, [])
   const page = MENU.some(m => m[0] === route.page) ? route.page : ''
   const title = MENU.find(m => m[0] === page)![1]
-  useEffect(() => { document.title = `${title} | 내 주식 대시보드` }, [title])
+  useEffect(() => {
+    document.title = `${title} | 내 주식 대시보드`
+    document.querySelector('nav [aria-current]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  }, [title])
 
   const state = usePoll<State>('/api/state', 5)
   const summary = usePoll<Summary>(page === '' ? '/api/summary' : null, 10)
   const positions = usePoll<Positions>(page === 'holdings' ? '/api/positions' : null, 10)
   const model = usePoll<Model>(page === 'model' ? '/api/model' : null, 60)
-  const s = state.data, main = page === '' ? summary : page === 'holdings' ? positions : page === 'model' ? model : null
+  const [version, setVersion] = useState<string | null>(null)
+  const card = usePoll<Scorecard>(page === 'scorecard' ? `/api/scorecard${version ? `?version=${encodeURIComponent(version)}` : ''}` : null, 60)
+  const s = state.data, main = { '': summary, holdings: positions, model, scorecard: card }[page as string] ?? null
   const error = state.error ?? main?.error
 
   return <VoiceContext value={voice}>
@@ -67,6 +74,8 @@ function App() {
         {s && page === '' && summary.data && <Home data={summary.data} state={s} />}
         {s && page === 'holdings' && positions.data && <Holdings data={positions.data} state={s} />}
         {page === 'model' && model.data && <ModelPage data={model.data} />}
+        {s && page === 'signals' && <SignalsPage state={s} />}
+        {page === 'scorecard' && card.data && <ScorecardPage data={card.data} pick={setVersion} />}
         {s && page === 'stock' && <Stock symbol={route.arg} days={days} state={s} />}
         {!error && (!s || (main && !main.data)) && <p className="empty">불러오는 중이에요.</p>}
       </main>

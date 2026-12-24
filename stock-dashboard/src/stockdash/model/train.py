@@ -97,7 +97,8 @@ def _fit(kind, info, f, d: trials.Data, with_range: bool) -> dict:
     model = learn.Average([learn.fit_part(k, info, f, r, lab) for k in ("logit", "gbm")]) if kind == "avg" \
         else learn.fit_part(kind, info, f, r, lab)
     raw = {n: model.predict(r.X[f.pick(r, n)]) for n in ("fit", "calib")}
-    out = {"model": model, "calib": learn.calibrate_on(raw, f, r, lab)}
+    out = {"model": model, "calib": learn.calibrate_on(raw, f, r, lab),
+           "inputs": learn.input_ref(SETS[info], r.X[f.pick(r, "fit")], r.t[f.pick(r, "fit")])}
     if with_range:
         out["range"] = learn.fit_ranges(f, r, lab)
     return out

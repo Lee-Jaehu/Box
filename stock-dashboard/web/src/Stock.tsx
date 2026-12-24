@@ -1,7 +1,8 @@
 import { useEffect, useId, useState } from 'react'
 import { get, usePoll, type Found, type Market, type State, type StockChart } from './api'
-import { LineChart, PriceChart } from './charts'
+import { LineChart, PriceChart, PriceLegend } from './charts'
 import { eok, hm, josa, md, mdk, pct, tone, won } from './format'
+import { Past, Reasons } from './forecast'
 import { Mood } from './Home'
 import { Term } from './terms'
 import { Card, Kpi, Table, Tag } from './ui'
@@ -24,7 +25,7 @@ export function Stock({ symbol, days, state }: { symbol: string | null; days: nu
       {market.data && <MarketCard m={market.data} />}
       {c && <Events c={c} days={days} />}
     </div>
-    <p className="note">예측 범위, 지난 예측과 실제, 예측한 이유는 예측 모델이 검증을 통과하면 여기에 나와요.</p>
+    {c?.forecast.status === 'NONE' && <p className="note">예측 범위, 지난 예측과 실제, 예측한 이유는 예측 모델이 검증을 통과하면 여기에 나와요.</p>}
   </>
 }
 
@@ -32,6 +33,7 @@ function Detail({ c, days, state }: { c: StockChart; days: number; state: State 
   const p = c.price, diff20 = c.ret20 !== null && c.kospi20 !== null ? c.ret20 - c.kospi20 : null
   const today = p?.day === state.now.slice(0, 10)
   const has = (id: string) => c.labels.includes(id)
+  const f = c.forecast, end = f.path.at(-1), ok = f.status === 'OK'
   const place = c.range52 && p ? (p.price - c.range52.low) / (c.range52.high - c.range52.low || 1) * 100 : null
   return <>
     <section className="card"><div className="kpi">
@@ -39,10 +41,18 @@ function Detail({ c, days, state }: { c: StockChart; days: number; state: State 
         {p && <Tag kind={p.diff > 0 ? 'r' : p.diff < 0 ? 'b' : ''}>{p.diff > 0 ? '▲ ' : p.diff < 0 ? '▼ ' : ''}{won(Math.abs(p.diff))}원 ({pct(p.change)})</Tag>}</Kpi>
       <Kpi label="최근 20거래일" value={c.ret20 === null ? '−' : pct(c.ret20, 1)} tone={tone(c.ret20)}>
         <Tag>{diff20 === null ? '견줄 코스피 자료가 없어요' : `코스피보다 ${pct(diff20, 1).replace('%', '%p')}`}</Tag></Kpi>
-      <Kpi label={c.range52 && c.range52.days >= 240 ? '1년 가격 범위' : `${c.range52?.days ?? 0}거래일 가격 범위`} value={c.range52 ? `${won(c.range52.low)}~${won(c.range52.high)}원` : '−'}>
+      {ok && <>
+        <Kpi label={end?.d ? `${mdk(end.d)} 종가 예측 범위` : '5거래일째 예측 범위'} value={end ? `${won(end.q10)}~${won(end.q90)}원` : '−'}><Tag>{f.range_kind === 'SIMPLE' ? '과거 변동폭으로 그린 범위' : '10번 중 8번은 이 안'}</Tag></Kpi>
+        <Kpi label="비용을 넘길 확률" value={`${(f.prob! * 100).toFixed(1)}%`}><Tag>평소 {(f.base! * 100).toFixed(1)}%, {f.total!.toLocaleString('ko-KR')}종목 중 {f.rank!.toLocaleString('ko-KR')}번째</Tag></Kpi>
+      </>}
+      {!ok && <><Kpi label={c.range52 && c.range52.days >= 240 ? '1년 가격 범위' : `${c.range52?.days ?? 0}거래일 가격 범위`} value={c.range52 ? `${won(c.range52.low)}~${won(c.range52.high)}원` : '−'}>
         {place !== null && <span className="range" role="img" aria-label={`범위의 ${Math.round(place)}% 자리`}><i style={{ left: `${Math.max(0, Math.min(100, place))}%` }} /></span>}</Kpi>
-      <Kpi label="하루 평균 거래대금" value={c.value20 === null ? '−' : eok(c.value20)}><Tag>최근 20거래일</Tag></Kpi>
-    </div></section>
+      <Kpi label="하루 평균 거래대금" value={c.value20 === null ? '−' : eok(c.value20)}><Tag>최근 20거래일</Tag></Kpi></>}
+    </div>
+      {f.status === 'MISSING' && <p className="note">오늘 예측이 없어요. 마지막 예측은 {mdk(f.date!)}이에요.</p>}
+      {f.status === 'OUT' && <p className="note">예측 범위가 없는 종목이에요: {f.why}</p>}
+      {ok && <p className="note">{c.range52 && `${c.range52.days >= 240 ? '1년' : `${c.range52.days}거래일`} 가격 범위 ${won(c.range52.low)}~${won(c.range52.high)}원. `}{c.value20 !== null && `하루 평균 거래대금 ${eok(c.value20)} (최근 20거래일).`}</p>}
+    </section>
 
     <Card title="가격 추세" sub={`최근 ${PERIODS.find(([n]) => n === days)?.[1]}`}>
       <div className="chips">
@@ -55,14 +65,14 @@ function Detail({ c, days, state }: { c: StockChart; days: number; state: State 
         <span className="sub">{c.ma20 === null ? '20거래일이 모이면 평균을 보여드려요' : `20일 평균 ${won(c.ma20)}원${c.ma60 === null ? '' : `, 60일 평균 ${won(c.ma60)}원`}. ${mdk(c.as_of!)} 종가 기준이에요`}</span>
       </div>
       {c.bars.length > 1 ? <>
-        <div className="lg"><span><i style={{ borderColor: 'var(--ref)' }} />20일 평균</span><span><i style={{ borderColor: '#8E8FA6' }} />60일 평균</span>
-          <span><i className="box" style={{ background: '#5C5D70' }} /><Term id="vol" /></span></div>
+        <PriceLegend f={f} />
         <PriceChart data={c} />
         <p className="note">액면분할과 증자가 있으면 앞의 가격을 지금 기준으로 맞춰서 그려요. 그래서 그때 보던 가격과 다를 수 있어요.</p>
         <Table title="최근 20일 숫자로 보기" head={['날짜', '시가', '고가', '저가', '종가', '거래량']} rows={c.bars.slice(-20).reverse().map(b =>
           [md(b.d) + (b.live ? ' 지금' : ''), ...[b.o, b.h, b.l].map(v => v === null ? '−' : won(v)), won(b.c), won(b.v)])} />
       </> : <p className="empty">이 종목의 일봉이 없어요.</p>}
     </Card>
+    {f.status !== 'NONE' && <div className="g2"><Past f={f} />{ok && <Reasons f={f} />}</div>}
   </>
 }
 

@@ -25,13 +25,13 @@ def is_common_by_rule(symbol: str, name: str) -> bool:
             and not name.endswith("리츠") and "부동산투자회사" not in name and "인프라" not in name)
 
 
-def select(conn, last_day: date) -> pd.DataFrame:
+def select(conn, last_day: date, symbols: list[str] | None = None) -> pd.DataFrame:
     """last_day(D−1)까지 본 종목별 판정. reasons가 비어 있으면 대상이다."""
     days = [r["trade_date"] for r in conn.execute(
         "SELECT trade_date FROM trading_calendar WHERE is_open AND trade_date <= %s ORDER BY 1 DESC LIMIT %s",
         (last_day, MIN_DAYS + 20)).fetchall()]
     # 130일을 넘는지만 보면 되므로 전체를 읽지 않는다
-    df = load_prices(conn, last_day, since=days[-1])
+    df = load_prices(conn, last_day, since=days[-1], symbols=symbols)
     recent = df[df["trade_date"] >= pd.Timestamp(days[:VALUE_DAYS][-1])]
     last = df.groupby("symbol").tail(1).set_index("symbol")
     names = df.dropna(subset=["name"]).groupby("symbol")["name"].last()

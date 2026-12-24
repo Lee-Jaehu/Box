@@ -15,7 +15,7 @@ const RULES: Record<string, { name: string; how: string; now: (c: Check) => stri
   brier: { name: '평소 확률보다 정확', how: '확률 예측의 오차(Brier 점수)가 늘 같은 확률을 말하는 것보다 얼마나 작은지', now: c => signed(c.value), need: '0% 초과' },
   folds: { name: '예측이 통한 구간', how: '반기 8개 중 IC가 0보다 높은 구간의 비율', now: c => `${Math.round(c.value! * 100)}%`, need: '60% 이상' },
   dsr: { name: '운으로 볼 수 없는 정도 (DSR)', how: '실험 횟수, 기간, 수익의 치우침을 감안했을 때 진짜 실력일 확률', now: c => c.value!.toFixed(2), need: '0.95 이상' },
-  pbo: { name: '과최적화 확률 (PBO)', how: '기간의 절반에서 고른 1등이 나머지 절반에서 중간 아래로 떨어지는 비율', now: c => c.value!.toFixed(2), need: '0.05 이하' },
+  loss: { name: '다른 기간에 손해 볼 확률', how: '기간을 반으로 나누는 12,870가지 방법마다, 한쪽에서 고른 1등이 나머지 절반에서 손해를 본 비율', now: c => `${(c.value! * 100).toFixed(1)}%`, need: '5% 이하' },
   trips: { name: '검증 구간 사고판 횟수', how: '사고 다시 판 것을 한 번으로 셈', now: c => `${c.value!.toLocaleString('ko-KR')}번`, need: '100번 이상' },
   slip2: { name: '슬리피지 두 배일 때 평균 수익', how: '체결이 예상보다 두 배 불리해도 비용을 빼고 남는지', now: c => signed(c.value), need: '0% 초과' },
 }
@@ -56,14 +56,21 @@ function Before({ d }: { d: Model }) {
 function Result({ d, s }: { d: Model; s: Shown }) {
   const up = s.folds.filter(f => f.ic > 0).length, bad = s.folds.filter(f => f.ic <= 0)
   const ok = s.checks.filter(c => c.ok).length, high = Math.max(...s.influence.map(x => x.share), s.rest.share)
-  const short = s.sharpe < d.need!
+  const short = s.sharpe < d.need!, live = d.live && d.live.days >= 20 ? d.live : null, off = live !== null && live.days >= 60 && live.ic! <= 0
+  const deciles = live?.deciles.length ? live.deciles : s.deciles
   const text = (n: string) => `20${n.slice(2, 4)}년 ${n.endsWith('H1') ? '상' : '하'}반기`
   return <>
     <section className="card"><div className="kpi">
+      {live ? <>
+        <Kpi label={`실제 IC, 최근 ${live.days}거래일`} value={ic(live.ic!)}><Tag>{off ? '요즘은 예측이 맞지 않아요' : `검증 때 ${ic(s.ic)}`}</Tag></Kpi>
+        <Kpi label="평소 확률로 찍기보다" value={`${(Math.abs(live.gain!) * 100).toFixed(2)}% ${live.gain! > 0 ? '나음' : '못함'}`}><Tag>{live.gain_err !== null && Math.abs(live.gain!) < live.gain_err ? '아직 차이를 알 수 없어요' : `검증 때 ${(s.brier_gain * 100).toFixed(2)}%`}</Tag></Kpi>
+        <Kpi label="예측 범위에 들어온 비율" value={`${Math.round(live.cover! * 100)}%`}><Tag kind={live.cover! >= 0.75 && live.cover! <= 0.85 ? 'ok' : ''}>목표 80%, 75~85%{live.cover! >= 0.75 && live.cover! <= 0.85 ? ' 안쪽' : '를 벗어남'}</Tag></Kpi>
+      </> : <>
       <Kpi label="순위를 맞힌 정도 (IC)" value={ic(s.ic)}><Tag>검증 {ym(s.first)}~{ym(s.last)}</Tag></Kpi>
       <Kpi label="평소 확률로 찍기보다" value={`${(Math.abs(s.brier_gain) * 100).toFixed(Math.abs(s.brier_gain) < 0.001 ? 2 : 1)}% ${s.brier_gain > 0 ? '나음' : '못함'}`}><Tag>Brier 점수 기준</Tag></Kpi>
-      <Kpi label="예측 범위에 들어온 비율" value={d.range ? `${Math.round(d.range.cover * 100)}%` : '없음'}>{d.range && <Tag kind={d.range.ok ? 'ok' : ''}>{d.range.ok ? '목표 80%, 75~85% 안쪽' : d.range.better ? '75~85% 밖이라 단순한 범위 사용' : '단순한 범위보다 못해 쓰지 않음'}</Tag>}</Kpi>
-      <Kpi label="한 번 사고팔 때 평균" value={signed(s.trip_mean)}><Tag>{s.win_rate === null ? '사고판 적 없음' : `비용 뺀 값, 이익 비율 ${Math.round(s.win_rate * 100)}%`}</Tag></Kpi>
+      <Kpi label="예측 범위에 들어온 비율" value={d.range ? `${Math.round(d.range.cover * 100)}%` : '없음'}>{d.range && <Tag kind={d.range.ok ? 'ok' : ''}>{d.range.ok ? '목표 80%, 75~85% 안쪽' : d.range.better ? '75~85% 밖이라 단순한 범위 사용' : '단순한 범위보다 못해 쓰지 않음'}</Tag>}</Kpi></>}
+      {d.live ? <Kpi label="학습 때와 다른 입력" value={`${d.live.odd.length}개`}><Tag>{d.live.odd.length ? d.live.odd.map(o => o.label).join(', ') : `${+d.live.odd_date.slice(5, 7)}월 ${+d.live.odd_date.slice(8, 10)}일 예측`}</Tag></Kpi> :
+      <Kpi label="한 번 사고팔 때 평균" value={signed(s.trip_mean)}><Tag>{s.win_rate === null ? '사고판 적 없음' : `비용 뺀 값, 이익 비율 ${Math.round(s.win_rate * 100)}%`}</Tag></Kpi>}
     </div></section>
     <div className="g2">
       <Card title="검증 구간별 예측력" sub="막대는 반기마다의 IC, 가로선은 평균">
@@ -74,8 +81,9 @@ function Result({ d, s }: { d: Model; s: Shown }) {
       <Card title="검증 통과 조건" sub={`${s.checks.length}개 중 ${ok}개 통과`}>
         <Conditions head={['조건', '지금', '기준', '결과']} rows={s.checks.map(c => {
           const r = RULES[c.id]!
-          return { key: c.id, name: r.name, how: c.id === 'pbo' ? `${r.how}. 1등이 나머지 절반에서 손해 본 비율은 ${Math.round(d.loss! * 100)}%예요` : r.how, cells: [c.value === null ? '없음' : r.now(c), r.need], ok: c.ok }
+          return { key: c.id, name: r.name, how: c.id === 'loss' ? `${r.how}. 중간 아래로 떨어진 비율(PBO)은 ${(d.pbo! * 100).toFixed(1)}%예요` : r.how, cells: [c.value === null ? '없음' : r.now(c), r.need], ok: c.ok }
         })} />
+        {d.live && s.win_rate !== null && <p className="note">검증 때 한 번 사고팔아 비용을 빼고 평균 {signed(s.trip_mean)}, 이익으로 끝난 비율은 {Math.round(s.win_rate * 100)}%였어요.</p>}
       </Card>
       <Card title="실험 횟수" sub={`${d.registered}번 중 ${d.done}번 사용`}>
         <NeedChart curve={d.curve} n={d.registered} sharpe={s.sharpe} name={d.status === 'PASSED' ? '이 모델' : `${s.no}번 실험`} />
@@ -83,9 +91,9 @@ function Result({ d, s }: { d: Model; s: Shown }) {
         <Trials d={d} />
       </Card>
       <Card title="확률이 맞는 정도" sub="예측 확률 vs 실제 비율">
-        <CalibrationChart rows={s.deciles} />
-        <p className="note">점이 대각선에 가까울수록 확률을 믿을 수 있어요. 검증 기간의 대상 종목 전체를 확률 순으로 10묶음으로 나눴고, 세로줄은 오차예요.</p>
-        <Table title="묶음별로 보기" head={['예측', '실제', '오차', '건수']} rows={s.deciles.map(x => [`${(x.pred * 100).toFixed(1)}%`, `${(x.real * 100).toFixed(1)}%`, `±${(x.se * 196).toFixed(1)}%p`, x.n.toLocaleString('ko-KR')])} />
+        <CalibrationChart rows={deciles} />
+        <p className="note">점이 대각선에 가까울수록 확률을 믿을 수 있어요. {live ? `실제로 저장한 ${live.days}거래일 예측` : d.live ? '채점이 20거래일 모일 때까지는 검증 기간의 값이에요. 대상 종목 전체' : '검증 기간의 대상 종목 전체'}{live ? '을' : '를'} 확률 순으로 10묶음으로 나눴고, 세로줄은 오차예요.</p>
+        <Table title="묶음별로 보기" head={['예측', '실제', '오차', '건수']} rows={deciles.map(x => [`${(x.pred * 100).toFixed(1)}%`, `${(x.real * 100).toFixed(1)}%`, `±${(x.se * 196).toFixed(1)}%p`, x.n.toLocaleString('ko-KR')])} />
       </Card>
       <Card title="많이 참고하는 정보" sub="전체 영향에서 차지하는 비율">
         <div>{[...s.influence, { label: `나머지 ${s.rest.count}개`, how: '', share: s.rest.share }].map((x, i) =>

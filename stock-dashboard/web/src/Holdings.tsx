@@ -8,7 +8,7 @@ import { Card, Kpi, Row, Table, Tag } from './ui'
 const rate = (v: number) => `${+(v * 100).toFixed(3)}%`
 
 export function Holdings({ data, state }: { data: Positions; state: State }) {
-  const { account: a, performance: p, costs } = data
+  const { account: a, performance: p, costs, expected } = data
   if (!a) return <section className="card"><p className="empty">아직 받은 잔고가 없어요. stockdash watch를 켜면 여기에 나와요.</p></section>
   const day = dayWord(state, a.at)
   // 오늘 지금 값은 마감 기록에 아직 없으므로 끝에 붙인다
@@ -25,7 +25,7 @@ export function Holdings({ data, state }: { data: Positions; state: State }) {
       <Kpi label="비용 빼기 전 손익" value={`${signed(a.rows.reduce((s, h) => s + h.pnl, 0))}원`}><Tag>증권사가 준 값</Tag></Kpi>
     </div></section>
 
-    {a.rows.length ? <div className="g3">{a.rows.map(h => <HoldingCard key={h.symbol} h={h} day={day} />)}</div>
+    {a.rows.length ? <div className="g3">{a.rows.map(h => <HoldingCard key={h.symbol} h={h} day={day} exp={expected[h.symbol]} />)}</div>
       : <section className="card"><p className="empty">보유한 종목이 없어요.</p></section>}
 
     <div className="g2">
@@ -46,7 +46,7 @@ export function Holdings({ data, state }: { data: Positions; state: State }) {
   </>
 }
 
-function HoldingCard({ h, day }: { h: Holding; day: string }) {
+function HoldingCard({ h, day, exp }: { h: Holding; day: string; exp: number | undefined }) {
   const word = useWord()
   const own = (id: string) => h.labels.includes(id)
   return <Card title={<a href={`#/stock/${h.symbol}`}>{h.name}</a>} sub={<>{won(h.qty)}주{h.days !== null && `, ${h.days}일째`}</>}>
@@ -67,6 +67,7 @@ function HoldingCard({ h, day }: { h: Holding; day: string }) {
       <Row label={<Term id="even" />}>{h.even_pct === null ? '−' : h.even_pct > 0 ? `${pct(h.even_pct, 1)} 남음` : '이미 넘음'}</Row>
       {h.stop && <Row label={<><Term id="stop" />까지</>}>{pct(h.stop / h.price - 1, 1)}</Row>}
       <Row label={<Term id="avg" />}>{won(h.avg)}원</Row>
+      {exp !== undefined && <Row label="앞으로 5일 기대">{pct(exp)}</Row>}
     </div>
   </Card>
 }

@@ -25,7 +25,7 @@ def connect(dsn: str) -> psycopg.Connection:
 
 # (파일, 그 파일이 만드는 표). 표가 있으면 이미 적용한 것이다
 SCHEMAS = [("schema.sql", "price_raw"), ("002_screens.sql", "account_now"),
-           ("003_model.sql", "model_check")]
+           ("003_model.sql", "model_check"), ("004_observe.sql", "prediction_run")]
 
 
 def init_schema(conn) -> list[str]:

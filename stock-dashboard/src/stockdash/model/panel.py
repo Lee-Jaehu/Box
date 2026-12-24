@@ -35,8 +35,11 @@ class Panel:
                        index={k: v[:t + 1] for k, v in self.index.items()}, disclosures=d[d["day"] <= t + 1])
 
 
-def load(conn, last: date, since: date = date(2020, 1, 1), known_at: datetime | None = None) -> Panel:
-    p = {"since": since, "last": last, "k": known_at}
+def load(conn, last: date, since: date = date(2020, 1, 1), known_at: datetime | None = None,
+         final_prices: bool = False) -> Panel:
+    """known_at까지 받은 자료만 쓴다. final_prices면 시세만은 나중에 확정된 값으로 읽는다(다음 날 다시 계산할 때)."""
+    prices_at = None if final_prices else known_at
+    p = {"since": since, "last": last, "k": prices_at}
     seen = conn.execute("SELECT min(trade_date) AS first, array_agg(DISTINCT symbol) AS symbols FROM price_raw "
                         "WHERE trade_date BETWEEN %(since)s AND %(last)s "
                         "AND (%(k)s::timestamptz IS NULL OR received_at <= %(k)s)", p).fetchone()
@@ -49,7 +52,7 @@ def load(conn, last: date, since: date = date(2020, 1, 1), known_at: datetime | 
     f["present"] = np.zeros((len(days), len(symbols)))
     rule: dict[tuple, bool] = {}
     for year in range(first.year, last.year + 1):       # 한 번에 읽으면 메모리를 6GB 넘게 쓴다
-        df = load_prices(conn, min(last, date(year, 12, 31)), since=max(first, date(year, 1, 1)), known_at=known_at)
+        df = load_prices(conn, min(last, date(year, 12, 31)), since=max(first, date(year, 1, 1)), known_at=prices_at)
         row, col = days.get_indexer(df["trade_date"]), np.searchsorted(symbols, df["symbol"].to_numpy(dtype=str))
         if (row < 0).any():
             raise ValueError(f"달력에는 휴장인데 시세가 있는 날이 있습니다: {df['trade_date'][row < 0].min():%Y-%m-%d}")

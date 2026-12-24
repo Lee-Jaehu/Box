@@ -5,7 +5,7 @@ from . import features, trials
 CHECK_TEXT = {"LEAK": "미래 정보가 섞이지 않음", "SHUFFLE": "가짜 정답은 맞히지 못함", "REPEAT": "두 번 학습해도 같음",
               "RULE": "확률 50% 이상 종목 수", "RANGE": "가격 범위 모델이 단순한 범위보다 나음"}
 JUDGE_TEXT = {"ic": "예측력 (IC, t ≥ 2)", "brier": "확률이 평소 확률보다 정확", "folds": "구간 60% 이상에서 IC 양수",
-              "dsr": "DSR ≥ 0.95", "pbo": "PBO ≤ 0.05", "trips": "왕복 100건 이상", "slip2": "슬리피지 두 배에서도 평균 이익"}
+              "dsr": "DSR ≥ 0.95", "loss": "나머지 절반에서 손해 볼 확률 ≤ 5%", "trips": "왕복 100건 이상", "slip2": "슬리피지 두 배에서도 평균 이익"}
 TECH_TEXT = {"input": "입력 누락 없음", "repeat": "두 번 학습해도 같음", "file": "파일 확인", "like": "이전 모델과 비슷한 순위"}
 
 
@@ -47,7 +47,7 @@ def show_trials(conn) -> bool:
           f"(연 샤프 {s['sharpe']:.2f}, 필요 {j['need']:.2f})")
     for c in s["checks"]:
         _line(c["ok"], JUDGE_TEXT[c["id"]], "" if c["value"] is None else f"{c['value']:.4g}")
-    print(f"참고: 고른 실험이 나머지 절반에서 손해 볼 확률 {j['loss']:.1%}")
+    print(f"참고: 고른 실험이 나머지 절반에서 중간 아래로 갈 확률(PBO) {j['pbo']:.1%}")
     m = next(r["metrics"] for r in rows if r["trial_no"] == j["shown"])
     if m["trip_mean"] is not None:
         print(f"참고: 왕복 평균 {m['trip_mean']:+.3%}, 상장폐지를 0원으로 보면 {m['trip_mean_zero']:+.3%}")

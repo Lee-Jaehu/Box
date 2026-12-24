@@ -1,6 +1,7 @@
 import type { Market, State, Summary } from './api'
 import { HoldingBars, WeeklyChart } from './charts'
 import { md, mdk, pct, signed, tone, won } from './format'
+import { nowTag } from './Signals'
 import { Term } from './terms'
 import { Card, Kpi, Table, Tag } from './ui'
 
@@ -50,6 +51,8 @@ export function Home({ data, state }: { data: Summary; state: State }) {
       <ul className="todo">{state.todo.map((t, i) => <li key={i}><b>{t.title}</b><span>{t.text}</span></li>)}</ul>
     </Card> : <section className="card slim"><i className="dot" /><b>확인할 것이 없어요</b><span className="sub">자료 받기, 잔고 합계, 거래 제한이 모두 정상이에요</span></section>}
 
+    {data.signals && <Brief b={data.signals} />}
+
     <div className="g2">
       <Card title="주별 수익" sub="나 vs 코스피" right={<span className="sub">세로 막대는 나, 가로선은 코스피</span>}>
         {p.weekly.length ? <>
@@ -61,6 +64,18 @@ export function Home({ data, state }: { data: Summary; state: State }) {
         {a?.rows.length ? <HoldingBars account={a} /> : <p className="empty">{a ? '보유한 종목이 없어요.' : '잔고를 받으면 보여드려요.'}</p>}
       </Card>
     </div>
-    <p className="note">승인할 주문, 오늘의 신호, 안전 한도, 자동 단계는 예측과 주문 기능이 생기면 여기에 나와요.</p>
+    <p className="note">{data.signals ? '승인할 주문, 안전 한도, 자동 단계는 주문 기능이 생기면' : '오늘의 신호는 예측 모델이 검증을 통과하면, 승인할 주문과 안전 한도는 주문 기능이 생기면'} 여기에 나와요.</p>
   </>
+}
+
+function Brief({ b }: { b: Summary['signals'] & {} }) {
+  const day = b.checks.find(c => c.id === 'days')!
+  return <Card title={b.current ? `${mdk(b.date)} 신호 ${b.count}개` : '오늘의 신호'} sub={b.stage === 'OBSERVE' ? `관찰 ${day.value}거래일째, 주문하지 않아요` : undefined}
+    right={<a className="more" href="#/signals">자세히</a>}>
+    {!b.current ? <p className="empty">오늘 예측이 없어요. 마지막 예측은 {mdk(b.date)}이에요.</p>
+      : b.no_buy ? <p className="empty">새로 사지 않는 날이에요. 이유: {b.no_buy}</p>
+      : b.rows.length ? <ul className="sig">{b.rows.map(r => <li key={r.symbol}><a href={`#/stock/${r.symbol}`}>{r.name}</a>
+        <span>확률 <b>{(r.prob * 100).toFixed(0)}%</b> (평소 {(b.base! * 100).toFixed(0)}%)</span><span>매수 상한 <b>{won(r.cap!)}원</b></span>{nowTag(r, true)}</li>)}</ul>
+      : <p className="empty">비용을 넘길 만한 종목이 없어요.</p>}
+  </Card>
 }

@@ -8,7 +8,7 @@ import lightgbm as lgb
 import numpy as np
 
 from .dataset import Fold, Labels, day_weights
-from .features import NAMES, SETS, Rows
+from .features import MARKET, NAMES, SETS, Rows
 from .rules import COST, HORIZON
 
 SEEDS = (7, 17, 27, 37, 47)
@@ -47,6 +47,11 @@ class Logistic:
         for i in range(0, len(X), 200_000):
             out[i:i + 200_000] = self._design(X[i:i + 200_000]) @ self.coef + self.intercept
         return sigmoid(out)
+
+    def explain(self, X: np.ndarray) -> np.ndarray:
+        """행마다 정보 하나하나가 점수(로그 승산)를 움직인 양. 순위와 시장 값의 가운데(0)를 기준으로 본다."""
+        part, k = self._design(X) * self.coef, len(self.columns)
+        return part[:, :k] + part[:, k:]
 
     def influence(self, X: np.ndarray) -> np.ndarray:
         d = self._design(X)
@@ -88,6 +93,10 @@ class Trees:
         x = self._x(X)
         return np.mean([b.predict(x, num_threads=_ENGINE["num_threads"]) for b in self.boosters], axis=0)
 
+    def explain(self, X: np.ndarray) -> np.ndarray:
+        x = self._x(X)
+        return np.mean([b.predict(x, pred_contrib=True)[:, :-1] for b in self.boosters], axis=0)
+
     def influence(self, X: np.ndarray) -> np.ndarray:
         x = self._x(X)
         return np.mean([np.abs(b.predict(x, pred_contrib=True)[:, :-1]).mean(axis=0) for b in self.boosters], axis=0)
@@ -123,6 +132,9 @@ class Average:
     def predict(self, X):
         return np.mean([p.predict(X) for p in self.parts], axis=0)
 
+    def explain(self, X):
+        return np.mean([p.explain(X) for p in self.parts], axis=0)
+
     def influence(self, X):
         shares = [p.influence(X) for p in self.parts]
         return np.mean([s / max(s.sum(), 1e-12) for s in shares], axis=0)
@@ -142,6 +154,78 @@ class Calibration:
 
     def exp_net(self, raw: np.ndarray, vol: np.ndarray) -> np.ndarray:
         return vol * np.sqrt(HORIZON) * (self.c0 + self.c * (logit(raw) - self.m)) - COST
+
+
+def reasons(columns: list[str], phi: np.ndarray, raw: np.ndarray, c: Calibration, top: int = 5) -> list[tuple[list, float]]:
+    """행마다 확률을 평소보다 가장 크게 움직인 정보와 나머지. 모두 더하면 (확률 − 평소 확률)이 된다."""
+    z = c.b * (logit(raw) - c.m)
+    gain = c.prob(raw) - c.base
+    near = np.abs(z) < 1e-9
+    per = np.where(near, c.base * (1 - c.base), gain / np.where(near, 1.0, z))     # 로그 승산 1만큼에 확률이 움직인 양
+    part = phi * (per * c.b)[:, None]
+    out = []
+    for row, g in zip(part, gain, strict=True):
+        best = np.argsort(-np.abs(row), kind="stable")[:top]
+        best = [i for i in best if row[i] != 0]
+        out.append(([[columns[i], float(row[i])] for i in best], float(g - row[best].sum())))
+    return out
+
+
+# ───────────── 입력이 학습 때와 다른지 ─────────────
+MAX_PSI = 0.25
+COUNTS = ("disc_cnt_5", "report_5")     # 공시가 몰리는 때마다 비율이 크게 움직여 PSI로는 날마다 걸린다
+
+
+@dataclass(frozen=True)
+class InputRef:
+    """학습 구간의 입력 분포. 종목마다 다른 값은 묶음별 비율로, 하루에 하나인 값은 최소와 최대로 남긴다."""
+    edges: dict[str, list[float]]
+    share: dict[str, list[float]]      # 묶음마다의 비율. 마지막은 빈 값
+    limits: dict[str, list[float]]
+
+    def odd(self, X: np.ndarray) -> dict[str, float | None]:
+        """크게 달라진 입력 → PSI. 하루에 하나인 값은 학습 때 하루하루의 범위를 벗어났는지만 보고 PSI는 비운다."""
+        out = {}
+        for name, edges in self.edges.items():
+            now = np.maximum(_shares(X[:, NAMES.index(name)], edges), 1e-4)
+            then = np.maximum(self.share[name], 1e-4)
+            psi = float(np.sum((now - then) * np.log(now / then)))
+            if psi > MAX_PSI:
+                out[name] = round(psi, 3)
+        for name, (low, high) in self.limits.items():
+            v = _daily(name, X)
+            if not low <= v <= high:                # 빈 값도 여기서 걸린다
+                out[name] = None
+        return out
+
+
+def _daily(name: str, X: np.ndarray) -> float:
+    """하루치 X에서 구한 값 하나. 시장 값은 그대로, 공시는 있는 종목의 비율이다."""
+    v = X[:, NAMES.index(name)]
+    return float(v[0]) if name in MARKET else float(np.mean(v > (0 if name == "report_5" else v.min())))
+
+
+def _shares(v: np.ndarray, edges: list[float]) -> np.ndarray:
+    known = v[~np.isnan(v)]
+    count = np.bincount(np.searchsorted(edges, known, side="left"), minlength=len(edges) + 1)
+    return np.append(count, len(v) - len(known)) / len(v)
+
+
+def input_ref(columns: list[str], X: np.ndarray, t: np.ndarray) -> InputRef:
+    """t: 행마다의 거래일 번호"""
+    days = [X[t == d] for d in np.unique(t)]
+    edges, share, limits = {}, {}, {}
+    for name in columns:
+        v = X[:, NAMES.index(name)]
+        if name in MARKET or name in COUNTS:
+            every = [_daily(name, x) for x in days]
+            limits[name] = [float(np.nanmin(every)), float(np.nanmax(every))]
+            continue
+        # 0과 1뿐인 값은 끊는 점이 겹치므로 하나만 남긴다. 최댓값에서 끊으면 빈 묶음이 생겨 뺀다
+        cut = np.unique(np.nanquantile(v, np.arange(1, 10) / 10, method="lower"))
+        edges[name] = [float(x) for x in cut if x < np.nanmax(v)]
+        share[name] = _shares(v, edges[name]).tolist()
+    return InputRef(edges, share, limits)
 
 
 def calibrate(raw_fit, y_fit, r_fit, w_fit, raw_cal, y_cal, r_cal, w_cal) -> Calibration:
@@ -253,6 +337,8 @@ def dump(model) -> dict:
         return {"kind": "avg", "parts": [dump(p) for p in model.parts]}
     if isinstance(model, RangeModel):
         return {"kind": "range", "trees": [dump(t) for t in model.trees], "widen": model.widen}
+    if isinstance(model, InputRef):
+        return {"kind": "inputs", **asdict(model)}
     return asdict(model)
 
 
@@ -266,6 +352,8 @@ def restore(d: dict):
         return Average([restore(p) for p in d["parts"]])
     if kind == "range":
         return RangeModel([restore(t) for t in d["trees"]], d["widen"])
+    if kind == "inputs":
+        return InputRef(d["edges"], d["share"], d["limits"])
     return Calibration(**d)
 
 

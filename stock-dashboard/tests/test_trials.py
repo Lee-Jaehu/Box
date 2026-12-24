@@ -7,44 +7,11 @@ from pathlib import Path
 import numpy as np
 import psycopg
 import pytest
-from synth import market
+from synth import HOURS, market, master, store
 
 from stockdash import cal, db, model_view, universe
-from stockdash.config import ROOT, load_hours
 from stockdash.model import features, learn, panel, report, train, trials
 from stockdash.prices import load_prices, with_factors
-
-HOURS = load_hours(ROOT / "config" / "market_hours.toml")
-
-
-def store(conn, p):
-    """가짜 시장을 수집한 것처럼 DB에 넣는다."""
-    first, last = p.days[0].date(), p.days[-1].date()
-    opened = {d.date() for d in p.days} | {p.next_day}
-    end = date(last.year + 1, 1, 31)
-    cal.save_days(conn, {d: d in opened or (d > p.next_day and d.weekday() < 5)
-                         for d in (first + timedelta(i) for i in range((end - first).days + 1))}, HOURS, "시험")
-    f, rows = p.f, []
-    for t, d in enumerate(p.days):
-        for i, s in enumerate(p.symbols):
-            if not f["present"][t, i]:
-                continue
-            c = int(f["close"][t, i])
-            o, h, lo = (0 if np.isnan(f[k][t, i]) else int(f[k][t, i]) for k in ("open", "high", "low"))
-            rows.append({"source": "DATA_GO_KR", "trade_date": d.date(), "symbol": s, "name": f"가상 {i}",
-                         "market": "KOSDAQ" if f["kosdaq"][t, i] else "KOSPI", "open": o, "high": max(h, o, c) if o else 0,
-                         "low": min(lo, o, c) if o else 0, "close": c, "diff": c - round(f["base"][t, i]),
-                         "volume": int(f["volume"][t, i]), "value": int(f["value"][t, i]),
-                         "shares": int(f["shares"][t, i]), "ex_code": None})
-    db.save_prices(conn, rows)
-    db.save_index(conn, [{"source": "KIS", "trade_date": d.date(), "index_code": k, "open": None,
-                          "close": round(float(v[t]), 2)} for k, v in p.index.items() for t, d in enumerate(p.days)])
-
-
-def master(i, **kw):
-    return {"symbol": f"{i:05}0", "isin": f"KR7{i:05}0003", "name": f"가상 {i}", "market": "KOSPI", "group_code": "ST",
-            "is_spac": False, "is_preferred": False, "is_halted": False, "is_delisting": False, "is_managed": False,
-            "warn_code": "00", "overheat_code": "0", "listed_on": date(2010, 1, 4)} | kw
 
 
 def test_panel_from_db(conn):
@@ -268,6 +235,15 @@ def test_changed_code_cannot_reuse_a_number(conn, monkeypatch, tmp_path):
     trials.register(conn)
     monkeypatch.setattr(learn, "LOGIT_C", 0.02)
     with pytest.raises(RuntimeError, match="1번 실험을 등록한 뒤"):
+        trials.run_all(conn, tmp_path)
+
+
+def test_criteria_are_fixed_at_registration(conn, monkeypatch, tmp_path):
+    """등록한 뒤 합격 기준을 바꾸면 실행되지 않는다."""
+    checks(conn)
+    trials.register(conn)
+    monkeypatch.setitem(trials.judge.RULES, "loss", 0.2)
+    with pytest.raises(RuntimeError, match="설정이 바뀌었습니다"):
         trials.run_all(conn, tmp_path)
 
 

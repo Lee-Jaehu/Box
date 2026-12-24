@@ -1,4 +1,4 @@
-"""키가 없어도 화면을 볼 수 있게 가짜 자료로 DB를 채운다. 빈 DB에만 넣고, 시각은 2027-01-14 09:12로 고정한다."""
+"""키가 없어도 화면을 볼 수 있게 가짜 자료로 DB를 채운다. 빈 DB에만 넣고, 시각은 2027-02-25 09:12로 고정한다."""
 
 import math
 import random
@@ -11,14 +11,15 @@ from .config import KST, Settings, load_hours
 from .jobs import Collector, breadth_of
 from .watch import save_quotes
 
-NOW = datetime(2027, 1, 14, 9, 12, tzinfo=KST)
+NOW = datetime(2027, 2, 25, 9, 12, tzinfo=KST)
 TODAY = NOW.date()
 START = date(2025, 10, 1)
 CLOSED = {date(2025, 10, 3), date(2025, 10, 6), date(2025, 10, 7), date(2025, 10, 8), date(2025, 10, 9),
           date(2025, 12, 25), date(2025, 12, 31), date(2026, 1, 1), date(2026, 2, 16), date(2026, 2, 17),
           date(2026, 2, 18), date(2026, 3, 2), date(2026, 5, 1), date(2026, 5, 5), date(2026, 5, 25), date(2026, 6, 3),
           date(2026, 8, 17), date(2026, 9, 24), date(2026, 9, 25), date(2026, 10, 5), date(2026, 10, 9),
-          date(2026, 12, 25), date(2026, 12, 31), date(2027, 1, 1)}
+          date(2026, 12, 25), date(2026, 12, 31), date(2027, 1, 1),
+          date(2027, 2, 8), date(2027, 2, 9), date(2027, 3, 1)}
 # 이름, 어제 종가, 오늘 등락, 수량, 평단
 HELD = [("D", 8570, -50, 118, 8430), ("C", 23350, -250, 41, 23950), ("B", 53200, 200, 19, 51900)]
 CASH = 2_077_940
@@ -67,7 +68,7 @@ def fill(conn, settings: Settings) -> None:
     rng = random.Random(7)
     with conn.transaction():
         conn.execute("INSERT INTO app_meta VALUES ('demo_now', %s)", (NOW.isoformat(),))
-        every = [START + timedelta(i) for i in range((date(2027, 1, 29) - START).days + 1)]
+        every = [START + timedelta(i) for i in range((date(2027, 3, 31) - START).days + 1)]
         cal.save_days(conn, {d: d.weekday() < 5 and d not in CLOSED for d in every},
                       load_hours(settings.hours_file), "예시")
         days = cal.open_days(conn, START, TODAY - timedelta(days=1))
@@ -109,6 +110,7 @@ def fill(conn, settings: Settings) -> None:
                                         "report_nm": title, "rcept_dt": day, "usable_from": cal.next_open(conn, day)}])
         _account(conn, rng, days)
         _model(conn)
+        _forecasts(conn, settings, [d for d in days if d.year == 2027] + [TODAY])
         for d in days[-60:]:
             db.save_breadth(conn, d, breadth_of(conn, d, days))
 
@@ -134,7 +136,7 @@ def _account(conn, rng, days) -> None:
     now = snapshot(held, CASH)
     account.save_now(conn, now, NOW - timedelta(seconds=4))
     # 지난 기록. 현금 변화는 모두 그날 사고판 금액으로 맞춘다
-    first = days.index(date(2026, 11, 26))
+    first = len(days) - 34
     path, v = [], SEED
     for _ in days[first:]:
         path.append(v)
@@ -193,6 +195,84 @@ def _model(conn) -> None:
         "seed, file_path, file_sha256, calibration, tech_checks) VALUES (%s, %s, '2023-12-04', '2026-12-01', '2027-01-04', "
         "'2027-06-30', '예시', '예시', 7, '예시', '예시', '{}', %s)",
         (f"{version}-2027H1", version, Jsonb([{"id": i, "ok": True} for i in ("input", "repeat", "file")])))
+
+
+class _Guess:
+    """지어낸 점수를 내놓는 가짜 모델. 저장, 후보 고르기, 채점은 진짜 코드가 한다."""
+
+    def __init__(self, columns: list[str], z):
+        import numpy as np
+        g = np.random.default_rng(len(z))
+        share = g.standard_exponential((len(z), len(columns))) * g.choice([1.0, 1.0, -0.6], (len(z), len(columns)))
+        self.phi = share / share.sum(axis=1, keepdims=True).clip(3) * z[:, None]
+        self.z = self.phi.sum(axis=1)
+
+    def predict(self, X):
+        return 1 / (1 + 2.718281828459045 ** -self.z)
+
+    def explain(self, X):
+        return self.phi
+
+
+class _Range:
+    """지어낸 가격 범위. 가운데를 종목마다 조금씩 옮긴다."""
+
+    def __init__(self, shift):
+        self.shift = shift
+
+    def predict(self, X, vol):
+        from .model import learn
+        q = learn.simple_range(vol)
+        return q + 0.15 * self.shift[:, None, None] * q[:, :, 2:]
+
+
+def _forecasts(conn, settings: Settings, days: list[date]) -> None:
+    """올해 첫 거래일부터 매일 저장하고 채점한 것처럼 만든다. 점수에는 실제 결과를 조금 섞어 IC가 0.04쯤 되게 한다."""
+    import numpy as np
+
+    from .model import features, learn, observe, panel
+    from .model.dataset import labels
+    from .model.features import SETS, Rows
+    m = observe.models_for(conn, TODAY)[0]
+    columns = SETS[m["recipe"]["info"]]
+    p = panel.load(conn, days[-2])
+    every = features.build(p)
+    real = labels(p, every).ret
+    g, first = np.random.default_rng(4), len(p.days) - len(days)
+    calib, inputs = learn.Calibration(0.43, 0.0, 1.0, 0.0, 0.42), learn.input_ref(columns, every.X, every.t)
+    for t in range(first, len(p.days)):
+        d = days[t - first]
+        last, now = p.days[t].date(), datetime.combine(p.days[t].date(), time(21, 1), KST) + timedelta(seconds=int(g.integers(5, 40)))
+        own = (every.t == t) & np.isfinite(every.vol)
+        r = Rows(every.t[own], every.col[own], every.X[own], every.vol[own])
+        ret = np.nan_to_num(real[own])
+        z = 0.11 * (0.06 * ret / (r.vol * 5 ** 0.5) + g.standard_normal(len(r.t)))
+        models = {"model": _Guess(columns, z), "calib": calib, "inputs": inputs, "range": _Range(g.uniform(-1, 1, len(r.t)))}
+        x = observe.compute(conn, m, models, p.upto(t), r, d, now)
+        observe.save(conn, m, x, learn.reasons(columns, models["model"].phi, x.raw, calib), d, last, now, now, 1.0)
+        c = Collector(conn, settings, now=lambda d=d: datetime.combine(d, time(7, 50, 4), KST))
+        observe._lock(c)
+        conn.execute("UPDATE prediction_digest SET emailed_at = locked_at WHERE trade_date = %s", (d,))
+        if d == TODAY:
+            continue
+        conn.execute("INSERT INTO prediction_check (trade_date, version, same, digest_ok, detail, at) VALUES (%s, %s, true, true, %s, %s)",
+                     (d, m["version"], Jsonb({"max_prob_diff": 0, "gone": [], "new": [], "changed": {}}),
+                      datetime.combine(d, time(13, 50), KST)))
+    c = Collector(conn, settings, now=lambda: NOW)
+    for run in conn.execute("SELECT * FROM prediction_run ORDER BY trade_date").fetchall()[:len(days) - 5]:
+        observe._score(c, run)
+    buys = conn.execute("SELECT p.symbol, f.base_close::int AS close, p.entry_cap::int AS cap FROM prediction p JOIN price_range_forecast f "
+                        "USING (trade_date, version, symbol) WHERE trade_date = %s AND horizon = 1 AND is_candidate ORDER BY rank",
+                        (TODAY,)).fetchall()
+    rows = []
+    for i, b in enumerate(buys):              # 둘째는 매수 상한을 넘긴 모습
+        price = _tick(b["cap"] * 1.006) if i == 1 else _tick(b["close"] * (1 + float(g.uniform(-0.008, 0.008))))
+        rows.append({"symbol": b["symbol"], "price": price, "base": b["close"], "open": b["close"], "high": max(price, b["close"]),
+                     "low": min(price, b["close"]), "volume": 30_000, "value": 30_000 * price})
+    save_quotes(conn, rows, TODAY, NOW - timedelta(seconds=4))
+    # 아침에 새로 걸린 거래 제한. 저장한 예측은 그대로 두고 화면에서만 뺀다
+    conn.execute("INSERT INTO restriction (symbol, checked_at, blocked, reasons, payload) VALUES (%s, %s, true, '{투자경고}', '{}')",
+                 (buys[4]["symbol"], datetime.combine(TODAY, time(7, 31), KST)))
 
 
 def check(conn) -> None:

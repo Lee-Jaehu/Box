@@ -409,6 +409,13 @@ def test_verdict():
         assert got["winner"] is None and got["shown"] == 3 and sum(not c["ok"] for c in got["trials"][3]["checks"]) == 1
     # 샤프 차이가 0.1 이내면 번호가 앞선 것
     twin = {**res, 2: {**res[3], "returns": (np.array(res[3]["returns"]) - 1e-5).tolist()}}
-    assert judge.judge(twin, 6)["winner"] in (2, None)
+    assert judge.judge(twin, 6)["winner"] == 2
+    # 여섯이 비슷하게 좋으면 PBO는 크지만 합격한다. 여섯 모두 실력이 없으면 떨어진다
+    common = np.random.default_rng(5).normal(0.0008, 0.005, 984)
+    good = {i: fake_result(0, 0, returns=(common + np.random.default_rng(i).normal(0, 0.002, 984)).tolist()) for i in range(1, 7)}
+    same = judge.judge(good, 6)
+    assert same["pbo"] > 0.05 and same["loss"] <= 0.05 and same["winner"]
+    none = judge.judge({i: fake_result(0.0, i) for i in range(1, 7)}, 6)
+    assert none["loss"] > 0.05 and none["winner"] is None
     need = [c["need"] for c in v["curve"]]
     assert need == sorted(need) and judge.judge(res, 500)["need"] > v["need"]

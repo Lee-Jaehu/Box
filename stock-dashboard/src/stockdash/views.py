@@ -2,11 +2,11 @@
 
 import json
 import math
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
 
 import pandas as pd
 
-from . import account, cal
+from . import account, cal, scorecard
 from .config import KST, ROOT
 from .costs import Costs
 from .prices import StaleData, adjust, load_prices
@@ -242,7 +242,7 @@ def chart(conn, symbol: str, days: int) -> dict | None:
     out = {"symbol": symbol, "name": name, "as_of": as_of.isoformat() if as_of else None, "bars": [], "labels": [],
            "crosses": [], "events": events(conn, symbol, days), "limits": restrictions(conn, [symbol]).get(symbol, []),
            "bursts20": 0, "ma20": None, "ma60": None, "ret20": None, "kospi20": None, "range52": None, "value20": None,
-           "price": None, "quote_at": None}
+           "price": None, "quote_at": None, "closes": {}}
     if len(df):
         _fill_chart(conn, out, df.reset_index(drop=True), days)
     if q:
@@ -263,6 +263,7 @@ def chart(conn, symbol: str, days: int) -> dict | None:
 def _fill_chart(conn, out: dict, df: pd.DataFrame, days: int) -> None:
     """이동평균과 용어는 종가로만 정한다. 장중 값으로 바뀌지 않는다."""
     done = df[~df["live"]]
+    out["closes"] = {t.date(): float(c) for t, c in zip(done["trade_date"], done["close"], strict=True)}
     ma20, ma60 = done["close"].rolling(20).mean(), done["close"].rolling(60).mean()
     burst = done["volume"] >= BURST * done["volume"].shift().rolling(20).mean()
     gap = ma20 - ma60
@@ -340,6 +341,7 @@ def state(conn, now: datetime, demo: bool) -> dict:
 JOB_NAMES = {"token": "접속 토큰", "calendar": "거래일 달력", "master": "종목 목록", "disclosures": "공시",
              "prices_official": "공식 시세", "prices_evening": "당일 시세", "index": "지수", "schedules": "권리 일정",
              "corp_actions": "권리 변동", "compare": "종가 비교", "breadth": "시장 요약", "account_close": "마감 잔고"}
+WORK_NAMES = {"predict": "내일 예측", "lock": "예측 잠그기", "recheck": "예측 다시 계산하기", "score": "예측 채점"}
 
 
 def todo(conn, now: datetime, acct: dict | None, stale: bool) -> list[dict]:
@@ -384,7 +386,32 @@ def todo(conn, now: datetime, acct: dict | None, stale: bool) -> list[dict]:
                           "WHERE run_date >= %s ORDER BY job, run_date, started_at DESC",
                           (now.date() - timedelta(days=1),)):
         if r["status"] == "FAILED" and not (r["detail"] or {}).get("not_ready"):
-            add(f"{JOB_NAMES.get(r['job'], r['job'])} 받기에 실패했어요", (r["detail"] or {}).get("error", "")[:160])
+            what = WORK_NAMES.get(r["job"]) or f"{JOB_NAMES.get(r['job'], r['job'])} 받기"
+            add(f"{what}에 실패했어요", (r["detail"] or {}).get("error", "")[:160])
+    _forecast_todo(conn, now, add)
     for w in cal.warnings(conn, now.date()):
         add("개장 시각을 확인해 주세요", w)
     return out
+
+
+def _forecast_todo(conn, now: datetime, add) -> None:
+    """예측이 빠질 것 같을 때, 재계산이 어긋났을 때"""
+    try:
+        today = now.date()
+        late = cal.get(conn, today)["is_open"] and now.time() >= time(21, 45)
+        d = cal.next_open(conn, today) if late else today if now.time() < scorecard.DEADLINE or cal.get(conn, today)["is_open"] else None
+    except cal.CalendarGap:
+        return
+    if d and cal.get(conn, d)["is_open"]:
+        done = {r["version"] for r in conn.execute("SELECT version FROM prediction_run WHERE trade_date = %s", (d,))}
+        left = now < datetime.combine(d, scorecard.DEADLINE, KST)
+        for m in scorecard.models_for(conn, d):
+            if m["version"] not in done:
+                add(f"{d:%-m월 %-d일} 예측이 없어요", f"{m['version']}: " + ("07:50 전에 stockdash predict를 실행하면 저장할 수 있어요" if left
+                    else "이미 07:50이 지나 이날은 관찰 기록에서 빠져요"))
+            if d > m["valid_to"]:
+                add("이번 반기 모델이 없어요", f"{m['version']}: 새로 사지 않고 있어요. stockdash train으로 다시 학습해 주세요")
+    for r in conn.execute("SELECT trade_date, version, same, digest_ok FROM prediction_check WHERE at >= %s AND "
+                          "(NOT same OR digest_ok = false) ORDER BY trade_date", (now - timedelta(days=2),)):
+        add(f"{r['trade_date']:%-m월 %-d일} 예측을 확인해 주세요", "저장한 예측이 잠근 뒤에 바뀌었어요" if r["digest_ok"] is False else
+            "확정 시세로 다시 계산하니 살 후보가 달라요. 성적표에서 볼 수 있어요")

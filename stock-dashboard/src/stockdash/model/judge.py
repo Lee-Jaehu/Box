@@ -10,7 +10,10 @@ YEAR = 252
 LAG = 10                       # Newey–West. 5일씩 겹친 자료는 4로 하면 t값이 20%쯤 크게 나온다
 EULER = 0.5772156649015329
 BLOCKS = 16
-MIN_T, MIN_FOLDS, MIN_DSR, MAX_PBO, MIN_TRIPS, NEAR = 2.0, 0.6, 0.95, 0.05, 100, 0.1
+MIN_T, MIN_FOLDS, MIN_DSR, MAX_LOSS, MIN_TRIPS, NEAR = 2.0, 0.6, 0.95, 0.05, 100, 0.1
+# 실험 설정에 함께 넣는다. 등록한 뒤 기준을 바꾸면 실험이 실행되지 않는다
+RULES = {"ic_t": MIN_T, "folds": MIN_FOLDS, "dsr": MIN_DSR, "loss": MAX_LOSS, "trips": MIN_TRIPS, "near": NEAR,
+         "blocks": BLOCKS, "lag": LAG}
 
 
 # ───────────── 예측력 ─────────────
@@ -99,7 +102,7 @@ def needed_sharpe(x: np.ndarray, sharpes: list[float], trials: int) -> float:
 
 def overfit(returns: np.ndarray, blocks: int = BLOCKS) -> tuple[float, float]:
     """(PBO, 손실 확률). (날 × 실험) 수익을 16개로 나눠, 절반에서 1등인 실험이 나머지 절반에서 중간 아래로 가는 비율과
-    손해를 보는 비율. 비슷하게 좋은 실험만 있으면 순위가 우연으로 갈려 PBO가 크게 나오므로 둘을 함께 남긴다."""
+    손해를 보는 비율. 합격 조건은 손실 확률이다. PBO는 비슷하게 좋은 실험만 있어도 순위가 우연으로 갈려 크게 나오므로 참고만 한다."""
     parts = np.array_split(returns, blocks)
     n = np.array([len(p) for p in parts], dtype=float)
     s1, s2 = np.array([p.sum(axis=0) for p in parts]), np.array([(p ** 2).sum(axis=0) for p in parts])
@@ -138,7 +141,7 @@ def judge(results: dict[int, dict], registered: int) -> dict:
             {"id": "brier", "value": 1 - m["brier"] / m["brier_base"], "need": 0.0, "ok": m["brier"] < m["brier_base"]},
             {"id": "folds", "value": up, "need": MIN_FOLDS, "ok": up >= MIN_FOLDS - 1e-9},
             {"id": "dsr", "value": dsr, "need": MIN_DSR, "ok": dsr >= MIN_DSR},
-            {"id": "pbo", "value": pbo, "need": MAX_PBO, "ok": pbo <= MAX_PBO},
+            {"id": "loss", "value": loss, "need": MAX_LOSS, "ok": loss <= MAX_LOSS},
             {"id": "trips", "value": m["trips"], "need": MIN_TRIPS, "ok": m["trips"] >= MIN_TRIPS},
             {"id": "slip2", "value": m["trip_mean_slip2"], "need": 0.0, "ok": (m["trip_mean_slip2"] or 0) > 0}]
         out[n] = {"sharpe": sharpes[n] * YEAR ** 0.5, "checks": checks, "passed": all(c["ok"] for c in checks)}
