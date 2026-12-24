@@ -4,6 +4,8 @@ import math
 import random
 from datetime import date, datetime, time, timedelta
 
+from psycopg.types.json import Jsonb
+
 from . import account, cal, db
 from .config import KST, Settings, load_hours
 from .jobs import Collector, breadth_of
@@ -106,6 +108,7 @@ def fill(conn, settings: Settings) -> None:
             db.save_disclosures(conn, [{"rcept_no": f"{day:%Y%m%d}{n:06}", "symbol": code(i), "corp_code": f"{i:08}",
                                         "report_nm": title, "rcept_dt": day, "usable_from": cal.next_open(conn, day)}])
         _account(conn, rng, days)
+        _model(conn)
         for d in days[-60:]:
             db.save_breadth(conn, d, breadth_of(conn, d, days))
 
@@ -146,6 +149,50 @@ def _account(conn, rng, days) -> None:
         before = cash
         a = {**snapshot([], cash, max(0, -move), max(0, move)), "total": total, "stock": total - cash}
         account.save_day(conn, d, a, datetime.combine(d, time(15, 41), KST))
+
+
+def _model(conn) -> None:
+    """S8용 가짜 실험 결과. 수익률과 IC는 지어낸 값이고, 판정만 진짜 코드로 한다."""
+    import numpy as np
+
+    from .model import features, judge, train, trials
+    g = np.random.default_rng(9)
+    for kind in ("LEAK", "SHUFFLE", "REPEAT", "RULE"):
+        trials.save_check(conn, kind, True, {}, "예시")
+    trials.save_check(conn, "RANGE", True, {"cover": 0.81, "loss": 0.0101, "loss_simple": 0.0106}, "예시")
+    trials.register(conn)
+    base = [0.052, 0.047, 0.061, -0.012, 0.038, 0.055, 0.049, 0.038]
+    halves = [f"{y}H{h}" for y in range(2023, 2027) for h in (1, 2)]
+    share = {"rel_ret_20": 14, "vol_20": 12, "value_surge": 10, "dist_ma20": 9, "ret_5": 8, "ln_mcap": 7}
+    common = g.standard_normal(984)
+    for no, (sr, k) in enumerate([(0.35, 0.45), (0.72, 0.6), (0.58, 0.7), (1.05, 0.85), (0.81, 0.75), (1.93, 1.0)], 1):
+        z = 0.6 * common + 0.8 * g.standard_normal(984)
+        names = features.SETS[trials.TRIALS[no - 1][1]]
+        left = [n for n in names if n not in share]
+        weight = {**{n: v for n, v in share.items() if n in names}, **{n: 40 / len(left) for n in left}}
+        ic = [round(v * k, 4) for v in base]
+        pred = np.linspace(0.402, 0.468, 10)
+        metrics = {
+            "ic": float(np.mean(ic)), "ic_t": 4.6 * k, "brier": 0.2451 * (1 - 0.003 * k), "brier_base": 0.2451,
+            "folds": [{"name": n, "ic": v, "days": 123} for n, v in zip(halves, ic, strict=True)],
+            "months": [{"m": f"{n[:4]}-{m + (6 if n[-1] == '2' else 0):02}", "ic": round(v + g.normal(0, 0.02), 4)}
+                       for n, v in zip(halves, ic, strict=True) for m in range(1, 7)],
+            "deciles": [{"pred": float(q), "real": float(0.432 + (q - 0.432) * 0.8 + g.normal(0, 0.004)), "n": 98_400,
+                         "se": 0.007} for q in pred],
+            "influence": [{"name": n, "share": v / sum(weight.values())} for n, v in sorted(weight.items(), key=lambda x: -x[1])],
+            "rows": 984_000, "first": "2023-01-02", "last": "2026-12-30",
+            "returns": (0.006 * ((z - z.mean()) / z.std(ddof=1) + sr / judge.YEAR ** 0.5)).round(9).tolist(),
+            "trips": 520 + 41 * no, "trip_mean": 0.0011 * sr, "win_rate": 0.45 + 0.01 * k, "hold_mean": 6.2,
+            "missed": {}, "reasons": {}, "trip_mean_slip2": 0.0011 * sr - 0.0007, "trip_mean_zero": 0.0011 * sr,
+            "small": {"sharpe": sr * 0.8, "trips": 300, "trip_mean": 0.001 * sr}}
+        conn.execute("INSERT INTO trial_result (trial_no, status, metrics) VALUES (%s, 'DONE', %s)", (no, Jsonb(metrics)))
+    trials.save_verdict(conn)
+    version = train.version_of(conn)["version"]
+    conn.execute(
+        "INSERT INTO model_artifact (model_id, version, fit_from, fit_to, valid_from, valid_to, data_hash, code_commit, "
+        "seed, file_path, file_sha256, calibration, tech_checks) VALUES (%s, %s, '2023-12-04', '2026-12-01', '2027-01-04', "
+        "'2027-06-30', '예시', '예시', 7, '예시', '예시', '{}', %s)",
+        (f"{version}-2027H1", version, Jsonb([{"id": i, "ok": True} for i in ("input", "repeat", "file")])))
 
 
 def check(conn) -> None:

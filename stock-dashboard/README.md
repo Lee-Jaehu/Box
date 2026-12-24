@@ -1,20 +1,20 @@
 # 국내 주식 대시보드
 
-개인용 국내 주식 대시보드입니다. 지금은 **2단계(데이터 수집과 조회 화면)**까지 있습니다. 이 코드에는 주문 기능이 없고, 증권사에는 조회 주소만 부릅니다.
+개인용 국내 주식 대시보드입니다. 지금은 **3단계(예측 모델 검증)**까지 있습니다. 예측 모델은 아직 실제 자료로 실험하지 않았으므로 매일의 예측은 나오지 않습니다. 이 코드에는 주문 기능이 없고, 증권사에는 조회 주소만 부릅니다.
 
 | 폴더 | 내용 |
 | --- | --- |
 | `docs/` | [기본설계서](docs/01_기본설계서.md), [상세설계서](docs/02_상세설계서.md), [화면 용어](docs/03_화면용어.md) |
-| `src/stockdash/` | 수집 프로그램과 화면용 API |
-| `web/` | 화면 S1 종합 현황, S4 보유 종목, S7 종목·트렌드 (React) |
+| `src/stockdash/` | 수집 프로그램과 화면용 API. `model/`에 특징, 학습, 백테스트, 판정 |
+| `web/` | 화면 S1 종합 현황, S4 보유 종목, S7 종목·트렌드, S8 예측 모델 (React) |
 | `db/` | PostgreSQL 스키마와 제약 시험 |
 | `screens/` | [화면 설계 그림](screens/대시보드_화면.html) S1·S4·S7·S8, 용어 원본(`terms.json`) |
-| `config/` | 개장·마감 시각(`market_hours.toml`), 수수료와 세금(`costs.toml`). 코드에는 이 값이 없다 |
+| `config/` | 개장·마감 시각(`market_hours.toml`), 수수료와 세금(`costs.toml`), 백테스트용 시기별 세율과 호가 단위(`market_rules.toml`). 코드에는 이 값이 없다 |
 | `deploy/` | 서버에서 시각에 맞춰 돌리는 systemd 파일 |
 
 ## 1. 설치
 
-Python 3.12 이상, PostgreSQL 16, Node.js 22가 필요합니다. 7년치 시세는 약 1.4GB입니다.
+Python 3.12 이상, PostgreSQL 16, Node.js 22가 필요합니다. 7년치 시세는 약 1.4GB이고, 모델 실험에는 메모리 8GB 이상을 권합니다. macOS에서는 LightGBM이 쓰는 `libomp`가 따로 필요합니다(`brew install libomp`).
 
 ```bash
 cd stock-dashboard
@@ -26,7 +26,7 @@ createdb stockdash
 
 ### 키 없이 먼저 보기
 
-예시 자료로 화면을 볼 수 있습니다. 종목, 가격, 잔고가 모두 가짜이고 화면 맨 위에 그렇게 적힙니다.
+예시 자료로 화면을 볼 수 있습니다. 종목, 가격, 잔고, 모델 성적이 모두 가짜이고 화면 맨 위에 그렇게 적힙니다.
 
 ```bash
 createdb stockdash_demo
@@ -57,7 +57,7 @@ set -a; . ~/.config/stockdash.env; set +a
 ## 3. 처음 한 번
 
 ```bash
-stockdash init-db     # 표 만들기. 1단계 때 만든 DB에서 다시 실행하면 새 표만 더해집니다
+stockdash init-db     # 표 만들기. 앞 단계 때 만든 DB에서 다시 실행하면 새 표만 더해집니다
 stockdash doctor      # 키와 접속을 출처마다 실제로 한 번씩 확인
 stockdash backfill    # 2020년부터 받기
 ```
@@ -106,7 +106,26 @@ stockdash check-app 5,045,000    # 장 마감 뒤 증권사 앱의 총평가금�
 
 화면을 고칠 때는 `stockdash web`을 켜 둔 채 `web/`에서 `npm run dev`를 실행합니다.
 
-## 6. 시험
+## 6. 예측 모델
+
+`backfill`이 끝난 뒤 순서대로 합니다. 결과를 보고 조건을 바꾸지 못하게 순서를 코드로 막아 두었습니다.
+
+```bash
+stockdash trials check       # 미래 정보, 가짜 정답, 재현, 매매 규칙 점검
+stockdash trials register    # 실험 6개의 번호 받기. 점검을 통과해야 된다
+stockdash trials run         # 6개를 실행하고 판정. 끊기면 다시 실행해 이어 간다
+stockdash trials show        # 결과. 화면은 http://127.0.0.1:8000/#/model
+stockdash train              # 합격한 방법으로 쓸 모델 학습. 합격한 실험이 없으면 거부한다
+```
+
+- **`run`은 2026년 하반기의 정답이 모두 나온 뒤에만 됩니다.** 2027년 1월 둘째 주의 공식 시세까지 필요합니다. 그 전에는 며칠까지 필요한지 알려주고 멈춥니다.
+- 처음 `run`할 때 자료를 고정합니다. 나중에 정정된 시세가 들어와도 여섯 실험은 같은 자료를 씁니다.
+- 성적은 여섯 개가 모두 끝난 뒤에 한꺼번에 나옵니다.
+- **합격한 실험이 없을 수 있습니다.** 그때는 조건을 낮추거나 실험을 더하지 않고, 조회 화면만 씁니다.
+- `train`은 1월과 7월 첫 거래일 전에 한 번씩 합니다. 새 모델이 기술 점검에 떨어지면 모델을 바꾸지 않습니다.
+- 학습한 파일은 `~/.local/state/stockdash/`의 `trials/`와 `models/`에 생깁니다. 저장소에 올리지 마세요.
+
+## 7. 시험
 
 ```bash
 createdb stockdash_test
@@ -115,7 +134,7 @@ TEST_DATABASE_URL="dbname=stockdash_test" pytest
 
 `TEST_DATABASE_URL`이 없으면 DB 시험은 건너뜁니다. 시험은 가짜 서버로 돌고 외부에 접속하지 않습니다.
 
-## 7. 아직 확인하지 못한 것
+## 8. 아직 확인하지 못한 것
 
 **실제 API는 아직 한 번도 불러 보지 않았습니다.** 개발 환경에 키가 없고 네트워크도 막혀 있어, 응답 모양은 [한국투자증권 공식 예제](https://github.com/koreainvestment/open-trading-api)와 공개 문서를 보고 맞췄습니다. `doctor`가 실패하면 그 줄부터 고쳐야 합니다. 특히 다음을 봐 주세요.
 

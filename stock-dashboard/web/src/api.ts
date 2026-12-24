@@ -27,6 +27,19 @@ export type State = { now: string; demo: boolean; market: string; session: boole
   account_age: number | null; stale: boolean; diff: number | null; todo: { title: string; text: string }[] }
 export type Found = { symbol: string; name: string; held: boolean }
 
+export type Check = { id: string; ok: boolean; value: number | null; need: number; t?: number }
+export type Shown = { no: number; sharpe: number; checks: Check[]; ic: number; ic_t: number; brier_gain: number
+  first: string; last: string; trips: number; trip_mean: number | null; win_rate: number | null; hold_mean: number | null
+  folds: { name: string; ic: number; days: number }[]; months: { m: string; ic: number }[]
+  deciles: { pred: number; real: number; n: number; se: number }[]
+  influence: { label: string; how: string; share: number }[]; rest: { count: number; share: number } }
+export type Model = { status: 'NONE' | 'RUNNING' | 'FAILED' | 'PASSED'; checks: { id: string; ok: boolean | null }[]
+  registered: number; done: number; need: number | null; curve: { n: number; need: number }[]; loss: number | null
+  shown: Shown | null; range: { ok: boolean; cover: number; better: boolean } | null
+  trials: { no: number; name: string; info: string; done: boolean; ic: number | null; sharpe: number | null; passed: boolean | null }[]
+  models: { id: string; fit_from: string; fit_to: string; valid_from: string; valid_to: string; checks: { id: string; ok: boolean }[] }[]
+  retrain_failed: { id: string; failed: string[] } | null }
+
 export type Loaded<T> = { data: T | null; error: string | null; path: string | null }
 
 export async function get<T>(path: string, signal?: AbortSignal): Promise<T> {

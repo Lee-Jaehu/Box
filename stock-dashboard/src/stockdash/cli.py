@@ -1,6 +1,7 @@
 """명령줄. `stockdash --help`"""
 
 import argparse
+import re
 import sys
 from datetime import date
 
@@ -50,6 +51,11 @@ def main(argv: list[str] | None = None) -> int:
     f.add_argument("--note", default="")
     k = sub.add_parser("check-app", help="증권사 앱의 총평가금액과 1원까지 같은지 확인")
     k.add_argument("total", type=lambda t: int(t.replace(",", "")), help="앱에 보이는 총평가금액")
+    t = sub.add_parser("trials", help="예측 모델 실험: 점검(check) → 등록(register) → 실행(run) → 결과(show)")
+    t.add_argument("step", choices=["check", "register", "run", "show"])
+    t.add_argument("--keep-rule", default="", help="확률 50%% 이상 종목이 많이 나와도 지금 매매 규칙을 쓰는 이유")
+    r = sub.add_parser("train", help="합격한 방법으로 쓸 모델 학습. 1월과 7월 첫 거래일 전에 한 번")
+    r.add_argument("half", nargs="?", help="예: 2027H1 (기본: 이번 반기, 6월과 12월에는 다음 반기)")
     args = p.parse_args(argv)
 
     try:
@@ -104,9 +110,39 @@ def _run(args, settings, conn) -> bool:
         return verify(conn, args.days)
     if args.cmd == "universe":
         return show_universe(conn, args.day)
+    if args.cmd == "trials":
+        return run_trials(conn, settings, args)
+    if args.cmd == "train":
+        return run_train(conn, settings, args.half or "", c.today)
     actions.decide(conn, args.symbol, args.day, "CONFIRMED" if args.decision == "confirm" else "REJECTED", args.note)
     print(f"{args.symbol} {args.day}: {args.decision}")
     return True
+
+
+def run_trials(conn, settings, args) -> bool:
+    from .model import panel, report, trials  # 학습 도구는 여기서만 불러온다
+    if args.step == "check":
+        last = conn.execute("SELECT max(trade_date) AS d FROM price_raw").fetchone()["d"]
+        if last is None:
+            raise RuntimeError("시세가 없습니다. `stockdash backfill`을 먼저 실행하세요")
+        d = trials.Data(panel.load(conn, last))
+        for note in d.p.warnings:
+            print(f"참고: {note}")
+        return report.show_checks(trials.precheck(conn, d))
+    if args.step == "register":
+        numbers = trials.register(conn, args.keep_rule)
+        print(f"실험 {len(numbers)}개를 등록했습니다 ({', '.join(map(str, numbers))}번)")
+        return True
+    if args.step == "run":
+        trials.run_all(conn, settings.state_dir / "trials")
+    return report.show_trials(conn)
+
+
+def run_train(conn, settings, half: str, today: date) -> bool:
+    from .model import report, train
+    if half and not re.fullmatch(r"20\d\dH[12]", half):
+        raise ValueError("반기는 2027H1처럼 적습니다")
+    return report.show_train(train.run(conn, half or train.next_half(today), settings.state_dir / "models"))
 
 
 def serve(settings, conn, port: int) -> bool:

@@ -1,0 +1,277 @@
+"""학습: 로지스틱 회귀, LightGBM, 둘의 평균, 확률과 기대 수익, 가격 범위."""
+
+import json
+import os
+from dataclasses import asdict, dataclass
+
+import lightgbm as lgb
+import numpy as np
+
+from .dataset import Fold, Labels, day_weights
+from .features import NAMES, SETS, Rows
+from .rules import COST, HORIZON
+
+SEEDS = (7, 17, 27, 37, 47)
+LOGIT_C = 0.01
+TREE = {"learning_rate": 0.03, "num_leaves": 31, "min_data_in_leaf": 2000, "feature_fraction": 0.7,
+        "bagging_fraction": 0.7, "bagging_freq": 1, "lambda_l2": 10}
+MAX_TREES, PATIENCE = 1000, 50
+QUANTILES = (0.1, 0.5, 0.9)
+Z80 = 1.2815515655446004       # 정규분포에서 가운데 80%의 끝
+_ENGINE = {"verbosity": -1, "deterministic": True, "force_row_wise": True, "num_threads": min(os.cpu_count() or 1, 8)}
+
+
+def sigmoid(x):
+    return 1 / (1 + np.exp(-np.clip(x, -35, 35)))
+
+
+def logit(p):
+    p = np.clip(p, 1e-6, 1 - 1e-6)
+    return np.log(p / (1 - p))
+
+
+# ───────────── 로지스틱 회귀 ─────────────
+@dataclass(frozen=True)
+class Logistic:
+    columns: list[str]
+    coef: np.ndarray           # 정보마다 하나, 이어서 '빈 값' 표시마다 하나
+    intercept: float
+
+    def _design(self, X: np.ndarray) -> np.ndarray:
+        x = X[:, [NAMES.index(c) for c in self.columns]].astype(np.float64)
+        miss = np.isnan(x)
+        return np.hstack([np.where(miss, 0.0, x), miss])
+
+    def predict(self, X: np.ndarray) -> np.ndarray:
+        out = np.empty(len(X))
+        for i in range(0, len(X), 200_000):
+            out[i:i + 200_000] = self._design(X[i:i + 200_000]) @ self.coef + self.intercept
+        return sigmoid(out)
+
+    def influence(self, X: np.ndarray) -> np.ndarray:
+        d = self._design(X)
+        part = np.abs((d - d.mean(axis=0)) * self.coef).mean(axis=0)
+        k = len(self.columns)
+        return part[:k] + part[k:]
+
+
+def fit_logistic(columns: list[str], X, y, w) -> Logistic:
+    """L2 벌점(C = 0.01). 뉴턴법이라 난수가 없고 언제나 같은 답이 나온다."""
+    model = Logistic(columns, np.zeros(2 * len(columns)), 0.0)
+    beta = np.zeros(2 * len(columns) + 1)        # 마지막이 절편
+    penalty = np.r_[np.ones(len(beta) - 1), 0.0] / LOGIT_C
+    for _ in range(50):
+        grad, hess = penalty * beta, np.diag(penalty)
+        for i in range(0, len(X), 200_000):
+            s = slice(i, i + 200_000)
+            d = np.hstack([model._design(X[s]), np.ones((len(X[s]), 1))])
+            p = sigmoid(d @ beta)
+            grad = grad + d.T @ (w[s] * (p - y[s]))
+            hess = hess + (d * (w[s] * p * (1 - p))[:, None]).T @ d
+        step = np.linalg.solve(hess, grad)
+        beta -= step
+        if np.abs(step).max() < 1e-8:
+            return Logistic(columns, beta[:-1], float(beta[-1]))
+    raise RuntimeError("로지스틱 회귀가 답을 찾지 못했습니다")
+
+
+# ───────────── LightGBM ─────────────
+@dataclass(frozen=True)
+class Trees:
+    columns: list[str]
+    boosters: list[lgb.Booster]
+
+    def _x(self, X):
+        return X[:, [NAMES.index(c) for c in self.columns]]
+
+    def predict(self, X: np.ndarray) -> np.ndarray:
+        x = self._x(X)
+        return np.mean([b.predict(x, num_threads=_ENGINE["num_threads"]) for b in self.boosters], axis=0)
+
+    def influence(self, X: np.ndarray) -> np.ndarray:
+        x = self._x(X)
+        return np.mean([np.abs(b.predict(x, pred_contrib=True)[:, :-1]).mean(axis=0) for b in self.boosters], axis=0)
+
+
+def _boost(params: dict, columns, fit, stop, seeds) -> list[lgb.Booster]:
+    idx = [NAMES.index(c) for c in columns]
+    train = lgb.Dataset(fit[0][:, idx], fit[1], weight=fit[2], feature_name=list(columns), free_raw_data=False,
+                        params={**_ENGINE, "min_data_in_leaf": params["min_data_in_leaf"]})
+    valid = lgb.Dataset(stop[0][:, idx], stop[1], weight=stop[2], reference=train, free_raw_data=False)
+    out = []
+    for seed in seeds:
+        b = lgb.train({**params, **_ENGINE, "seed": seed}, train, MAX_TREES, valid_sets=[valid],
+                      callbacks=[lgb.early_stopping(PATIENCE, verbose=False)])
+        # 조기 종료한 자리까지만 남긴다. 파일로 저장했다가 읽어도 같은 예측이 나온다
+        out.append(lgb.Booster(model_str=b.model_to_string(num_iteration=b.best_iteration)))
+    return out
+
+
+def fit_trees(columns, fit, stop, seeds=SEEDS) -> Trees:
+    return Trees(columns, _boost({"objective": "binary", **TREE}, columns, fit, stop, seeds))
+
+
+# ───────────── 모델 하나 ─────────────
+@dataclass(frozen=True)
+class Average:
+    parts: list
+
+    @property
+    def columns(self):
+        return self.parts[0].columns
+
+    def predict(self, X):
+        return np.mean([p.predict(X) for p in self.parts], axis=0)
+
+    def influence(self, X):
+        shares = [p.influence(X) for p in self.parts]
+        return np.mean([s / max(s.sum(), 1e-12) for s in shares], axis=0)
+
+
+@dataclass(frozen=True)
+class Calibration:
+    """모델 점수 하나에서 확률과 기대 수익을 만드는 값"""
+    base: float                # 평소 확률
+    m: float
+    b: float
+    c0: float
+    c: float
+
+    def prob(self, raw: np.ndarray) -> np.ndarray:
+        return sigmoid(logit(self.base) + self.b * (logit(raw) - self.m))
+
+    def exp_net(self, raw: np.ndarray, vol: np.ndarray) -> np.ndarray:
+        return vol * np.sqrt(HORIZON) * (self.c0 + self.c * (logit(raw) - self.m)) - COST
+
+
+def calibrate(raw_fit, y_fit, r_fit, w_fit, raw_cal, y_cal, r_cal, w_cal) -> Calibration:
+    """평소 확률, m, c0는 학습 구간에서, b와 c는 보정 구간에서 구한다. r은 5일 변동성으로 나눈 수익률이다."""
+    base, m = np.average(y_fit, weights=w_fit), np.average(logit(raw_fit), weights=w_fit)
+    ok = np.isfinite(r_fit)
+    c0 = np.average(r_fit[ok], weights=w_fit[ok])
+    z, at, b = logit(raw_cal) - m, logit(base), 0.0
+    for _ in range(100):
+        p = sigmoid(at + b * z)
+        step = np.sum(w_cal * z * (p - y_cal)) / max(np.sum(w_cal * z * z * p * (1 - p)), 1e-12)
+        b -= np.clip(step, -1, 1)
+        if abs(step) < 1e-10:
+            break
+    ok = np.isfinite(r_cal)
+    c = np.sum(w_cal[ok] * z[ok] * (r_cal[ok] - c0)) / max(np.sum(w_cal[ok] * z[ok] ** 2), 1e-12)
+    return Calibration(float(base), float(m), max(float(b), 0.0), float(c0), max(float(c), 0.0))
+
+
+def part(fold: Fold, name: str, r: Rows, lab: Labels, y=None) -> tuple:
+    """구간 하나의 (행 번호, X, y, 가중치). 정답이 없는 행은 뺀다."""
+    i = fold.pick(r, name)
+    i = i[~np.isnan(lab.ret[i])]
+    return i, r.X[i], (lab.y if y is None else y)[i], day_weights(r.t[i])
+
+
+def fit_part(kind: str, info: str, fold: Fold, r: Rows, lab: Labels, y=None):
+    """로지스틱이나 LightGBM 하나를 학습한다."""
+    fit, stop = part(fold, "fit", r, lab, y), part(fold, "stop", r, lab, y)
+    if kind == "logit":
+        return fit_logistic(SETS[info], *fit[1:])
+    return fit_trees(SETS[info], fit[1:], stop[1:])
+
+
+def calibrate_on(raw: dict[str, np.ndarray], fold: Fold, r: Rows, lab: Labels) -> Calibration:
+    """raw: 구간 이름 → 그 구간의 모든 행에 대한 모델 출력"""
+    args = []
+    for name in ("fit", "calib"):
+        i = fold.pick(r, name)
+        ok = ~np.isnan(lab.ret[i])
+        i = i[ok]
+        args += [raw[name][ok], lab.y[i], lab.ret[i] / (r.vol[i] * np.sqrt(HORIZON)), day_weights(r.t[i])]
+    return calibrate(*args)
+
+
+# ───────────── 가격 범위 ─────────────
+@dataclass(frozen=True)
+class RangeModel:
+    """1~5거래일째 종가의 10%, 50%, 90% 지점. 변동성 × √h로 나눈 값을 배워 다시 곱한다."""
+    trees: list[Trees]         # h마다 분위 셋
+    widen: list[float]         # h마다 보정 구간에서 구한 폭
+
+    def predict(self, X: np.ndarray, vol: np.ndarray) -> np.ndarray:
+        out = np.empty((len(X), HORIZON, 3))
+        for h in range(HORIZON):
+            q = np.stack([t.predict(X) for t in self.trees[3 * h:3 * h + 3]], axis=1)
+            q = np.sort(q, axis=1) + np.array([-self.widen[h], 0.0, self.widen[h]])
+            out[:, h] = np.sort(q, axis=1) * (vol * np.sqrt(h + 1))[:, None]
+        return out
+
+
+def simple_range(vol: np.ndarray) -> np.ndarray:
+    """견줄 상대: 전일 종가 ± 변동성 × √h"""
+    width = vol[:, None] * np.sqrt(np.arange(1, HORIZON + 1)) * Z80
+    return np.stack([-width, np.zeros_like(width), width], axis=2)
+
+
+def _range_rows(fold, name, r, lab):
+    i = fold.pick(r, name)
+    return i[np.isfinite(lab.path[i]).all(axis=1) & np.isfinite(r.vol[i])]
+
+
+def fit_ranges(fold: Fold, r: Rows, lab: Labels) -> RangeModel:
+    fit, stop, cal = (_range_rows(fold, n, r, lab) for n in ("fit", "stop", "calib"))
+    trees, widen = [], []
+    for h in range(HORIZON):
+        scaled = lab.path[:, h] / (r.vol * np.sqrt(h + 1))
+        got = []
+        for a in QUANTILES:
+            data = [(r.X[i], scaled[i], day_weights(r.t[i])) for i in (fit, stop)]
+            got.append(Trees(NAMES, _boost({"objective": "quantile", "alpha": a, **TREE}, NAMES, *data, SEEDS[:1])))
+        q = np.sort(np.stack([t.predict(r.X[cal]) for t in got], axis=1), axis=1)
+        miss = np.maximum(q[:, 0] - scaled[cal], scaled[cal] - q[:, 2])   # 0보다 크면 범위를 벗어난 만큼
+        widen.append(weighted_quantile(miss, day_weights(r.t[cal]), QUANTILES[2] - QUANTILES[0]))
+        trees += got
+    return RangeModel(trees, widen)
+
+
+def weighted_quantile(v, w, q: float) -> float:
+    o = np.argsort(v, kind="stable")
+    at = np.cumsum(w[o]) / w.sum()
+    return float(v[o][min(np.searchsorted(at, q), len(v) - 1)])
+
+
+def pinball(q: np.ndarray, y: np.ndarray) -> np.ndarray:
+    """행마다 다섯 날과 세 분위의 평균 오차"""
+    a = np.array(QUANTILES)
+    e = y[:, :, None] - q
+    return np.maximum(a * e, (a - 1) * e).mean(axis=(1, 2))
+
+
+# ───────────── 파일로 저장 ─────────────
+def dump(model) -> dict:
+    if isinstance(model, Logistic):
+        return {"kind": "logit", "columns": model.columns, "coef": model.coef.tolist(), "intercept": model.intercept}
+    if isinstance(model, Trees):
+        return {"kind": "gbm", "columns": list(model.columns), "boosters": [b.model_to_string() for b in model.boosters]}
+    if isinstance(model, Average):
+        return {"kind": "avg", "parts": [dump(p) for p in model.parts]}
+    if isinstance(model, RangeModel):
+        return {"kind": "range", "trees": [dump(t) for t in model.trees], "widen": model.widen}
+    return asdict(model)
+
+
+def restore(d: dict):
+    kind = d.get("kind")
+    if kind == "logit":
+        return Logistic(d["columns"], np.array(d["coef"]), d["intercept"])
+    if kind == "gbm":
+        return Trees(d["columns"], [lgb.Booster(model_str=s) for s in d["boosters"]])
+    if kind == "avg":
+        return Average([restore(p) for p in d["parts"]])
+    if kind == "range":
+        return RangeModel([restore(t) for t in d["trees"]], d["widen"])
+    return Calibration(**d)
+
+
+def to_bytes(models: dict) -> bytes:
+    return json.dumps({k: dump(v) for k, v in models.items()}, ensure_ascii=False, sort_keys=True).encode()
+
+
+def from_bytes(data: bytes) -> dict:
+    return {k: restore(v) for k, v in json.loads(data).items()}

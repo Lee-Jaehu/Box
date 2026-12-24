@@ -1,7 +1,7 @@
 [project]
 name = "stockdash"
-version = "0.2.0"
-description = "개인용 국내 주식 대시보드 - 데이터 수집과 조회 화면"
+version = "0.3.0"
+description = "개인용 국내 주식 대시보드 - 데이터 수집, 조회 화면, 예측 모델 검증"
 requires-python = ">=3.12"
 dependencies = [
   "psycopg[binary]>=3.2",
@@ -10,6 +10,9 @@ dependencies = [
   "tzdata",
   "fastapi>=0.115",
   "uvicorn>=0.30",
+  "numpy>=2.0",
+  "scipy>=1.13",
+  "lightgbm>=4.5",
 ]
 
 [project.optional-dependencies]

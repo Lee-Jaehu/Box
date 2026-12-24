@@ -333,7 +333,7 @@ def client(conn, settings, tmp_path):
 
 def test_api_is_read_only_and_local(client, conn, days):
     fill(conn, days, [1000] * 25)
-    for path in ("/api/state", "/api/summary", "/api/positions", "/api/market", "/api/symbols"):
+    for path in ("/api/state", "/api/summary", "/api/positions", "/api/market", "/api/symbols", "/api/model"):
         r = client.get(path)
         assert r.status_code == 200 and r.headers["cache-control"] == "no-store", path
         assert client.post(path).status_code == 405
@@ -360,6 +360,10 @@ def test_demo_fills_only_an_empty_db(conn, settings, client, capsys):
     assert s["demo"] and s["todo"] == [] and s["session"] and s["diff"] == 0
     assert a["account"]["total"] == 5_045_000 and a["account"]["today"] == -12_350
     assert a["performance"]["unexplained"] == [] and a["market"]["mood"]
+    m = client.get("/api/model").json()
+    assert m["status"] == "PASSED" and all(c["ok"] for c in m["shown"]["checks"]) and len(m["shown"]["checks"]) == 7
+    assert m["shown"]["sharpe"] > m["need"] and [t["passed"] for t in m["trials"]].count(True) == 1
+    assert m["models"][0]["id"] == "v1.0-2027H1" and m["retrain_failed"] is None
     with pytest.raises(RuntimeError, match="빈|새 DB"):
         demo.fill(conn, settings)
     with pytest.raises(RuntimeError, match="예시 자료"):
@@ -377,6 +381,14 @@ def test_init_db_twice_and_upgrade(conn):
     assert db.init_schema(conn) == []
     conn.execute("DROP TABLE account_now, account_daily, quote_now, quote_watch, breadth_daily, app_meta")
     assert db.init_schema(conn) == ["002_screens.sql"]
+    conn.execute("DROP TABLE model_check, trial_data, trial_verdict")
+    assert db.init_schema(conn) == ["003_model.sql"]
+
+
+def test_model_page_before_any_trial(client, conn):
+    m = client.get("/api/model").json()
+    assert m["status"] == "NONE" and m["shown"] is None and m["models"] == []
+    assert [c["ok"] for c in m["checks"]] == [None] * 4
 
 
 def test_doctor_checks_balance_without_amounts(conn, mine, fake, http_kw, capsys):

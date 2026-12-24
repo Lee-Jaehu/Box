@@ -13,7 +13,7 @@ from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from . import db, views
+from . import db, model_view, views
 from .config import KST, ROOT, Settings
 from .costs import load_costs
 
@@ -89,6 +89,10 @@ def create_app(settings: Settings, connect=None, dist=DIST) -> FastAPI:
     @app.get("/api/market")
     def market(c: Conn, days: Days = 60):
         return views.market(c, days)
+
+    @app.get("/api/model")
+    def model(c: Conn):
+        return model_view.model(c)
 
     if (dist / "index.html").is_file():
         app.mount("/", StaticFiles(directory=dist, html=True))
