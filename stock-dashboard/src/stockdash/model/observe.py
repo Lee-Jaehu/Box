@@ -70,7 +70,7 @@ class Daily:
     base: float
     exp: np.ndarray
     rank: np.ndarray
-    caps: dict[str, int]                       # 살 후보 → 매수 상한
+    caps: dict[str, int]                       # 모델이 고른 종목 → 매수 상한
     excluded: dict[str, str]                   # 기대가 0보다 큰데 후보가 아닌 종목 → 이유
     decision: Decision
     holdings: list[Holding]
@@ -176,7 +176,7 @@ def _predict(c: Collector) -> dict:
         if target(conn, now)[0] != d:
             raise RuntimeError(f"{DEADLINE:%H:%M}이 지나 {d} 예측을 저장하지 않습니다")
         save(conn, m, day, why, d, last, known, now, cover)
-        text = f"{d:%-m월 %-d일}에 살 후보 {len(day.caps)}개, 팔 종목 {len(day.decision.sells)}개"
+        text = f"{d:%-m월 %-d일}에 모델 선정 종목 {len(day.caps)}개, 팔 종목 {len(day.decision.sells)}개"
         db.alert(conn, "ACTION" if d > m["valid_to"] else "INFO", f"{m['version']}: {text}" + (f" ({day.no_buy})" if day.no_buy else ""))
         out[m["version"]] = {"rows": len(day.symbols), "candidates": len(day.caps), "no_buy": day.no_buy, "odd": day.odd}
     return {"trade_date": str(d), **out}
@@ -319,7 +319,7 @@ def _recheck(c: Collector, run: dict) -> None:
         conn.execute("INSERT INTO prediction_check (trade_date, version, same, digest_ok, detail) VALUES (%s, %s, %s, %s, %s)",
                      (d, v, same, digest_ok, Jsonb(detail)))
         if not same:
-            db.alert(conn, "ACTION", f"{d} {v}: 확정 시세로 다시 계산하니 살 후보가 {len(detail['changed'])}건 다릅니다")
+            db.alert(conn, "ACTION", f"{d} {v}: 확정 시세로 다시 계산하니 모델 선정 종목이 {len(detail['changed'])}건 다릅니다")
         if digest_ok is False:
             db.alert(conn, "CRITICAL", f"{d} {v}: 저장한 예측이 잠근 뒤에 바뀌었습니다")
 

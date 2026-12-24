@@ -13,7 +13,7 @@ from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from . import db, forecast_view, model_view, scorecard, us, views
+from . import db, forecast_view, health, model_view, scorecard, us, views
 from .brain import view as factor_view
 from .config import KST, ROOT, Settings
 from .costs import load_costs
@@ -69,6 +69,10 @@ def create_app(settings: Settings, connect=None, dist=DIST) -> FastAPI:
         now, demo = clock(c)
         return views.state(c, now, demo)
 
+    @app.get("/api/sources")
+    def sources(c: Conn):
+        return health.sources(c, clock(c)[0])
+
     @app.get("/api/summary")
     def summary(c: Conn):
         return {"market": views.market(c), "account": views.holdings(c, costs), "performance": views.performance(c),
@@ -77,7 +81,7 @@ def create_app(settings: Settings, connect=None, dist=DIST) -> FastAPI:
     @app.get("/api/signals")
     def signals(c: Conn, day: Annotated[date | None, Query(alias="date")] = None):
         out = forecast_view.signals(c, clock(c)[0], day)
-        if out["current"]:                    # 살 후보의 현재가를 watch가 받아 오게 한다
+        if out["current"]:                    # 모델이 고른 종목의 현재가를 watch가 받아 오게 한다
             with c.cursor() as cur:
                 cur.executemany(TOUCH, [(r["symbol"],) for r in out["rows"] if r["candidate"]])
         return out
@@ -99,7 +103,7 @@ def create_app(settings: Settings, connect=None, dist=DIST) -> FastAPI:
 
     @app.get("/api/symbols/{symbol}/chart")
     def chart(c: Conn, symbol: str, days: Days = 60):
-        if not re.fullmatch(SYMBOL, symbol) or (out := views.chart(c, symbol, days)) is None:
+        if not re.fullmatch(SYMBOL, symbol) or (out := views.chart(c, symbol, days, clock(c)[0])) is None:
             raise HTTPException(404, "그런 종목이 없어요")
         c.execute(TOUCH, (symbol,))
         return out | {"forecast": forecast_view.stock(c, clock(c)[0], symbol, out.pop("closes"))}

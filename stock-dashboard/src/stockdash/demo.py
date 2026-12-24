@@ -111,6 +111,9 @@ def fill(conn, settings: Settings) -> None:
             day = days[-back]
             db.save_disclosures(conn, [{"rcept_no": f"{day:%Y%m%d}{n:06}", "symbol": code(i), "corp_code": f"{i:08}",
                                         "report_nm": title, "rcept_dt": day, "usable_from": cal.next_open(conn, day)}])
+        conn.cursor().executemany("INSERT INTO job_run (job, run_date, status, started_at, finished_at, detail) VALUES (%s, %s, 'OK', %s, %s, %s)", [
+            ("disclosures", TODAY, NOW - timedelta(minutes=100), NOW - timedelta(minutes=99), Jsonb({})),
+            ("compare", days[-2], NOW - timedelta(hours=19), NOW - timedelta(hours=19), Jsonb({"both": len(master), "diff": []}))])
         _account(conn, rng, days)
         _us(conn, random.Random(11))
         _model(conn)
@@ -206,7 +209,7 @@ def _model(conn) -> None:
     g = np.random.default_rng(9)
     for kind in ("LEAK", "SHUFFLE", "REPEAT", "RULE"):
         trials.save_check(conn, kind, True, {}, "예시")
-    trials.save_check(conn, "RANGE", True, {"cover": 0.81, "loss": 0.0101, "loss_simple": 0.0106}, "예시")
+    trials.save_check(conn, "RANGE", True, {"cover": 0.81, "by_day": [0.80, 0.81, 0.81, 0.82, 0.81], "loss": 0.0101, "loss_simple": 0.0106}, "예시")
     conn.execute("INSERT INTO history_check (trials, detail) VALUES (6, %s)", (Jsonb({"rows": [], "why": ["예시"]}),))
     trials.register(conn)
     base = [0.052, 0.047, 0.061, -0.012, 0.038, 0.055, 0.049, 0.038]

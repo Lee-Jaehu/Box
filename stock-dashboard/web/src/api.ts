@@ -21,11 +21,11 @@ export type Us = { at: string; value_krw: number; value: number; pnl_krw: number
   days: { d: string; value: number; cost: number | null }[] }
 
 export type Signal = { symbol: string; name: string; close: number | null; cap: number | null; prob: number; exp: number; rank: number
-  candidate: boolean; status: 'ok' | 'over' | 'out'; reason: string | null; price: number | null; change: number | null
+  candidate: boolean; status: 'ok' | 'over' | 'out'; reason: string | null; price: number | null; change: number | null; late: boolean
   net: number | null; kospi: number | null; news: string[]; ex_dates: string[]
   size: { price: number; rows: { id: 'symbol' | 'total' | 'volume'; amount: number; qty: number }[]; binding: string; qty: number } | null }
 export type Signals = { version: string | null; stage: string | null; date: string | null; dates: string[]; current: boolean
-  saved_at: string | null; on_time?: boolean; no_buy: string | null; rows: Signal[]; more: number; count: number; total: number; base: number | null; leaning: Leaning | null }
+  saved_at: string | null; on_time?: boolean; no_buy: string | null; rows: Signal[]; more: number; count: number; total: number; base: number | null; cost: number; leaning: Leaning | null }
 export type Goal = { id: 'days' | 'signals' | 'saved' | 'same'; value: number; need: number; ok: boolean | null }
 export type Brief = { version: string; stage: string; current: boolean; date: string; count: number; rows: Signal[]; base: number | null
   no_buy: string | null; checks: Goal[]; ready: boolean }
@@ -43,7 +43,8 @@ export type Range = { d: string | null; q10: number; q50: number; q90: number }
 export type Forecast = { status: 'NONE' | 'MISSING' | 'OUT' | 'OK'; why: string | null; date: string | null; last_day: string | null
   prob: number | null; base: number | null; exp: number | null; rank: number | null; total: number | null; candidate: boolean; cap: number | null
   path: Range[]; range_kind: 'MODEL' | 'SIMPLE' | null; reasons: { label: string; gain: number; mark: Mark | null; id: string | null }[]; rest: number | null
-  past: { d: string; from: string; low: number; high: number; real: number; inside: boolean }[]; past_need: number }
+  past: { d: string; from: string; low: number; high: number; real: number; inside: boolean }[]; past_need: number
+  cover: { goal: number; real: number | null; err: number | null; days: number; rows: number; exam: number | null; state: 'few' | 'ok' | 'narrow' | 'wide' } | null }
 export type Positions = { account: Account | null; performance: Performance; expected: { [symbol: string]: number }; us: Us | null
   costs: { fee: number; tax: number; slippage: number } }
 export type Event = { d: string; kind: string; text: string; url: string | null }
@@ -51,11 +52,14 @@ export type StockChart = { symbol: string; name: string; as_of: string | null; b
   crosses: { d: string; at: number; term: string }[]; events: Event[]; limits: string[]; bursts20: number
   ma20: number | null; ma60: number | null; ret20: number | null; kospi20: number | null
   range52: { low: number; high: number; days: number } | null; value20: number | null
-  price: { price: number; diff: number; change: number; day: string } | null; quote_at: string | null; forecast: Forecast }
+  price: { price: number; diff: number; change: number; day: string } | null; quote_at: string | null; quote_late: boolean; forecast: Forecast }
 export type UsChart = StockChart & { at: string | null; late: boolean
   own: { qty: number; avg: number; rate: number; pct: number | null; pnl_krw: number | null; pct_krw: number | null } | null }
 export type State = { now: string; demo: boolean; market: string; session: boolean; account_at: string | null
-  account_age: number | null; stale: boolean; diff: number | null; todo: { title: string; text: string }[] }
+  account_age: number | null; stale: boolean; diff: number | null; todo: { title: string; text: string }[]
+  prices: { day: string | null; official: string | null; late: boolean | null } }
+export type Source = { name: string; used: string; last: string | null; state: 'ok' | 'late' | 'bad' | 'none'; text: string; fix: string | null }
+export type Sources = { at: string; late: number; groups: { name: string; note: string | null; rows: Source[] }[] }
 export type Found = { symbol: string; name: string; held: boolean; us: boolean }
 
 export type Check = { id: string; ok: boolean; value: number | null; need: number; t?: number }

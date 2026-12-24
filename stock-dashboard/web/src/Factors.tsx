@@ -2,7 +2,7 @@ import { useState, type ReactNode } from 'react'
 import { usePoll, type Cell, type Factor, type Factors, type FactorBrief as Brief, type FactorDriver, type Mark } from './api'
 import { Around, DotKey, Dots, Tens, Watch, type Line } from './factorCharts'
 import { josa, md, mdk } from './format'
-import { Card, Kpi, Table, Tag } from './ui'
+import { Basis, Card, Kpi, Table, Tag } from './ui'
 
 /** 이 화면은 말투와 상관없이 기본 말만 쓴다 (docs/03) */
 export const factorLink = (id: string) => `#/factors/${encodeURIComponent(id)}`
@@ -63,7 +63,7 @@ function Changes({ d }: { d: Factors }) {
 }
 
 function Proposals({ d }: { d: Factors }) {
-  return <Card title="정할 가설" sub="AI가 냈어요. 받아들인 것만 시험해요">
+  return <Card title="정할 가설" sub="받아들인 것만 시험해요" right={<Basis kind="ai" />}>
     <ul className="moved">{d.proposals.map(p => <li key={p.id}><b>{p.name}</b>{p.sign !== null && <span>예상 방향: {p.sign > 0 ? '같은 쪽' : '반대쪽'}</span>}
       <p>{p.why}</p>{p.other && <p className="note">다른 설명: {p.other}</p>}<code>stockdash factors approve {p.id.includes(' ') ? `'${p.id}'` : p.id}</code></li>)}</ul>
     <p className="note">쓰지 않으려면 approve 대신 reject와 --why를 적어요. 화면에서는 아무것도 바꿀 수 없어요.</p>
@@ -107,7 +107,7 @@ function Scenario({ d }: { d: Factors }) {
       tip: own && m ? `업종 몫 ${pct(a * move)}, 시장을 거친 몫 ${pct(m * move)}` : own ? '업종만의 몫이에요' : '시장을 거친 몫이에요' }]
   }).sort((p, q) => Math.abs(q.b) - Math.abs(p.b))
   const change = (id: string) => { const n = d.drivers.find(v => v.id === id)!; setPick(id); setText(String(n.diff ? n.step : +(n.step * 100).toFixed(2))) }
-  return <Card title="이만큼 움직이면" sub="확인된 관계만으로 계산해요">
+  return <Card title="이만큼 움직이면" sub="확인된 관계만으로 계산해요" right={<Basis kind="est" />}>
     <div className="ask">
       <label>요소<select value={pick} onChange={e => change(e.target.value)}>{order.map(v => <option key={v.id} value={v.id}>{v.name}{count(v.id) ? '' : ' (확인된 관계 없음)'}</option>)}</select></label>
       <label>하루 변화<input type="number" inputMode="decimal" step={x.diff ? 0.05 : 0.5} value={text} onChange={e => setText(e.target.value)} />{x.diff ? '%p' : '%'}</label>
@@ -189,7 +189,7 @@ function One({ id }: { id: string }) {
           <ol className="steps">{d.checks.map(c => <li key={c.name}><i className={c.ok ? 'dot' : 'dot no'} />{c.name}<b>{c.ok === null ? '시험 안 함' : c.ok ? '통과' : '모자람'}</b></li>)}</ol>
           <p className="note">모두 통과해도 원인일 가능성이 커질 뿐이에요. 이 자료로 원인을 확정할 수는 없어요.</p>
         </Card>
-        {(d.why || d.other) && <Card title="왜 그럴까" sub={d.by_ai ? 'AI가 적은 설명이에요. 자료로 확인한 것이 아니에요' : '시험하기 전에 적어 둔 길이에요'}>
+        {(d.why || d.other) && <Card title="왜 그럴까" sub={d.by_ai ? '자료로 확인한 것이 아니에요' : '시험하기 전에 적어 둔 길이에요'} right={d.by_ai && <Basis kind="ai" />}>
           {d.why && <p className="say">{d.channel && <Tag>{d.channel}</Tag>} {d.why}</p>}{d.other && <p className="say"><Tag kind="b">다른 설명</Tag> {d.other}</p>}</Card>}
         {d.path.length > 1 && <Card title="매일 점검" sub="힘이 사라졌다는 증거가 쌓인 정도"><Watch path={d.path} /></Card>}
       </div>

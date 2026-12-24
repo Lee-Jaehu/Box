@@ -2,6 +2,8 @@
 
 from datetime import date, datetime, timedelta
 
+import numpy as np
+
 from . import cal, scorecard, universe, views
 from .brain import view as factor_view
 from .config import KST
@@ -29,11 +31,11 @@ def is_current(conn, run: dict, now: datetime) -> bool:
     return run["trade_date"] >= today
 
 
-# ───────────── S2 매수 신호 ─────────────
+# ───────────── S2 5거래일 예측 ─────────────
 def signals(conn, now: datetime, day: date | None = None) -> dict:
     v = scorecard.versions(conn)
     out = {"version": None, "stage": None, "date": None, "dates": [], "current": False, "saved_at": None, "no_buy": None,
-           "rows": [], "more": 0, "count": 0, "total": 0, "base": None, "leaning": factor_view.leaning(conn)}
+           "rows": [], "more": 0, "count": 0, "total": 0, "base": None, "cost": COST, "leaning": factor_view.leaning(conn)}
     if not v:
         return out
     version = v[0]["version"]
@@ -53,7 +55,7 @@ def signals(conn, now: datetime, day: date | None = None) -> dict:
     left = [r for r in rows if not r["is_candidate"]]
     symbols = [r["symbol"] for r in buys + left[:EXCLUDED]]
     extra = _today(conn, run, v[0]["stage"], [r["symbol"] for r in buys]) if current else {}
-    quotes = views.quotes(conn, symbols) if current else {}
+    quotes, is_open = (views.quotes(conn, symbols), views.session(conn, now)[1]) if current else ({}, False)
     out |= {"version": version, "stage": v[0]["stage"], "date": day, "dates": dates, "current": current,
             "saved_at": run["saved_at"].astimezone(KST), "on_time": scorecard.on_time(run), "no_buy": run["no_buy"],
             "count": len(buys), "more": max(0, len(left) - EXCLUDED), "total": run["row_count"],
@@ -71,6 +73,7 @@ def signals(conn, now: datetime, day: date | None = None) -> dict:
             "symbol": s, "name": views.name_of(conn, s), "close": num(r["close"]), "cap": num(r["entry_cap"]),
             "prob": r["prob"], "exp": r["exp_net"], "rank": r["rank"], "candidate": r["is_candidate"], "status": status,
             "reason": reason, "price": num(price), "change": num(price / float(q["base"]) - 1, 6) if q else None,
+            "late": views.is_late(q["at"], now, is_open) if q else False,
             "net": None if r["ret"] is None else r["ret"] - COST, "kospi": r["kospi"],
             "news": x.get("news", []), "ex_dates": x.get("ex_dates", []), "size": x.get("size")})
     return out
@@ -112,7 +115,7 @@ def _today(conn, run: dict, stage_name: str, symbols: list[str]) -> dict[str, di
 
 
 def brief(conn, now: datetime) -> dict | None:
-    """S1 '오늘의 신호'. 후보 셋과 관찰이 어디까지 왔는지"""
+    """S1 '모델 선정 종목'. 앞의 셋과 관찰이 어디까지 왔는지"""
     run = latest(conn)
     if not run:
         return None
@@ -127,7 +130,7 @@ def brief(conn, now: datetime) -> dict | None:
 # ───────────── S7 종목 ─────────────
 EMPTY = {"status": "NONE", "why": None, "date": None, "prob": None, "base": None, "exp": None, "rank": None, "total": None,
          "last_day": None, "path": [], "range_kind": None, "reasons": [], "rest": None, "past": [], "past_need": MIN_PAST,
-         "candidate": False, "cap": None}
+         "candidate": False, "cap": None, "cover": None}
 
 
 def stock(conn, now: datetime, symbol: str, closes: dict[date, float]) -> dict:
@@ -140,7 +143,8 @@ def stock(conn, now: datetime, symbol: str, closes: dict[date, float]) -> dict:
     if not is_current(conn, run, now):
         return out | {"status": "MISSING", "date": run["trade_date"]}
     d, v = run["trade_date"], run["version"]
-    out |= {"date": d, "last_day": run["last_day"], "range_kind": run["range_kind"], "total": run["row_count"]}
+    out |= {"date": d, "last_day": run["last_day"], "range_kind": run["range_kind"], "total": run["row_count"],
+            "cover": _cover(conn, v, run["range_kind"])}
     r = conn.execute("SELECT p.*, x.top, x.rest FROM prediction p LEFT JOIN prediction_reason x USING (trade_date, version, symbol) "
                      "WHERE trade_date = %s AND version = %s AND symbol = %s", (d, v, symbol)).fetchone()
     if not r:
@@ -155,6 +159,20 @@ def stock(conn, now: datetime, symbol: str, closes: dict[date, float]) -> dict:
         "path": [{"d": ahead[x["horizon"] - 1] if x["horizon"] <= len(ahead) else None,
                   **{k: num(start * (1 + x[k]), 2) for k in ("q10", "q50", "q90")}} for x in ranges] if start else [],
         "reasons": [{"label": LABELS[n], "gain": g, **(marks.get(n) or {"mark": None, "id": None})} for n, g in r["top"] or []], "rest": num(r["rest"], 6)}
+
+
+def _cover(conn, version: str, kind: str) -> dict:
+    """5거래일째 예측 범위에 실제로 들어온 비율. 전 종목 채점과 검증 기간의 값"""
+    rows = conn.execute("SELECT scored, cover[5]::float8 AS c FROM score_day WHERE version = %s ORDER BY trade_date DESC LIMIT %s",
+                        (version, scorecard.RECENT)).fetchall()[::-1]
+    c = np.array([r["c"] for r in rows])
+    real = float(c.mean()) if rows else None
+    # 단순한 범위를 쓰는 날에는 모델이 만든 범위의 검증 성적을 붙이지 않는다
+    exam = conn.execute("SELECT detail -> 'by_day' -> 4 AS c FROM model_check WHERE kind = 'RANGE' ORDER BY id DESC LIMIT 1"
+                        ).fetchone() if kind == "MODEL" else None
+    return {"goal": 0.8, "real": real, "err": scorecard.error(np.arange(len(c)), c), "days": len(rows), "rows": sum(r["scored"] for r in rows),
+            "exam": exam["c"] if exam else None,
+            "state": "few" if len(rows) < scorecard.MIN_SCORED else "narrow" if real < 0.75 else "wide" if real > 0.85 else "ok"}
 
 
 def _ahead(conn, d: date) -> list[date]:

@@ -7,13 +7,16 @@ import { Holdings } from './Holdings'
 import { Home } from './Home'
 import { ModelPage } from './Model'
 import { ScorecardPage } from './Scorecard'
+import { useSaved } from './saved'
 import { SignalsPage } from './Signals'
+import { SourcesPage } from './Sources'
 import { PERIODS, Stock } from './Stock'
 import './style.css'
 import { DICT, VoiceContext, type Voice } from './terms'
 import { Tooltip } from './ui'
 
 const MENU = [['', '종합 현황'], ['signals', '5거래일 예측'], ['holdings', '보유 종목'], ['stock', '종목·트렌드'], ['factors', '영향 요소'], ['model', '예측 모델'], ['scorecard', '성적표']] as const
+const SOURCES = ['sources', '데이터 상태'] as const   // 메뉴에는 없고 오른쪽 위 상태를 누르면 열린다
 
 // 국내는 #/stock/005930, 미국은 #/stock/us/AAPL. 종목 이름의 빗금은 %2F로 적는다
 const read = () => {
@@ -21,15 +24,6 @@ const read = () => {
   let hypo = null
   try { hypo = page === 'factors' && arg ? decodeURIComponent(arg).slice(0, 80) : null } catch { /* 잘린 주소 */ }
   return { page, hypo, arg: /^[0-9A-Z]{6}$/.test(arg) ? arg : null, us: arg === 'us' && /^(?:[0-9A-Z.-]|%2F){1,16}$/.test(sub) ? decodeURIComponent(sub) : null }
-}
-
-function readKey(key: string) {
-  try { return localStorage.getItem(key) } catch { return null }
-}
-
-function useSaved<T extends string | number>(key: string, first: T, allowed: readonly T[]): [T, (v: T) => void] {
-  const [v, set] = useState<T>(() => allowed.find(a => String(a) === readKey(key)) ?? first)
-  return [v, next => { try { localStorage.setItem(key, String(next)) } catch { /* 이번 화면에서만 적용 */ } set(next) }]
 }
 
 function App() {
@@ -44,8 +38,8 @@ function App() {
     addEventListener('hashchange', change)
     return () => removeEventListener('hashchange', change)
   }, [])
-  const page = MENU.some(m => m[0] === route.page) ? route.page : ''
-  const title = MENU.find(m => m[0] === page)![1]
+  const page = [...MENU, SOURCES].some(m => m[0] === route.page) ? route.page : ''
+  const title = [...MENU, SOURCES].find(m => m[0] === page)![1]
   useEffect(() => {
     document.title = `${title} | 내 주식 대시보드`
     document.querySelector('nav [aria-current]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
@@ -74,7 +68,7 @@ function App() {
           <button className="lk" onClick={() => dict.current!.showModal()}>용어 사전</button>
         </div>
         <ul className="legend" aria-label="표시 뜻">
-          <li><i className="up">▲</i>상승, 이익</li><li><i className="down">▼</i>하락, 손실</li><li><i className="dot" />{page === 'model' || page === 'factors' ? '기준 통과' : '정상, 코스피를 이긴 주'}</li>{page === 'model' && <li><i className="ref" />기준값</li>}
+          <li><i className="up">▲</i>상승, 이익</li><li><i className="down">▼</i>하락, 손실</li><li><i className="dot" />{page === 'model' || page === 'factors' ? '기준 통과' : page === 'sources' ? '제때 받음' : '정상, 코스피를 이긴 주'}</li>{page === 'model' && <li><i className="ref" />기준값</li>}
         </ul>
       </nav>
       <main>
@@ -86,6 +80,7 @@ function App() {
         {s && page === '' && summary.data && <Home data={summary.data} state={s} />}
         {s && page === 'holdings' && positions.data && <Holdings data={positions.data} state={s} />}
         {page === 'model' && model.data && <ModelPage data={model.data} />}
+        {page === 'sources' && <SourcesPage />}
         {page === 'factors' && <FactorsPage id={route.hypo} />}
         {s && page === 'signals' && <SignalsPage state={s} />}
         {page === 'scorecard' && card.data && <ScorecardPage data={card.data} pick={setVersion} />}
@@ -96,21 +91,23 @@ function App() {
     <Tooltip />
     <dialog ref={dict} aria-labelledby="dt" onClick={e => { if (e.target === e.currentTarget) e.currentTarget.close() }}><div>
       <div className="head"><h2 id="dt">용어 사전</h2><button className="lk" onClick={() => dict.current!.close()}>닫기</button></div>
-      <label>용어 검색 <input type="search" value={query} onChange={e => setQuery(e.target.value)} placeholder="예: 평단, 매입가" /></label>
-      <p role="status">{terms.length ? terms.length + '개 용어' : '일치하는 용어가 없습니다.'}</p>
-      <div className="scroll"><table className="text"><thead><tr><th>말</th><th>뜻</th><th>'기본' 말투에서는</th></tr></thead>
-        <tbody>{terms.map(t => <tr key={t.id}><th>{t.talk}</th><td>{t.mean}</td><td>{t.plain}</td></tr>)}</tbody></table></div>
+      <div className="search"><label htmlFor="q">용어 찾기</label><input id="q" type="search" value={query} onChange={e => setQuery(e.target.value)} placeholder="예: 평단, 매입가" /></div>
+      <p className="note" role="status">{terms.length ? `${terms.length}개` : '찾는 말이 없어요. 다른 말로 찾아보세요.'}</p>
+      {terms.length > 0 && <div className="scroll"><table className="text"><thead><tr><th>말</th><th>뜻</th><th>'기본' 말투에서는</th></tr></thead>
+        <tbody>{terms.map(t => <tr key={t.id}><th>{t.talk}</th><td>{t.mean}</td><td>{t.plain}</td></tr>)}</tbody></table></div>}
       <p className="note">{DICT.plain_only.map(t => t.replace(/ \(.*\)/, '')).join(', ')}에서는 말투와 상관없이 기본 말만 써요.</p>
     </div></dialog>
   </VoiceContext>
 }
 
-/** 지금 보는 숫자를 믿어도 되는지. 연결이 끊기면 초록 표시를 없앤다 */
+/** 지금 보는 숫자를 믿어도 되는지. 잔고와 종가는 따로 멈출 수 있어 따로 보인다. 연결이 끊기면 초록 표시를 없앤다 */
 function Status({ s, error }: { s: State; error: string | null }) {
-  const bad = error ? '연결 끊김' : s.stale ? '잔고 멈춤' : s.diff ? '잔고 확인' : !s.account_at ? '잔고 없음' : null
   const age = s.account_age === null ? null : s.session && s.account_age < 3600 ? s.account_age < 60 ? `${s.account_age}초 전` : `${Math.floor(s.account_age / 60)}분 전` : `${md(s.account_at!)} ${hm(s.account_at!)}`
-  return <div className="st"><strong className={bad ? 'bad' : ''}><i className={bad ? 'dot off' : 'dot'} />{bad ?? '잔고 정상'}</strong>
-    {age && <span>잔고 {age}</span>}{s.diff !== null && <span>합계 차이 {won(s.diff)}원</span>}<span className="tag">조회 전용</span></div>
+  const parts: [string, boolean, string | null][] = error ? [['연결 끊김', false, null]] : [
+    [s.stale ? '잔고 멈춤' : s.diff ? '잔고 확인' : !s.account_at ? '잔고 없음' : '잔고 정상', !s.stale && !s.diff && !!s.account_at, s.diff ? `합계 차이 ${won(s.diff)}원` : age],
+    [!s.prices.day ? '종가 없음' : s.prices.late === false ? '종가 정상' : '종가 밀림', s.prices.late === false, s.prices.day && `${md(s.prices.day)}까지`]]
+  return <div className="st"><a href="#/sources" title="데이터 상태 보기">{parts.map(([name, ok, when]) =>
+    <span key={name}><strong className={ok ? '' : 'bad'}><i className={ok ? 'dot' : 'dot off'} />{name}</strong>{when}</span>)}</a><span className="tag">조회 전용</span></div>
 }
 
 createRoot(document.getElementById('root')!).render(<StrictMode><App /></StrictMode>)

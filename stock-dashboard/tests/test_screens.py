@@ -11,14 +11,14 @@ import pytest
 from fake import ACCOUNT, KEYS, is_open
 from fastapi.testclient import TestClient
 
-from stockdash import account, cal, cli, db, demo, doctor, views
+from stockdash import account, cal, cli, db, demo, doctor, health, views
 from stockdash.api import create_app
 from stockdash.config import KST, ROOT, load_hours
 from stockdash.costs import load_costs
 from stockdash.http import ApiError
 from stockdash.jobs import Collector, breadth_of
 from stockdash.kis import Kis
-from stockdash.watch import Watcher
+from stockdash.watch import Watcher, save_quotes
 
 COSTS = load_costs(ROOT / "config" / "costs.toml")
 D = date(2026, 12, 23)  # 수요일
@@ -233,18 +233,18 @@ def test_holding_without_prices(conn, days):
 # ───────────── 종목 ─────────────
 def test_chart_labels_use_closes_only(conn, days):
     fill(conn, days, [1000] * 60 + [1000 + 10 * i for i in range(1, 11)], volume=[100] * 69 + [200])
-    c = views.chart(conn, "000010", 20)
+    c = views.chart(conn, "000010", 20, at("10:00"))
     assert len(c["bars"]) == 20 and "up" in c["labels"] and c["bars"][-1]["burst"] and c["bursts20"] == 1
     assert c["ret20"] == pytest.approx(0.1) and c["kospi20"] is None
     quote(conn, 500, 1100)
-    live = views.chart(conn, "000010", 20)
+    live = views.chart(conn, "000010", 20, at("10:00"))
     assert len(live["bars"]) == 21 and live["bars"][-1] | {"ma20": None} == live["bars"][-1]
     assert [x for x in live["labels"] if x != "plunge"] == c["labels"] and live["ma20"] == c["ma20"]
 
 
 def test_cross_is_marked_once(conn, days):
     fill(conn, days, [1100 - i for i in range(65)] + [1300] * 8)
-    c = views.chart(conn, "000010", 60)
+    c = views.chart(conn, "000010", 60, at("10:00"))
     assert [x["term"] for x in c["crosses"]] == ["golden"]
     day = c["crosses"][0]["d"]
     i = next(i for i, b in enumerate(c["bars"]) if b["d"] == day)
@@ -254,7 +254,7 @@ def test_cross_is_marked_once(conn, days):
 def test_live_bar_needs_the_previous_close(conn, days):
     fill(conn, days[:-1], [1000] * 25)  # 어제 시세가 아직 없다
     quote(conn, 210, 200)
-    c = views.chart(conn, "000010", 20)
+    c = views.chart(conn, "000010", 20, at("10:00"))
     assert not any(b["live"] for b in c["bars"]) and c["bars"][-1]["c"] == 1000 and c["price"]["price"] == 210
 
 
@@ -264,7 +264,7 @@ def test_events_leave_out_insider_filings(conn, days):
     db.save_disclosures(conn, [
         {"rcept_no": f"2026121800000{i}", "symbol": "000010", "corp_code": "1", "report_nm": t, "rcept_dt": d,
          "usable_from": days[-2]} for i, t in enumerate(["분기보고서", "임원ㆍ주요주주특정증권등소유상황보고서"])])
-    e = views.chart(conn, "000010", 20)["events"]
+    e = views.chart(conn, "000010", 20, at("10:00"))["events"]
     assert [x["text"] for x in e] == ["분기보고서"] and e[0]["url"].endswith("20261218000000")
 
 
@@ -322,6 +322,68 @@ def test_todo_when_empty_and_when_late(conn, days):
     assert "시세가 밀렸어요" in titles(conn)
 
 
+# ───────────── 데이터 상태 ─────────────
+QUOTE = {"symbol": "000010", "price": 1010, "base": 1000, "open": 1000, "high": 1010, "low": 1000, "volume": 1, "value": 1010}
+
+
+def sources(conn, hhmm="10:00"):
+    d = health.sources(conn, at(hhmm))
+    return d, {r["name"]: r for g in d["groups"] for r in g["rows"]}
+
+
+def test_sources_when_empty(conn):
+    """달력조차 없어도 화면은 뜨고, 없는 자료를 정상이라고 하지 않는다"""
+    d, rows = sources(conn)
+    assert {r["state"] for r in rows.values()} == {"none"} and d["late"] == 0
+    assert {r["name"] for r in rows.values() if not r["fix"]} == {"5거래일 예측", "다시 계산한 예측"}   # 모델이 합격해야 생긴다
+    assert rows.keys() >= {"잔고", "공식 시세", "거래일 달력", "5거래일 예측", "증권사 앱의 평가액"} and "미국 주식 잔고" not in rows
+
+
+def test_sources_tell_what_is_late(conn, days):
+    fill(conn, days, [1000] * 25)
+    account.save_now(conn, snapshot([("000010", 1, 900, 1000, 0)]), at("10:00"))
+    d, rows = sources(conn)
+    assert rows["잔고"]["state"] == rows["공식 시세"]["state"] == rows["거래일 달력"]["state"] == "ok" and d["late"] == 0
+    assert rows["현재가"]["state"] == "none"                                 # 보유 종목이 있는데 가격이 없다
+    account.save_now(conn, snapshot([("000010", 1, 900, 1000, 0), ("000020", 1, 900, 1000, 0)]), at("10:00"))
+    save_quotes(conn, [QUOTE], D, at("10:00"))
+    assert sources(conn)[1]["현재가"]["text"] == "1종목의 가격이 없어요"      # 하나라도 빠지면 정상이 아니다
+    save_quotes(conn, [QUOTE | {"symbol": "000020"}], D, at("10:00"))
+    assert sources(conn)[1]["현재가"]["state"] == "ok"
+    d, rows = sources(conn, "10:02")
+    assert rows["잔고"]["state"] == rows["현재가"]["state"] == "late" and rows["잔고"]["fix"] == "stockdash watch" and d["late"] == 2
+    assert sources(conn, "20:00")[1]["잔고"]["state"] == "ok"                # 장이 끝나면 마지막 값이 맞는 값이다
+    later = {r["name"]: r["state"] for g in health.sources(conn, at("10:00", days[-1] + timedelta(9)))["groups"] for r in g["rows"]}
+    assert later["공식 시세"] == later["당일 시세"] == "late"
+
+
+def test_sources_compare_with_the_broker(conn, days):
+    assert sources(conn)[1]["증권사 앱의 평가액"]["state"] == "none"
+    for mine, broker, state, text in ((1000, 1000, "ok", "1원까지 같아요"), (1000, 1003, "bad", "3원 달라요")):
+        conn.execute("INSERT INTO recon_result (item, mine, broker) VALUES ('증권사 앱 총평가금액', %s, %s)", (mine, broker))
+        got = sources(conn)[1]["증권사 앱의 평가액"]
+        assert (got["state"], got["text"]) == (state, text)
+    for status, detail, state in (("FAILED", {"not_ready": True, "error": "아직"}, "none"), ("OK", {"both": 5, "diff": []}, "ok"),
+                                  ("FAILED", {"not_ready": False, "error": "종가가 다른 종목 1개"}, "bad")):
+        conn.execute("INSERT INTO job_run (job, run_date, status, detail) VALUES ('compare', %s, %s, %s)",
+                     (days[-1], status, psycopg.types.json.Jsonb(detail)))
+        assert sources(conn)[1]["두 출처의 종가"]["state"] == state, detail
+
+
+def test_state_shows_account_and_prices_apart(conn, days):
+    """잔고가 정상이어도 종가는 밀릴 수 있다"""
+    fill(conn, days[:-3], [1000] * 25)
+    account.save_now(conn, snapshot([("000010", 1, 900, 1000, 0)]), at("10:00"))
+    s = views.state(conn, at("10:00"), False)
+    assert not s["stale"] and s["prices"]["late"] and s["prices"]["day"] == days[-4]
+
+
+def test_old_quote_is_marked_only_while_open(conn, days):
+    fill(conn, days, [1000] * 25)
+    save_quotes(conn, [QUOTE], D, at("10:00"))
+    assert [views.chart(conn, "000010", 20, at(t))["quote_late"] for t in ("10:00", "10:01", "10:02", "20:00")] == [False, False, True, False]
+
+
 # ───────────── API와 명령 ─────────────
 @pytest.fixture
 def client(conn, settings, tmp_path):
@@ -333,7 +395,7 @@ def client(conn, settings, tmp_path):
 
 def test_api_is_read_only_and_local(client, conn, days):
     fill(conn, days, [1000] * 25)
-    for path in ("/api/state", "/api/summary", "/api/positions", "/api/market", "/api/symbols", "/api/model"):
+    for path in ("/api/state", "/api/summary", "/api/positions", "/api/market", "/api/symbols", "/api/model", "/api/sources"):
         r = client.get(path)
         assert r.status_code == 200 and r.headers["cache-control"] == "no-store", path
         assert client.post(path).status_code == 405

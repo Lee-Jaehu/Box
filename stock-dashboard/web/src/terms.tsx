@@ -4,7 +4,7 @@ import data from '../../screens/terms.json'
 export type Voice = 'talk' | 'plain'
 export const DICT = data
 const BY_ID = new Map(data.terms.map(t => [t.id, t]))
-export const VoiceContext = createContext<Voice>('talk')
+export const VoiceContext = createContext<Voice>('plain')
 
 function term(id: string) {
   const t = BY_ID.get(id)

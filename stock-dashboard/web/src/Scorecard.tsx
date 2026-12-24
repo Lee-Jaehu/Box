@@ -21,12 +21,12 @@ export function ScorecardPage({ data: d, pick }: { data: Scorecard; pick: (v: st
       {d.versions.length > 1 && <label className="date">버전<select value={d.version} onChange={e => pick(e.target.value)}>{d.versions.map(v => <option key={v}>{v}</option>)}</select></label>}</section>
     {l.flags.length > 0 && <p className="warnbar" role="alert">최근 {l.days}거래일: {l.flags.map(f => FLAG[f]).join(', ')}.</p>}
     <section className="card"><div className="kpi">
-      <Kpi label="신호대로 샀다면, 한 번 평균" value={s.net === null ? '−' : pct(s.net)} tone={tone(s.net)}><Tag>{s.net === null ? '채점한 신호가 없어요' : `비용 뺀 값, ${err(s.net_err, '%p')}`}</Tag></Kpi>
-      <Kpi label="같은 기간 코스피" value={s.kospi === null ? '−' : pct(s.kospi)} tone={tone(s.kospi)}>{s.net !== null && s.kospi !== null && <Tag>신호가 코스피보다 {pct(s.net - s.kospi).replace('%', '%p')}</Tag>}</Kpi>
+      <Kpi label="선정 종목을 샀다면, 한 번 평균" value={s.net === null ? '−' : pct(s.net)} tone={tone(s.net)}><Tag>{s.net === null ? '채점한 종목이 없어요' : `비용 뺀 값, ${err(s.net_err, '%p')}`}</Tag></Kpi>
+      <Kpi label="같은 기간 코스피" value={s.kospi === null ? '−' : pct(s.kospi)} tone={tone(s.kospi)}>{s.net !== null && s.kospi !== null && <Tag>선정 종목이 코스피보다 {pct(s.net - s.kospi).replace('%', '%p')}</Tag>}</Kpi>
       <Kpi label="적중률" value={s.n ? `${(s.hits / s.n * 100).toFixed(1)}%` : '−'}>{s.n > 0 && <Tag>평소 {(s.base! * 100).toFixed(0)}%, {err(s.hit_err, '%p')}</Tag>}</Kpi>
       <Kpi label="순위를 맞힌 정도 (IC)" value={l.ic === null ? '−' : ic(l.ic)}>{l.ic !== null && <Tag>전 종목, {err(l.ic_err, '', 1)}</Tag>}</Kpi>
     </div>
-      {s.n > 0 && <p className="note">신호 {s.n}건 중 {s.hits}건이 5거래일째 종가에 비용을 넘겼어요. 코스피는 신호마다 같은 날 시가에 사서 같은 날 종가에 판 수익이에요.</p>}</section>
+      {s.n > 0 && <p className="note">모델이 고른 {s.n}건 중 {s.hits}건이 5거래일째 종가에 비용을 넘겼어요. 실제로 산 것이 아니라 샀다고 보고 계산한 값이에요. 코스피는 종목마다 같은 날 시가에 사서 같은 날 종가에 판 수익이에요.</p>}</section>
 
     <div className="g2">
       <Card title={observing ? '모의투자로 넘어가려면' : '관찰 단계 조건'} sub={p.ready ? '모두 채웠어요' : `4개 중 ${p.checks.filter(c => c.ok).length}개 채움`}>
@@ -35,10 +35,10 @@ export function ScorecardPage({ data: d, pick }: { data: Scorecard; pick: (v: st
         {p.wrong.length > 0 && <p className="note">다시 계산하니 달랐던 날: {p.wrong.map(md).join(', ')}</p>}
         <p className="note">{p.ready && observing ? '모의투자 기능은 아직 준비 중이에요. 그동안에도 예측은 계속 쌓여요.' : '이 조건은 수익이 아니라 기록이 믿을 만한지 봐요. 수익은 모의투자에서 다시 확인해요.'}</p>
       </Card>
-      <Card title="주별 신호 수익" sub="신호 vs 코스피" right={<span className="sub">막대는 신호, 가로선은 코스피</span>}>
-        {s.weekly.length ? <><WeeklyChart weeks={s.weekly} who="신호" />
-          <Table title="숫자로 보기" head={['산 주', '신호', '평균', '코스피']} rows={s.weekly.map(w => [`${md(w.from)}~${md(w.to)}`, `${w.n}건`, pct(w.mine), pct(w.kospi)])} /></>
-          : <p className="empty">첫 신호를 채점하면 보여드려요.</p>}
+      <Card title="선정 종목의 주별 수익" sub="선정 종목 vs 코스피" right={<span className="sub">막대는 선정 종목, 가로선은 코스피</span>}>
+        {s.weekly.length ? <><WeeklyChart weeks={s.weekly} who="선정 종목" />
+          <Table title="숫자로 보기" head={['산 주', '종목', '평균', '코스피']} rows={s.weekly.map(w => [`${md(w.from)}~${md(w.to)}`, `${w.n}건`, pct(w.mine), pct(w.kospi)])} /></>
+          : <p className="empty">첫 선정 종목을 채점하면 보여드려요.</p>}
       </Card>
       <Card title="날마다의 예측력" sub="전 종목 IC, 0보다 높아야 좋아요">
         {l.daily.length > 1 ? <><LineChart days={l.daily.map(x => x.d)} height={200} label="날마다의 IC" format={ic} refLine={{ v: 0, name: '우연' }}
@@ -55,7 +55,7 @@ export function ScorecardPage({ data: d, pick }: { data: Scorecard; pick: (v: st
       </Card>
     </div>
     <Card title="저장 기록" sub="최근 40거래일">
-      <div className="scroll tall"><table className="log"><thead><tr><th>거래일</th><th>저장</th><th>종목</th><th>신호</th><th>해시</th><th>메일</th><th>재계산</th><th>채점</th></tr></thead>
+      <div className="scroll tall"><table className="log"><thead><tr><th>거래일</th><th>저장</th><th>종목</th><th>선정</th><th>해시</th><th>메일</th><th>재계산</th><th>채점</th></tr></thead>
         <tbody>{p.records.map(r => <tr key={r.d}><th>{md(r.d)}</th>{r.saved_at === null ? <td colSpan={7}>저장하지 못했어요</td> : <>
           <td>{md(r.saved_at)} {hm(r.saved_at)}{!r.on_time && ' (늦음)'}</td><td>{r.rows!.toLocaleString('ko-KR')}</td><td>{r.candidates}</td><td><code>{r.digest ?? '−'}</code></td>
           <td>{r.emailed ? '보냄' : '−'}</td><td>{r.same === null ? '아직' : r.same ? '같음' : '다름'}</td><td>{r.scored ? '끝남' : '아직'}</td></>}</tr>)}</tbody></table></div>

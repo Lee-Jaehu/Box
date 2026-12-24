@@ -142,9 +142,11 @@ def test_a_whole_cycle(conn, world, ready, collector, monkeypatch):
     assert size["qty"] == min(x["qty"] for x in size["rows"]) == int(2_000_000 / (s2["rows"][0]["cap"] * 1.000140527))
     assert not forecast_view.is_current(conn, run, at(p.days[t + 2].date(), 9).replace(tzinfo=KST))
     sym = buys[0]["symbol"]
-    c = views.chart(conn, sym, 60)
+    c = views.chart(conn, sym, 60, now)
     got = forecast_view.stock(conn, now, sym, c["closes"])
     assert got["status"] == "OK" and len(got["path"]) == 5 and got["path"][0]["d"] == d and len(got["past"]) == 1
+    assert s2["cost"] == COST and got["cover"]["real"] == pytest.approx(cover[4]) and got["cover"]["rows"] == 40
+    assert got["cover"]["state"] == "few" and got["cover"]["days"] == 1      # 하루만 채점하고 맞는다고 하지 않는다
     card = scorecard.card(conn, now)
     assert card["signals"]["n"] == len(buys) and card["live"]["days"] == 1 and not card["progress"]["ready"]
     assert model_view.model(conn)["live"]["days"] == 1

@@ -235,7 +235,7 @@ def name_of(conn, symbol: str) -> str | None:
     return r["name"] if r else None
 
 
-def chart(conn, symbol: str, days: int) -> dict | None:
+def chart(conn, symbol: str, days: int, now: datetime) -> dict | None:
     name = name_of(conn, symbol)
     if name is None:
         return None
@@ -254,13 +254,13 @@ def chart(conn, symbol: str, days: int) -> dict | None:
     if q:
         out["price"] = {"price": num(q["price"]), "diff": num(q["price"] - q["base"]),
                         "change": num(q["price"] / q["base"] - 1, 6), "day": q["trade_date"].isoformat()}
-        out["quote_at"] = q["at"].astimezone(KST).isoformat()
+        out |= {"quote_at": q["at"].astimezone(KST).isoformat(), "quote_late": is_late(q["at"], now, session(conn, now)[1])}
     closed = [b for b in out["bars"] if not b["live"]]
     if closed and (not q or closed[-1]["d"] > q["trade_date"].isoformat()):
         last = df[~df["live"]].iloc[-1]
         out["price"] = {"price": num(last["close"]), "diff": num(last["close"] - last["base"]),
                         "change": num(last["close"] / last["base"] - 1, 6), "day": closed[-1]["d"]}
-        out["quote_at"] = None
+        out |= {"quote_at": None, "quote_late": False}
     return _moved(out)
 
 
@@ -292,7 +292,7 @@ def us_chart(conn, symbol: str, days: int, now: datetime) -> dict | None:
 def _blank(symbol: str, name: str) -> dict:
     return {"symbol": symbol, "name": name, "as_of": None, "bars": [], "labels": [], "crosses": [], "events": [], "limits": [],
             "bursts20": 0, "ma20": None, "ma60": None, "ret20": None, "kospi20": None, "range52": None, "value20": None,
-            "price": None, "quote_at": None}
+            "price": None, "quote_at": None, "quote_late": False}
 
 
 def _moved(out: dict) -> dict:
@@ -358,23 +358,47 @@ def events(conn, symbol: str, days: int) -> list[dict]:
 
 
 # ───────────── 머리글과 확인할 것 ─────────────
+def session(conn, now: datetime) -> tuple[dict | None, bool]:
+    """오늘의 달력과 지금 장이 열려 있는지"""
+    try:
+        day = cal.get(conn, now.astimezone(KST).date())
+    except cal.CalendarGap:
+        return None, False
+    return day, bool(day["is_open"] and day["open_at"] <= now <= day["close_at"])
+
+
+def is_late(at: datetime | None, now: datetime, is_open: bool) -> bool:
+    """장중인데 1분 넘게 지난 가격인지. 장이 끝났으면 마지막 값이 맞는 값이다."""
+    return is_open and at is not None and now - at > STALE_AFTER
+
+
+def price_days(conn, today: date) -> dict:
+    """저장한 종가가 있어야 할 날까지 왔는지. 달력이 비어 알 수 없으면 late가 None"""
+    out = {"day": last_day(conn), "official": conn.execute(
+        "SELECT max(trade_date) AS d FROM price_raw WHERE source = 'DATA_GO_KR'").fetchone()["d"], "late": None}
+    try:  # 어제 시세는 어제 저녁에, 어제의 공식 시세는 오늘 낮에 들어온다
+        want = cal.prev_open(conn, today)
+        out["late"] = out["day"] is None or out["day"] < want or out["official"] is None or \
+            out["official"] < cal.prev_open(conn, want)
+    except cal.CalendarGap:
+        pass
+    return out
+
+
 def state(conn, now: datetime, demo: bool) -> dict:
     now = now.astimezone(KST)
-    try:
-        day = cal.get(conn, now.date())
-    except cal.CalendarGap:
-        day = None
-    session = bool(day and day["is_open"] and day["open_at"] <= now <= day["close_at"])
-    label = "달력 없음" if day is None else "휴장일" if not day["is_open"] else "장중" if session \
+    day, is_open = session(conn, now)
+    label = "달력 없음" if day is None else "휴장일" if not day["is_open"] else "장중" if is_open \
         else "개장 전" if now < day["open_at"] else "장 마감"
     acct = account.load_now(conn)
     age = (now - acct["at"]).total_seconds() if acct else None
-    stale = session and (age is None or age > STALE_AFTER.total_seconds())
-    return {"now": now.isoformat(), "demo": demo, "market": label, "session": session,
+    stale = is_open and (age is None or age > STALE_AFTER.total_seconds())
+    prices = price_days(conn, now.date())
+    return {"now": now.isoformat(), "demo": demo, "market": label, "session": is_open, "prices": prices,
             "account_at": acct["at"].astimezone(KST).isoformat() if acct else None,
             "account_age": round(age) if age is not None else None, "stale": stale,
             "diff": max((abs(c["diff"]) for c in account.check(acct["body"])), default=0) if acct else None,
-            "todo": todo(conn, now, acct, stale)}
+            "todo": todo(conn, now, acct, stale, prices)}
 
 
 JOB_NAMES = {"token": "접속 토큰", "calendar": "거래일 달력", "master": "종목 목록", "disclosures": "공시",
@@ -384,7 +408,7 @@ WORK_NAMES = {"predict": "내일 예측", "lock": "예측 잠그기", "recheck":
               "factor_exam": "영향 요소 시험", "factor_watch": "영향 요소 매일 점검", "factor_agent": "영향 요소 AI 해석"}
 
 
-def todo(conn, now: datetime, acct: dict | None, stale: bool) -> list[dict]:
+def todo(conn, now: datetime, acct: dict | None, stale: bool, prices: dict) -> list[dict]:
     """사람이 봐야 할 것. 문제가 없으면 비어 있다."""
     out = []
 
@@ -413,18 +437,12 @@ def todo(conn, now: datetime, acct: dict | None, stale: bool) -> list[dict]:
     if (at := us.last_at(conn)) and now - at > us.STALE_AFTER:
         add("미국 주식 잔고가 멈췄어요", f"{at.astimezone(KST):%-m월 %-d일 %H:%M} 뒤로 새 잔고가 없어요. "
             "stockdash doctor로 확인해 주세요")
-    last = last_day(conn)
-    if last is None:
+    if prices["day"] is None:
         add("저장한 시세가 없어요", "stockdash backfill로 과거 시세를 받아 주세요")
-    else:
-        try:  # 어제 시세는 어제 저녁에 들어온다
-            want = cal.prev_open(conn, now.date())
-            official = conn.execute("SELECT max(trade_date) AS d FROM price_raw WHERE source = 'DATA_GO_KR'"
-                                    ).fetchone()["d"]
-            if last < want or official is None or official < cal.prev_open(conn, want):
-                add("시세가 밀렸어요", f"공식 시세는 {official}까지, 저녁 시세는 {last}까지 있어요")
-        except cal.CalendarGap:
-            add("거래일 달력이 비었어요", "stockdash morning을 실행해 주세요")
+    elif prices["late"] is None:
+        add("거래일 달력이 비었어요", "stockdash morning을 실행해 주세요")
+    elif prices["late"]:
+        add("시세가 밀렸어요", f"공식 시세는 {prices['official']}까지, 저녁 시세는 {prices['day']}까지 있어요")
     for r in conn.execute("SELECT DISTINCT ON (job, run_date) job, run_date, status, detail FROM job_run "
                           "WHERE run_date >= %s ORDER BY job, run_date, started_at DESC",
                           (now.date() - timedelta(days=1),)):
@@ -459,4 +477,4 @@ def _forecast_todo(conn, now: datetime, add) -> None:
     for r in conn.execute("SELECT trade_date, version, same, digest_ok FROM prediction_check WHERE at >= %s AND "
                           "(NOT same OR digest_ok = false) ORDER BY trade_date", (now - timedelta(days=2),)):
         add(f"{r['trade_date']:%-m월 %-d일} 예측을 확인해 주세요", "저장한 예측이 잠근 뒤에 바뀌었어요" if r["digest_ok"] is False else
-            "확정 시세로 다시 계산하니 살 후보가 달라요. 성적표에서 볼 수 있어요")
+            "확정 시세로 다시 계산하니 모델 선정 종목이 달라요. 성적표에서 볼 수 있어요")

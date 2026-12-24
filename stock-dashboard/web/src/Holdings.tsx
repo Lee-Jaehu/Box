@@ -21,7 +21,7 @@ export function Holdings({ data, state }: { data: Positions; state: State }) {
       <Kpi label="보유 평가금액" value={`${won(a.stock)}원`}><Tag>{a.rows.length}종목</Tag></Kpi>
       <Kpi label={`${day} 평가 변화`} value={a.today === null ? '−' : `${signed(a.today)}원`} tone={tone(a.today)}>
         {a.today === null ? <Tag>기준가를 아직 받지 못했어요</Tag> : a.stock > a.today && <Tag kind={a.today > 0 ? 'r' : a.today < 0 ? 'b' : ''}>{pct(a.today / (a.stock - a.today))}</Tag>}</Kpi>
-      <Kpi label="비용 뺀 평가손익" value={`${signed(a.net)}원`} tone={tone(a.net)}>
+      <Kpi label="예상 비용 뺀 평가손익" value={`${signed(a.net)}원`} tone={tone(a.net)}>
         {a.net_pct !== null && <Tag kind={a.net > 0 ? 'r' : a.net < 0 ? 'b' : ''}>{pct(a.net_pct)}</Tag>}</Kpi>
       <Kpi label="비용 빼기 전 손익" value={`${signed(a.rows.reduce((s, h) => s + h.pnl, 0))}원`}><Tag>증권사가 준 값</Tag></Kpi>
     </div></section>
@@ -34,11 +34,11 @@ export function Holdings({ data, state }: { data: Positions; state: State }) {
         <HoldingBars account={a} />
         <p className="note">비용은 수수료 {rate(costs.fee)}(살 때와 팔 때), 세금 {rate(costs.tax)}, 불리하게 체결되는 몫 {rate(costs.slippage)}로 어림했어요.</p>
       </Card>}
-      <Card title="총평가금액" sub={p.seed !== null ? <>{mdk(equity[0]!.d)}부터, <Term id="seed" /> {won(p.seed)}원</> : undefined}>
+      <Card title="국내 계좌 평가액" sub={p.seed !== null ? <>{mdk(equity[0]!.d)}부터, <Term id="seed" /> {won(p.seed)}원</> : undefined}>
         {equity.length > 1 ? <>
           <LineChart days={equity.map(e => e.d)} series={[{ name: '', color: '#5546D6', values: equity.map(e => e.v), bold: true }]} height={200}
-            label="총평가금액 추이" format={v => `${won(v / 1e4)}만`} refLine={p.seed !== null ? { v: p.seed, name: '원금' } : undefined} />
-          <Table title="숫자로 보기" head={['날짜', '총평가금액']} rows={equity.slice(-20).reverse().map(e => [md(e.d), `${won(e.v)}원`])} />
+            label="국내 계좌 평가액 추이" format={v => `${won(v / 1e4)}만`} refLine={p.seed !== null ? { v: p.seed, name: '원금' } : undefined} />
+          <Table title="숫자로 보기" head={['날짜', '평가액']} rows={equity.slice(-20).reverse().map(e => [md(e.d), `${won(e.v)}원`])} />
         </> : <p className="empty">마감 기록이 모이면 추이를 보여드려요.</p>}
         <div className="lg"><span><i className="box" style={{ background: 'var(--me)' }} />주식 {share.toFixed(1)}%</span><span><i className="box" style={{ background: '#DCDCE8' }} />현금 {(100 - share).toFixed(1)}%</span></div>
         <div className="split" role="img" aria-label={`주식 ${eok(a.stock)}, 현금 ${eok(a.cash)}`}><i style={{ width: `${share}%` }} /></div>
@@ -69,7 +69,7 @@ function HoldingCard({ h, day, exp }: { h: Holding; day: string; exp: number | u
       <Row label={<Term id="even" />}>{h.even_pct === null ? '−' : h.even_pct > 0 ? `${pct(h.even_pct, 1)} 남음` : '이미 넘음'}</Row>
       {h.stop && <Row label={<><Term id="stop" />까지</>}>{pct(h.stop / h.price - 1, 1)}</Row>}
       <Row label={<Term id="avg" />}>{won(h.avg)}원</Row>
-      {exp !== undefined && <Row label="앞으로 5일 기대">{pct(exp)}</Row>}
+      {exp !== undefined && <Row label="앞으로 5일 기대수익률">{pct(exp)}</Row>}
     </div>
   </Card>
 }
