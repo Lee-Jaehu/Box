@@ -19,6 +19,7 @@ LoadCredential=DATA_GO_KR_KEY:/etc/stockdash/DATA_GO_KR_KEY
 LoadCredential=DART_KEY:/etc/stockdash/DART_KEY
 LoadCredential=KIS_APP_KEY:/etc/stockdash/KIS_APP_KEY
 LoadCredential=KIS_APP_SECRET:/etc/stockdash/KIS_APP_SECRET
+LoadCredential=KIS_ACCOUNT:/etc/stockdash/KIS_ACCOUNT
 
 NoNewPrivileges=yes
 ProtectSystem=strict

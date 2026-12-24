@@ -44,12 +44,16 @@ class Settings:
     kis_app_secret: str | None = field(default=None, repr=False)
     data_go_kr_key: str | None = field(default=None, repr=False)
     dart_key: str | None = field(default=None, repr=False)
+    kis_account: str | None = field(default=None, repr=False)   # 12345678-01
+    costs_file: Path = ROOT / "config" / "costs.toml"
 
     def __post_init__(self):
         if self.kis_env not in KIS_BASE:
             raise ConfigError("KIS_ENV는 real 또는 demo여야 합니다")
         if self.data_go_version not in DATA_GO_PRICE_URLS:
             raise ConfigError("DATA_GO_KR_VERSION은 V3 또는 V2여야 합니다")
+        if self.kis_account and not re.fullmatch(r"\d{8}-?\d{2}", self.kis_account):
+            raise ConfigError("KIS_ACCOUNT는 12345678-01 모양이어야 합니다")
 
     def need(self, name: str) -> str:
         value = getattr(self, name)
@@ -59,7 +63,8 @@ class Settings:
 
     @property
     def secrets(self) -> list[str]:
-        return [s for s in (self.kis_app_key, self.kis_app_secret, self.data_go_kr_key, self.dart_key) if s]
+        account = [self.kis_account, self.kis_account[:8]] if self.kis_account else []
+        return [s for s in (self.kis_app_key, self.kis_app_secret, self.data_go_kr_key, self.dart_key, *account) if s]
 
 
 def load_settings() -> Settings:
@@ -73,6 +78,8 @@ def load_settings() -> Settings:
         kis_app_secret=_secret("KIS_APP_SECRET"),
         data_go_kr_key=_secret("DATA_GO_KR_KEY"),
         dart_key=_secret("DART_KEY"),
+        kis_account=_secret("KIS_ACCOUNT"),
+        costs_file=Path(os.environ.get("STOCKDASH_COSTS_FILE", ROOT / "config" / "costs.toml")),
     )
 
 

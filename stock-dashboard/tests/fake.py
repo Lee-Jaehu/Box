@@ -10,6 +10,7 @@ from urllib.parse import parse_qs, urlparse
 
 import httpx
 
+ACCOUNT = "73519264-01"
 KEYS = {"kis_app_key": "APPKEY-SECRET-1", "kis_app_secret": "APPSECRET-SECRET-2",
         "data_go_kr_key": "DATAGO+SECRET/3==", "dart_key": "DARTSECRET4"}
 HOLIDAYS = {date(2026, 12, 25), date(2026, 12, 31), date(2027, 1, 1)}
@@ -55,10 +56,30 @@ class FakeServers:
         self.tokens = 0
         self.valid_token = None
         self.volume = 100_000
+        self.held: list[dict] = []                      # 잔고 종목. hold()로 넣는다
+        self.cash = 1_000_000
+        self.traded = (0, 0)                            # 오늘 산 금액, 판 금액
+        self.quotes: dict[str, tuple[int, int]] = {}    # symbol -> (현재가, 기준가)
 
     def add(self, symbol, name, market, start, end, price=10_000):
         self.info[symbol] = (name, market)
         self.bars[symbol] = {d: (price, 0) for d in days_between(start, end) if is_open(d)}
+
+    def hold(self, symbol, qty, avg, price, name="가상", bought_today=0):
+        self.held.append({"pdno": symbol, "prdt_name": name, "hldg_qty": str(qty), "pchs_avg_pric": f"{avg:.4f}",
+                          "pchs_amt": str(qty * avg), "prpr": str(price), "evlu_amt": str(qty * price),
+                          "evlu_pfls_amt": str(qty * (price - avg)), "thdt_buyqty": str(bought_today)})
+
+    def balance(self, q, req):
+        assert q["CANO"] + "-" + q["ACNT_PRDT_CD"] == ACCOUNT
+        start = int(q["CTX_AREA_NK100"] or 0)
+        assert (req.headers["tr_cont"] == "N") == (start > 0)
+        page, more = self.held[start:start + 2], start + 2 < len(self.held)
+        stock = sum(int(h["evlu_amt"]) for h in self.held)
+        out2 = {"tot_evlu_amt": str(stock + self.cash), "scts_evlu_amt": str(stock),
+                "prvs_rcdl_excc_amt": str(self.cash), "pchs_amt_smtl_amt": str(sum(int(h["pchs_amt"]) for h in self.held)),
+                "thdt_buy_amt": str(self.traded[0]), "thdt_sll_amt": str(self.traded[1]), "thdt_tlex_amt": "0"}
+        return {"output1": page, "output2": [out2], "ctx_area_fk100": q["CANO"], "ctx_area_nk100": str(start + 2)}, more
 
     def transport(self):
         return httpx.MockTransport(self.handle)
@@ -132,6 +153,17 @@ class FakeServers:
                                 "flng_cls_code": "00", "prtt_rate": "0.00", "mod_yn": "N",
                                 "prdy_vrss_sign": "2" if diff > 0 else "5" if diff < 0 else "3", "prdy_vrss": str(diff)})
             return httpx.Response(200, json={**ok, "output1": {}, "output2": out[:100] or [{}]})
+        if name == "inquire-balance":
+            body, more = self.balance(q, req)
+            return httpx.Response(200, json={**ok, **body}, headers={"tr_cont": "M" if more else "D"})
+        if name == "intstock-multprice":
+            out = []
+            for s in [v for k, v in q.items() if k.startswith("FID_INPUT_ISCD_")]:
+                p, b = self.quotes.get(s, (0, 0))  # 없는 종목은 0으로 온다
+                out.append({"inter_shrn_iscd": s if p else "", "inter2_prpr": str(p), "inter2_sdpr": str(b),
+                            "inter2_oprc": str(b), "inter2_hgpr": str(max(p, b)), "inter2_lwpr": str(min(p, b)),
+                            "acml_vol": "1000", "acml_tr_pbmn": str(1000 * p)})
+            return httpx.Response(200, json={**ok, "output": out})
         if name == "inquire-daily-indexchartprice":
             out = [{"stck_bsop_date": ymd(d), "bstp_nmix_prpr": "3000.12", "bstp_nmix_oprc": "2990.00"}
                    for d in reversed(days_between(date(2026, 1, 1), date(2027, 1, 31))) if is_open(d) and a <= ymd(d) <= b]

@@ -1,26 +1,41 @@
 # 국내 주식 대시보드
 
-개인용 국내 주식 대시보드입니다. 지금은 **1단계(데이터 수집)**까지 있습니다. 이 코드에는 주문 기능이 없고, 증권사에는 조회 주소만 부릅니다.
+개인용 국내 주식 대시보드입니다. 지금은 **2단계(데이터 수집과 조회 화면)**까지 있습니다. 이 코드에는 주문 기능이 없고, 증권사에는 조회 주소만 부릅니다.
 
 | 폴더 | 내용 |
 | --- | --- |
 | `docs/` | [기본설계서](docs/01_기본설계서.md), [상세설계서](docs/02_상세설계서.md), [화면 용어](docs/03_화면용어.md) |
-| `src/stockdash/` | 수집 프로그램 |
+| `src/stockdash/` | 수집 프로그램과 화면용 API |
+| `web/` | 화면 S1 종합 현황, S4 보유 종목, S7 종목·트렌드 (React) |
 | `db/` | PostgreSQL 스키마와 제약 시험 |
-| `screens/` | [화면](screens/대시보드_화면.html) S1·S4·S7·S8, 용어 원본(`terms.json`) |
-| `config/market_hours.toml` | 개장·마감 시각. 코드에는 시각이 없다 |
+| `screens/` | [화면 설계 그림](screens/대시보드_화면.html) S1·S4·S7·S8, 용어 원본(`terms.json`) |
+| `config/` | 개장·마감 시각(`market_hours.toml`), 수수료와 세금(`costs.toml`). 코드에는 이 값이 없다 |
 | `deploy/` | 서버에서 시각에 맞춰 돌리는 systemd 파일 |
 
 ## 1. 설치
 
-Python 3.12 이상과 PostgreSQL 16이 필요합니다. 7년치 시세는 약 1.4GB입니다.
+Python 3.12 이상, PostgreSQL 16, Node.js 22가 필요합니다. 7년치 시세는 약 1.4GB입니다.
 
 ```bash
 cd stock-dashboard
 python3 -m venv .venv && . .venv/bin/activate
 pip install -e '.[dev]'
 createdb stockdash
+(cd web && npm ci && npm run build)    # 화면 만들기
 ```
+
+### 키 없이 먼저 보기
+
+예시 자료로 화면을 볼 수 있습니다. 종목, 가격, 잔고가 모두 가짜이고 화면 맨 위에 그렇게 적힙니다.
+
+```bash
+createdb stockdash_demo
+export DATABASE_URL="dbname=stockdash_demo"
+stockdash init-db && stockdash demo && stockdash web    # http://127.0.0.1:8000
+unset DATABASE_URL
+```
+
+예시 자료는 빈 DB에만 들어가고, 예시 DB에서는 수집 명령이 실행되지 않습니다.
 
 ## 2. 키 넣기
 
@@ -29,6 +44,7 @@ createdb stockdash
 | `DATA_GO_KR_KEY` | [공공데이터포털 주식시세정보](https://www.data.go.kr/data/15094808/openapi.do) 활용신청 | 인코딩된 키, 원래 키 모두 됩니다 |
 | `DART_KEY` | [OpenDART](https://opendart.fss.or.kr) 인증키 신청 | |
 | `KIS_APP_KEY`, `KIS_APP_SECRET` | 한국투자증권 KIS Developers | 수집에는 **실전 앱키**를 권합니다. 휴장일과 예탁원 일정은 모의 앱키로 안 될 수 있습니다 |
+| `KIS_ACCOUNT` | 한국투자증권 계좌번호 | `12345678-01` 모양. 잔고 화면에 필요합니다 |
 | `DATABASE_URL` | 직접 | 기본값 `dbname=stockdash` |
 
 이 저장소는 **공개**입니다. 키를 저장소 안의 파일에 적지 마세요. 저장소 밖에 권한 600인 파일로 두고 읽습니다.
@@ -41,7 +57,7 @@ set -a; . ~/.config/stockdash.env; set +a
 ## 3. 처음 한 번
 
 ```bash
-stockdash init-db     # 표 만들기
+stockdash init-db     # 표 만들기. 1단계 때 만든 DB에서 다시 실행하면 새 표만 더해집니다
 stockdash doctor      # 키와 접속을 출처마다 실제로 한 번씩 확인
 stockdash backfill    # 2020년부터 받기
 ```
@@ -56,7 +72,9 @@ stockdash backfill    # 2020년부터 받기
 | 06:30 | `stockdash morning` | 토큰 새로 받기, 거래일 달력 |
 | 07:30 | `stockdash prep` | 거래정지·관리종목·투자경고, 공시 |
 | 13:30 | `stockdash official` | 어제 공식 시세, 권리 변동, 증권사 종가와 비교 |
-| 20:30 | `stockdash evening` | 오늘 시세(종목마다 1건, 약 5분), 지수, 공시 |
+| 20:30 | `stockdash evening` | 오늘 시세(종목마다 1건, 약 5분), 지수, 공시, 시장 요약, 마감 잔고 |
+| 늘 | `stockdash watch` | 장중 10초마다 잔고와 현재가 |
+| 늘 | `stockdash web` | 화면 |
 
 여러 번 실행해도 같은 자료가 두 번 쌓이지 않습니다. 서버에서는 `deploy/`의 파일로 예약합니다.
 
@@ -69,7 +87,26 @@ stockdash verify                 # 1단계를 끝내도 되는지
 
 `verify`는 **두 출처의 종가 10거래일 일치**와 **예탁원 일정으로 확인된 권리 변동 10건**을 봅니다. 증권사 시세가 하루씩 쌓이므로 10거래일이 지나야 통과합니다.
 
-## 5. 시험
+## 5. 화면
+
+`stockdash watch`와 `stockdash web`을 각각 켜 두고 `http://127.0.0.1:8000`을 엽니다.
+
+- 화면은 DB만 읽습니다. 웹 서버는 증권사 키를 쓰지 않고 증권사에 접속하지 않습니다.
+- 수익률은 `watch`를 켠 뒤의 마감 기록부터 셉니다. 과거 수익률은 채우지 않습니다.
+- 사고판 금액으로 설명되지 않는 현금 변화가 있으면 수익률을 비우고 "모르는 돈"으로 알립니다. 입출금이면 적어 주세요.
+
+```bash
+stockdash cash-flow 2027-01-14 입금 1000000 --note "추가 입금"   # 입금, 출금, 배당, 이자
+stockdash check-app 5,045,000    # 장 마감 뒤 증권사 앱의 총평가금액과 1원까지 같은지
+```
+
+입출금 기록은 지울 수 없습니다. 잘못 적었으면 같은 날 반대로 한 번 더 적습니다. `check-app`이 같다고 나오면 2단계가 끝났다는 증거입니다.
+
+**휴대폰에서 보기.** 웹 서버는 이 컴퓨터에서만 열립니다. 인터넷에 직접 열지 말고 VPN의 주소 전달 기능(예: `tailscale serve 8000`)을 쓰세요. 그때 쓰는 이름을 `STOCKDASH_HOSTS`에 적어야 열립니다. **아직 로그인이 없으므로** 그 VPN에 들어온 기기는 모두 잔고를 볼 수 있습니다.
+
+화면을 고칠 때는 `stockdash web`을 켜 둔 채 `web/`에서 `npm run dev`를 실행합니다.
+
+## 6. 시험
 
 ```bash
 createdb stockdash_test
@@ -78,7 +115,7 @@ TEST_DATABASE_URL="dbname=stockdash_test" pytest
 
 `TEST_DATABASE_URL`이 없으면 DB 시험은 건너뜁니다. 시험은 가짜 서버로 돌고 외부에 접속하지 않습니다.
 
-## 6. 아직 확인하지 못한 것
+## 7. 아직 확인하지 못한 것
 
 **실제 API는 아직 한 번도 불러 보지 않았습니다.** 개발 환경에 키가 없고 네트워크도 막혀 있어, 응답 모양은 [한국투자증권 공식 예제](https://github.com/koreainvestment/open-trading-api)와 공개 문서를 보고 맞췄습니다. `doctor`가 실패하면 그 줄부터 고쳐야 합니다. 특히 다음을 봐 주세요.
 
@@ -87,6 +124,8 @@ TEST_DATABASE_URL="dbname=stockdash_test" pytest
 | 공공데이터 V3 응답 | 이전 버전과 필드가 같다 | `doctor`가 V2 주소도 시험하고 어느 쪽이 되는지 알려준다 |
 | 한투 일봉의 전일 대비 | 권리락일에는 기준가와의 차이다 | `compare`는 통과해도 권리락일 저녁의 조정이 틀린다. 권리락 표시와 맞지 않으면 알림을 남긴다 |
 | 무상·유상증자 비율의 단위 | 배수와 % 둘 다 계산해 가격과 맞는 쪽 | 맞는 쪽이 없으면 확인되지 않은 채로 남는다 |
+| 한투 잔고의 현금(`prvs_rcdl_excc_amt`) | 이틀 뒤 결제까지 끝난 현금이고, 주식과 더하면 총평가금액이다 | 화면에 "잔고 합계가 달라요"가 뜬다 |
+| 한투 현재가의 기준가(`inter2_sdpr`) | 권리락일에는 어제 종가가 아니라 그날의 기준가다 | 권리락일의 오늘 등락이 틀린다 |
 | 합병·분할 | 자동으로 확인하지 않는다 | `corp-action` 명령으로 사람이 확인한다 |
 
 알림은 아직 `alert_log` 표에만 쌓입니다. 이메일이나 휴대폰으로 보내는 기능은 4~5단계에서 만듭니다.

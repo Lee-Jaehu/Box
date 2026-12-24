@@ -7,13 +7,13 @@ from functools import cached_property
 
 from psycopg.types.json import Jsonb
 
-from . import actions, cal, db
+from . import account, actions, cal, db, universe
 from .config import KST, Settings, load_hours, redact
 from .dart import Dart
 from .data_go import DataGo
 from .http import ApiError, LimitReached, NotReady
 from .kis import SCHEDULES, Kis
-from .prices import load_prices
+from .prices import adjust, load_prices
 
 log = logging.getLogger("stockdash")
 
@@ -245,6 +245,35 @@ class Collector:
             db.alert(self.conn, "ACTION", f"권리락 표시와 전일 대비가 맞지 않음: {', '.join(n['odd'][:5])}")
         return {**n, "waiting": n["waiting"][:50], "odd": n["odd"][:50]}
 
+    # ───────────── 화면에 쓰는 하루 요약 ─────────────
+    def breadth(self, last: date, count: int = 250) -> dict:
+        """대상 종목의 20일 평균 위 비율과 10% 넘게 움직인 수. 빠진 날과 마지막 이틀을 계산한다."""
+        have = {r["trade_date"] for r in self.conn.execute("SELECT trade_date FROM breadth_daily")}
+        priced = {r["trade_date"] for r in self.conn.execute(
+            "SELECT DISTINCT trade_date FROM price_raw WHERE trade_date BETWEEN %s AND %s",
+            (last - timedelta(days=count * 3 // 2 + 40), last))}
+        days = [d for d in cal.open_days(self.conn, min(priced, default=last), last) if d in priced]
+        todo = [d for i, d in enumerate(days) if i >= 20 and (d not in have or i >= len(days) - 2)][-count:]
+        for d in todo:
+            db.save_breadth(self.conn, d, breadth_of(self.conn, d, days))
+        return {"days": len(todo)}
+
+    def account_close(self, day: date) -> dict:
+        """마감 뒤의 잔고를 하루 기록으로 남긴다."""
+        c = cal.get(self.conn, day)
+        if not c["is_open"]:
+            return {"skipped": "휴장"}
+        if self.now() < c["close_at"]:
+            raise NotReady("장이 끝난 뒤에 저장합니다")
+        a = account.parse(self.kis.balance())
+        account.save_now(self.conn, a, self.now())
+        account.save_day(self.conn, day, a, self.now())
+        bad = [c for c in account.check(a) if c["diff"]]
+        if bad:
+            db.alert(self.conn, "ACTION", f"{day} 잔고 합계가 맞지 않음: "
+                     + ", ".join(f"{c['item']} {c['diff']:+,}원" for c in bad))
+        return {"checks": len(bad)}
+
     def compare(self, day: date) -> dict:
         """증권사 종가와 다음 날 들어온 공식 종가를 견준다. 한 종목이라도 다르면 실패다."""
         r = compare_closes(self.conn, day)
@@ -289,6 +318,8 @@ class Collector:
             self.run("index", t, lambda: self.index(t)),
             self.run("disclosures", t, lambda: self.disclosures(t, t)),
             self.run("corp_actions", t, lambda: self.corp_actions(t - timedelta(days=30))),
+            self.run("breadth", t, lambda: self.breadth(t)),
+            not self.settings.kis_account or self.run("account_close", t, lambda: self.account_close(t), once=True),
         ])
 
     def backfill(self, start: date = FIRST_DAY, max_calls: int = 9000) -> bool:
@@ -311,7 +342,24 @@ class Collector:
             if not self.done("backfill_events", a[0]) and not self.run("backfill_events", a[0], lambda a=a: {
                     "schedules": self.schedules(*a), "disclosures": self.disclosures(a[0], min(a[1], t))}):
                 return False
-        return self.run("corp_actions", t, lambda: self.corp_actions(start))
+        return all([self.run("corp_actions", t, lambda: self.corp_actions(start)),
+                    self.run("breadth", t, lambda: self.breadth(last))])
+
+
+def breadth_of(conn, day: date, days: list[date]) -> dict:
+    """days는 day를 포함하는 거래일 목록이다. 앞의 20거래일만 읽는다."""
+    out = universe.select(conn, day)
+    symbols = out.loc[out["eligible"], "symbol"].tolist()
+    if not symbols:
+        return {"universe": 0, "above20": 0, "surge": 0, "plunge": 0}
+    since = days[max(0, days.index(day) - 20)]
+    df = adjust(load_prices(conn, day, since=since, symbols=symbols), day)
+    g = df.groupby("symbol")["close"]
+    last = df.groupby("symbol").tail(1).set_index("symbol")
+    ma = g.apply(lambda c: c.tail(20).mean() if len(c) >= 20 else float("nan"))
+    move = (last["close"] / last["base"] - 1).round(9)  # 딱 10%가 소수점 오차로 빠지지 않게
+    return {"universe": len(symbols), "above20": int((last["close"] > ma).sum()),
+            "surge": int((move >= 0.1).sum()), "plunge": int((move <= -0.1).sum())}
 
 
 def _windows(start: date, end: date, days: int = 80):

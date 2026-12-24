@@ -1,0 +1,26 @@
+# 장중 잔고와 현재가를 받아 DB에 적는다. 늘 켜 둔다
+[Unit]
+Description=stockdash watch
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+User=stockdash
+WorkingDirectory=/opt/stock-dashboard
+ExecStart=/opt/stock-dashboard/.venv/bin/stockdash watch
+Environment=DATABASE_URL=dbname=stockdash KIS_ENV=real STOCKDASH_STATE_DIR=/var/lib/stockdash
+StateDirectory=stockdash
+StateDirectoryMode=0700
+Restart=always
+RestartSec=30
+LoadCredential=KIS_APP_KEY:/etc/stockdash/KIS_APP_KEY
+LoadCredential=KIS_APP_SECRET:/etc/stockdash/KIS_APP_SECRET
+LoadCredential=KIS_ACCOUNT:/etc/stockdash/KIS_ACCOUNT
+
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

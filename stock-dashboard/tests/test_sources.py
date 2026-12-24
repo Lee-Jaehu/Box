@@ -98,6 +98,13 @@ def test_order_urls_are_refused(settings, http_kw):
         Kis(settings, **http_kw).call("/uapi/domestic-stock/v1/trading/order-cash", "TTTC0012U", {})
 
 
+def test_only_the_exact_balance_url_is_allowed(settings, http_kw):
+    kis = Kis(settings, **http_kw)
+    for tail in ("order-cash", "order-rvsecncl", "inquire-balance/../order-cash", "inquire-balance?x=1"):
+        with pytest.raises(ApiError, match="FORBIDDEN"):
+            kis.call(f"/uapi/domestic-stock/v1/trading/{tail}", "TTTC0012U", {})
+
+
 def test_index_walks_back_until_start(fake, settings, http_kw):
     start, end = date(2026, 1, 5), date(2026, 12, 23)
     got = [r["trade_date"] for r in Kis(settings, **http_kw).index_bars("KOSPI", start, end)]

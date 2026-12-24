@@ -361,11 +361,12 @@ def test_backfill_stops_at_limit_and_continues(conn, collector, market, settings
 
 
 def test_doctor_saves_samples_without_keys(conn, settings, market, http_kw, capsys):
+    market.quotes = {"005930": (1100, 1000), "000660": (1100, 1000)}
     assert doctor.run(settings, conn, D, http_kw)
     out = capsys.readouterr().out
     assert "✗" not in out
     files = list((settings.state_dir / "samples").rglob("*.json"))
-    assert len(files) == 15
+    assert len(files) == 16
     text = out + "".join(f.read_text() for f in files)
     for secret in [*KEYS.values(), "TOKENSECRET"]:
         assert secret not in text

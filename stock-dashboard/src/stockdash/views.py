@@ -1,0 +1,390 @@
+"""화면에 보낼 자료. DB만 읽는다. 어떤 용어를 붙일지도 여기서 정해 id로 보낸다(screens/terms.json)."""
+
+import json
+import math
+from datetime import date, datetime, timedelta
+
+import pandas as pd
+
+from . import account, cal
+from .config import KST, ROOT
+from .costs import Costs
+from .prices import StaleData, adjust, load_prices
+
+TERMS = json.loads((ROOT / "screens" / "terms.json").read_text(encoding="utf-8"))
+STALE_AFTER = timedelta(seconds=60)
+MOVE = 0.10                            # 떡상·떡락
+BURST = 2.0                            # 거래량 터짐: 앞 20일 평균의 배수
+MINOR = ("소유상황보고서", "소유주식변동신고서")   # 임원·대주주 지분 보고. 너무 잦아 화면에서 뺀다
+
+
+def num(v, digits: int | None = None):
+    """JSON에 넣을 수. NaN은 빈 값으로 보낸다."""
+    if v is None or (isinstance(v, float) and math.isnan(v)):
+        return None
+    v = float(v)
+    return round(v, digits) if digits is not None else int(v) if v.is_integer() else v
+
+
+# ───────────── 가격 ─────────────
+def last_day(conn) -> date | None:
+    return conn.execute("SELECT max(trade_date) AS d FROM price_raw").fetchone()["d"]
+
+
+def history(conn, symbols: list[str], back: int) -> tuple[pd.DataFrame, date | None]:
+    """최근 back일의 수정주가와 '마지막 종가 날짜'. 오늘 현재가가 있으면 live 행으로 붙인다."""
+    end = last_day(conn)
+    if end is None or not symbols:
+        return pd.DataFrame(), end
+    since = end - timedelta(days=back)
+    try:
+        df = load_prices(conn, end, since=since, symbols=symbols)
+    except StaleData:  # 공식 시세가 이틀 넘게 비었다. 이어지는 날까지만 보여주고 todo에서 알린다
+        end = conn.execute("SELECT max(trade_date) AS d FROM price_raw WHERE source = 'DATA_GO_KR'").fetchone()["d"]
+        if end is None:
+            return pd.DataFrame(), None
+        df = load_prices(conn, end, since=since, symbols=symbols)
+    if df.empty:
+        return df, end
+    df["live"] = False
+    rows = [
+        {"symbol": q["symbol"], "trade_date": pd.Timestamp(q["trade_date"]), "open": float(q["open"] or 0),
+         "high": float(q["high"] or 0), "low": float(q["low"] or 0), "close": float(q["price"]),
+         "diff": float(q["price"] - q["base"]), "volume": float(q["volume"]), "value": float(q["value"] or 0),
+         "live": True}
+        for q in quotes(conn, symbols).values()
+        # 바로 앞 거래일의 종가가 없으면 기준가 차이를 권리 변동으로 잘못 읽으므로 붙이지 않는다
+        if q["trade_date"] > end and q["volume"] > 0 and _prev_open(conn, q["trade_date"]) == end]
+    if rows:
+        df = pd.concat([df, pd.DataFrame(rows)], ignore_index=True)
+    return adjust(df, df["trade_date"].max().date()), end
+
+
+def _prev_open(conn, day: date) -> date | None:
+    try:
+        return cal.prev_open(conn, day)
+    except cal.CalendarGap:
+        return None
+
+
+def quotes(conn, symbols: list[str]) -> dict[str, dict]:
+    return {r["symbol"]: r for r in conn.execute("SELECT * FROM quote_now WHERE symbol = ANY(%s)", (symbols,))}
+
+
+def bars(df: pd.DataFrame) -> list[dict]:
+    return [{"d": r.trade_date.date().isoformat(), "o": num(r.open, 2), "h": num(r.high, 2), "l": num(r.low, 2),
+             "c": num(r.close, 2), "v": num(r.volume, 0), "live": bool(r.live)} for r in df.itertuples()]
+
+
+# ───────────── 시장 ─────────────
+def index_closes(conn, code: str = "KOSPI", count: int = 400) -> pd.Series:
+    rows = conn.execute(
+        "SELECT DISTINCT ON (trade_date) trade_date, close::float8 AS close FROM index_raw WHERE index_code = %s "
+        "ORDER BY trade_date DESC, revision DESC LIMIT %s", (code, count)).fetchall()
+    return pd.Series({r["trade_date"]: r["close"] for r in reversed(rows)}, dtype=float)
+
+
+def market(conn, days: int = 60) -> dict:
+    c = index_closes(conn, count=days + 60)
+    ma20, ma60 = c.rolling(20).mean(), c.rolling(60).mean()
+    breadth = {r["trade_date"]: r for r in conn.execute("SELECT * FROM breadth_daily")}
+    rows = [{"d": d.isoformat(), "c": num(c[d], 2), "ma20": num(ma20[d], 2),
+             "above": _share(breadth.get(d))} for d in c.index[-days:]]
+    out = {"as_of": None, "mood": None, "align": None, "above": None, "surge": None, "plunge": None, "rows": rows}
+    if len(c) < 60:
+        return out
+    d = c.index[-1]
+    b, up = breadth.get(d), ma20[d] > ma60[d]
+    above = _share(b)
+    out |= {"as_of": d.isoformat(), "align": "up" if up else "down", "above": above}
+    if b:
+        out |= {"surge": b["surge"], "plunge": b["plunge"]}
+        # 비율을 모르면 분위기도 정하지 않는다
+        out["mood"] = "bull" if c[d] > ma20[d] and up and above >= 60 else \
+            "bear" if c[d] < ma20[d] and not up and above <= 40 else "flat"
+    return out
+
+
+def _share(b: dict | None) -> int | None:
+    return round(b["above20"] / b["universe"] * 100) if b and b["universe"] else None
+
+
+# ───────────── 보유 종목 ─────────────
+def floor_text(price: float) -> str:
+    """산 가격대. 23,950원 → 2만 3천 층"""
+    p = int(price)
+    if p >= 10_000:
+        man, chun = divmod(p, 10_000)
+        return f"{man}만{f' {chun // 1000}천' if chun >= 1000 else ''} 층"
+    return f"{p // 1000}천 층" if p >= 1000 else f"{p}원 층"
+
+
+def holdings(conn, costs: Costs) -> dict | None:
+    now = account.load_now(conn)
+    if not now:
+        return None
+    a, at = now["body"], now["at"].astimezone(KST)
+    symbols = [h["symbol"] for h in a["holdings"]]
+    df, _ = history(conn, symbols, 60)
+    qs = quotes(conn, symbols)
+    groups = {r["symbol"]: r["group_code"] for r in conn.execute(
+        "SELECT symbol, group_code FROM security_master WHERE as_of = (SELECT max(as_of) FROM security_master) "
+        "AND symbol = ANY(%s)", (symbols,))}
+    limits = restrictions(conn, symbols)
+    stops = {r["symbol"]: r for r in conn.execute("SELECT symbol, stop_price, opened_on FROM position "
+                                                  "WHERE closed_on IS NULL")}
+    rows = []
+    for h in a["holdings"]:
+        s, group = h["symbol"], groups.get(h["symbol"])
+        own = df[df["symbol"] == s] if len(df) else df
+        base = _base(own, qs.get(s), at.date())
+        bought_all_today = h["bought_today"] >= h["qty"]
+        start = h["avg"] if bought_all_today else base
+        net = costs.net(h["qty"], h["cost"], h["price"], group)
+        change = round(h["price"] / base - 1, 9) if base else None
+        labels = ["win" if net >= 0 else "stuck"]
+        if net >= 0 and base and h["bought_today"] == 0 and costs.net(h["qty"], h["cost"], base, group) < 0:
+            labels.append("rescue")
+        if change is not None and abs(change) >= MOVE:
+            labels.append("surge" if change > 0 else "plunge")
+        stop = stops.get(s)
+        rows.append({
+            "symbol": s, "name": h["name"], "qty": h["qty"], "avg": num(h["avg"], 2), "cost": h["cost"],
+            "price": h["price"], "value": h["value"], "pnl": h["pnl"],
+            "diff": num(h["price"] - base, 2) if base else None, "change": num(change, 6),
+            "today": round(h["qty"] * (h["price"] - start)) if start else None,
+            "net": round(net), "net_pct": num(net / h["cost"], 6) if h["cost"] else None,
+            "even_pct": num(costs.even_price(h["qty"], h["cost"], group) / h["price"] - 1, 6) if h["price"] else None,
+            "stop": num(stop["stop_price"]) if stop else None,
+            "days": _open_count(conn, stop["opened_on"], at.date()) if stop else None,
+            "labels": labels, "floor": floor_text(h["avg"]) if net < 0 else None,
+            "limits": limits.get(s, []), "bars": bars(own.tail(21)) if len(own) else [],
+        })
+    rows.sort(key=lambda r: -r["value"])
+    known = [r["today"] for r in rows]
+    return {
+        "at": at.isoformat(), "total": a["total"], "stock": a["stock"], "cash": a["cash"], "cost": a["cost"],
+        "today": sum(known) if None not in known else None, "net": sum(r["net"] for r in rows),
+        "net_pct": num(sum(r["net"] for r in rows) / a["cost"], 6) if a["cost"] else None,
+        "rows": rows, "checks": account.check(a),
+    }
+
+
+def _base(own: pd.DataFrame, q: dict | None, day: date) -> float | None:
+    """잔고를 받은 날의 기준가. 권리락일에는 어제 종가와 다르므로 증권사가 준 기준가를 먼저 쓴다."""
+    if q and q["trade_date"] == day:
+        return float(q["base"])
+    if not len(own):
+        return None
+    last = own.iloc[-1]
+    return float(last["base"] if last["trade_date"].date() == day else last["close"])
+
+
+def _open_count(conn, a: date, b: date) -> int:
+    return len(cal.open_days(conn, a, b))
+
+
+def restrictions(conn, symbols: list[str]) -> dict[str, list[str]]:
+    return {r["symbol"]: r["reasons"] for r in conn.execute(
+        "SELECT DISTINCT ON (symbol) symbol, blocked, reasons FROM restriction WHERE symbol = ANY(%s) "
+        "ORDER BY symbol, id DESC", (symbols,)) if r["blocked"]}
+
+
+# ───────────── 성적 ─────────────
+def performance(conn) -> dict:
+    days = account.series(conn)
+    out = {"days": len(days), "from": None, "seed": None, "cum": None, "kospi": None, "weekly": [],
+           "equity": [{"d": d["date"].isoformat(), "v": d["total"]} for d in days],
+           "unexplained": [{"d": d["date"].isoformat(), "amount": d["unexplained"]} for d in days if d["unexplained"]]}
+    if days:
+        out |= {"from": days[0]["date"].isoformat(), "seed": days[0]["total"] + sum(d["flow"] for d in days)}
+    if len(days) > 1:
+        out |= {"cum": num(account.chain([d["ret"] for d in days[1:]]), 6),
+                "kospi": num(account.chain([d["kospi"] for d in days[1:]]), 6),
+                "weekly": [{"from": w["from"].isoformat(), "to": w["to"].isoformat(), "mine": num(w["mine"], 6),
+                            "kospi": num(w["kospi"], 6)} for w in account.weekly(days)]}
+    return out
+
+
+# ───────────── 종목 ─────────────
+def search(conn, q: str) -> list[dict]:
+    """이름, 코드, 줄임말로 찾는다. 빈 말이면 보유 종목을 준다."""
+    q = q.strip()
+    if not q:
+        now = account.load_now(conn)
+        held = now["body"]["holdings"] if now else []
+        return [{"symbol": h["symbol"], "name": h["name"], "held": True} for h in held]
+    code = TERMS["aliases"].get(q, "")
+    like = q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    rows = conn.execute("""
+        SELECT symbol, name FROM security_master WHERE as_of = (SELECT max(as_of) FROM security_master)
+          AND group_code IN ('ST', 'FS', 'DR', 'RT', 'IF')
+          AND (symbol = %(code)s OR symbol LIKE %(q)s || '%%' OR name ILIKE '%%' || %(q)s || '%%')
+        ORDER BY symbol = %(code)s DESC, name ILIKE %(q)s || '%%' DESC, length(name), symbol LIMIT 12""",
+                        {"q": like, "code": code}).fetchall()
+    return [{**r, "held": False} for r in rows]
+
+
+def name_of(conn, symbol: str) -> str | None:
+    r = conn.execute("SELECT name FROM security_master WHERE symbol = %s ORDER BY as_of DESC LIMIT 1",
+                     (symbol,)).fetchone() or conn.execute(
+        "SELECT name FROM price_raw WHERE symbol = %s AND name IS NOT NULL ORDER BY trade_date DESC LIMIT 1",
+        (symbol,)).fetchone()
+    return r["name"] if r else None
+
+
+def chart(conn, symbol: str, days: int) -> dict | None:
+    name = name_of(conn, symbol)
+    if name is None:
+        return None
+    df, as_of = history(conn, [symbol], 520)
+    q = quotes(conn, [symbol]).get(symbol)
+    out = {"symbol": symbol, "name": name, "as_of": as_of.isoformat() if as_of else None, "bars": [], "labels": [],
+           "crosses": [], "events": events(conn, symbol, days), "limits": restrictions(conn, [symbol]).get(symbol, []),
+           "bursts20": 0, "ma20": None, "ma60": None, "ret20": None, "kospi20": None, "range52": None, "value20": None,
+           "price": None, "quote_at": None}
+    if len(df):
+        _fill_chart(conn, out, df.reset_index(drop=True), days)
+    if q:
+        out["price"] = {"price": num(q["price"]), "diff": num(q["price"] - q["base"]),
+                        "change": num(q["price"] / q["base"] - 1, 6), "day": q["trade_date"].isoformat()}
+        out["quote_at"] = q["at"].astimezone(KST).isoformat()
+    closed = [b for b in out["bars"] if not b["live"]]
+    if closed and (not q or closed[-1]["d"] > q["trade_date"].isoformat()):
+        last = df[~df["live"]].iloc[-1]
+        out["price"] = {"price": num(last["close"]), "diff": num(last["close"] - last["base"]),
+                        "change": num(last["close"] / last["base"] - 1, 6), "day": closed[-1]["d"]}
+        out["quote_at"] = None
+    if out["price"] and abs(out["price"]["change"]) >= MOVE:
+        out["labels"].append("surge" if out["price"]["change"] > 0 else "plunge")
+    return out
+
+
+def _fill_chart(conn, out: dict, df: pd.DataFrame, days: int) -> None:
+    """이동평균과 용어는 종가로만 정한다. 장중 값으로 바뀌지 않는다."""
+    done = df[~df["live"]]
+    ma20, ma60 = done["close"].rolling(20).mean(), done["close"].rolling(60).mean()
+    burst = done["volume"] >= BURST * done["volume"].shift().rolling(20).mean()
+    gap = ma20 - ma60
+    cross = (gap * gap.shift() < 0)
+    n = min(days + int(df["live"].any()), len(df))
+    first = len(df) - n
+    rows = bars(df)
+    for i, row in enumerate(rows):
+        row |= {"ma20": num(ma20.get(i), 2), "ma60": num(ma60.get(i), 2), "burst": bool(burst.get(i, False))}
+    out["bars"] = rows[first:]
+    out["crosses"] = [{"d": rows[i]["d"], "at": num(ma60[i], 2), "term": "golden" if gap[i] > 0 else "dead"}
+                      for i in done.index[cross] if i >= first]
+    i, c = done.index[-1], done["close"].iloc[-1]
+    if not math.isnan(ma60[i]):
+        out["labels"].append("up" if ma20[i] > ma60[i] else "down")
+        if ma60[i] < c < ma20[i]:
+            out["labels"].append("dip")
+        out |= {"ma60": num(ma60[i], 0)}
+    out |= {"ma20": num(ma20[i], 0), "bursts20": int(burst.tail(20).sum()),
+            "value20": num(done["value"].tail(20).mean(), 0) if len(done) >= 20 else None}
+    if len(done) > 20:
+        a, b = done["trade_date"].iloc[-21].date(), done["trade_date"].iloc[-1].date()
+        k = index_closes(conn)
+        out["ret20"] = num(c / done["close"].iloc[-21] - 1, 6)
+        out["kospi20"] = num(k[b] / k[a] - 1, 6) if a in k.index and b in k.index else None
+    year = df.tail(250)
+    out["range52"] = {"low": num(year["low"].min(), 0), "high": num(year["high"].max(), 0), "days": len(year)}
+
+
+def events(conn, symbol: str, days: int) -> list[dict]:
+    """공시, 권리 변동, 거래 제한을 최근 것부터."""
+    end = last_day(conn) or date.today()
+    since = end - timedelta(days=days * 3 // 2 + 10)
+    found = [{"d": r["rcept_dt"], "kind": "공시", "text": r["report_nm"].strip(),
+              "url": f"https://dart.fss.or.kr/dsaf001/main.do?rcpNo={r['rcept_no']}"}
+             for r in conn.execute("SELECT rcept_no, rcept_dt, report_nm FROM disclosure WHERE symbol = %s "
+                                   "AND rcept_dt >= %s", (symbol, since))
+             if not any(m in r["report_nm"] for m in MINOR)]
+    names = {"RIGHTS": "유상증자", "BONUS": "무상증자", "STOCK_DIV": "주식배당", "SPLIT": "액면 변경",
+             "CAP_REDUCTION": "감자", "MERGER": "합병·분할", "UNKNOWN": "권리 변동"}
+    for r in conn.execute("SELECT ex_date, kind, factor, status FROM corp_action_now WHERE symbol = %s "
+                          "AND ex_date >= %s AND status <> 'REJECTED'", (symbol, since)):
+        text = f"{names.get(r['kind'], r['kind'])}, 앞의 가격에 {float(r['factor']):.3f}을 곱했어요"
+        if r["status"] == "DETECTED":
+            text = "가격 조정을 확인하고 있어요"
+        found.append({"d": r["ex_date"], "kind": "권리락", "text": text, "url": None})
+    for r in conn.execute("SELECT checked_at, reasons, blocked FROM restriction WHERE symbol = %s AND checked_at >= %s",
+                          (symbol, since)):
+        found.append({"d": r["checked_at"].astimezone(KST).date(), "kind": "거래 제한",
+                      "text": ", ".join(r["reasons"]) if r["blocked"] else "거래 제한이 풀렸어요", "url": None})
+    found.sort(key=lambda e: e["d"], reverse=True)
+    return [{**e, "d": e["d"].isoformat()} for e in found]
+
+
+# ───────────── 머리글과 확인할 것 ─────────────
+def state(conn, now: datetime, demo: bool) -> dict:
+    now = now.astimezone(KST)
+    try:
+        day = cal.get(conn, now.date())
+    except cal.CalendarGap:
+        day = None
+    session = bool(day and day["is_open"] and day["open_at"] <= now <= day["close_at"])
+    label = "달력 없음" if day is None else "휴장일" if not day["is_open"] else "장중" if session \
+        else "개장 전" if now < day["open_at"] else "장 마감"
+    acct = account.load_now(conn)
+    age = (now - acct["at"]).total_seconds() if acct else None
+    stale = session and (age is None or age > STALE_AFTER.total_seconds())
+    return {"now": now.isoformat(), "demo": demo, "market": label, "session": session,
+            "account_at": acct["at"].astimezone(KST).isoformat() if acct else None,
+            "account_age": round(age) if age is not None else None, "stale": stale,
+            "diff": max((abs(c["diff"]) for c in account.check(acct["body"])), default=0) if acct else None,
+            "todo": todo(conn, now, acct, stale)}
+
+
+JOB_NAMES = {"token": "접속 토큰", "calendar": "거래일 달력", "master": "종목 목록", "disclosures": "공시",
+             "prices_official": "공식 시세", "prices_evening": "당일 시세", "index": "지수", "schedules": "권리 일정",
+             "corp_actions": "권리 변동", "compare": "종가 비교", "breadth": "시장 요약", "account_close": "마감 잔고"}
+
+
+def todo(conn, now: datetime, acct: dict | None, stale: bool) -> list[dict]:
+    """사람이 봐야 할 것. 문제가 없으면 비어 있다."""
+    out = []
+
+    def add(title, text):
+        out.append({"title": title, "text": text})
+
+    if acct is None:
+        add("잔고가 없어요", "계좌번호(KIS_ACCOUNT)를 넣고 stockdash watch를 켜 주세요")
+    elif stale:
+        add("잔고가 멈췄어요", f"{acct['at'].astimezone(KST):%H:%M} 뒤로 새 잔고가 없어요. stockdash watch를 확인해 주세요")
+    if acct:
+        for c in account.check(acct["body"]):
+            if c["diff"]:
+                add("잔고 합계가 달라요", f"{c['item']}: 증권사 값과 {abs(c['diff']):,}원 달라요")
+        held = {h["symbol"]: h["name"] for h in acct["body"]["holdings"]}
+        for s, reasons in restrictions(conn, list(held)).items():
+            add(f"{held[s]}에 거래 제한이 있어요", ", ".join(reasons))
+        for r in conn.execute("SELECT symbol, ex_date FROM corp_action_now WHERE status = 'DETECTED' "
+                              "AND symbol = ANY(%s)", (list(held),)):
+            add(f"{held[r['symbol']]}의 가격 조정을 확인해 주세요",
+                f"{r['ex_date']}에 기준가가 바뀌었는데 이유를 찾지 못했어요. stockdash corp-action으로 확인해요")
+    for d in account.series(conn):
+        if d["unexplained"]:
+            add(f"{d['date']:%-m월 %-d일}에 모르는 돈 {d['unexplained']:+,}원", "입출금이면 stockdash cash-flow로 적어 주세요. "
+                "적기 전에는 수익률을 계산하지 않아요")
+    last = last_day(conn)
+    if last is None:
+        add("저장한 시세가 없어요", "stockdash backfill로 과거 시세를 받아 주세요")
+    else:
+        try:  # 어제 시세는 어제 저녁에 들어온다
+            want = cal.prev_open(conn, now.date())
+            official = conn.execute("SELECT max(trade_date) AS d FROM price_raw WHERE source = 'DATA_GO_KR'"
+                                    ).fetchone()["d"]
+            if last < want or official is None or official < cal.prev_open(conn, want):
+                add("시세가 밀렸어요", f"공식 시세는 {official}까지, 저녁 시세는 {last}까지 있어요")
+        except cal.CalendarGap:
+            add("거래일 달력이 비었어요", "stockdash morning을 실행해 주세요")
+    for r in conn.execute("SELECT DISTINCT ON (job, run_date) job, run_date, status, detail FROM job_run "
+                          "WHERE run_date >= %s ORDER BY job, run_date, started_at DESC",
+                          (now.date() - timedelta(days=1),)):
+        if r["status"] == "FAILED" and not (r["detail"] or {}).get("not_ready"):
+            add(f"{JOB_NAMES.get(r['job'], r['job'])} 받기에 실패했어요", (r["detail"] or {}).get("error", "")[:160])
+    for w in cal.warnings(conn, now.date()):
+        add("개장 시각을 확인해 주세요", w)
+    return out

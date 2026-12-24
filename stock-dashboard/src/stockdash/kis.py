@@ -13,6 +13,8 @@ from .http import ApiError, Http, check_status
 from .parse import to_date, to_int, to_num, ymd
 
 READ_ONLY = ("/uapi/domestic-stock/v1/quotations/", "/uapi/domestic-stock/v1/ksdinfo/")
+# trading/ 아래에는 주문도 있다. 잔고 조회 주소 하나만 글자 그대로 허용한다
+BALANCE = "/uapi/domestic-stock/v1/trading/inquire-balance"
 INDEX_CODES = {"KOSPI": "0001", "KOSDAQ": "1001"}
 MASTER_URL = "https://new.real.download.dws.co.kr/common/master/{}_code.mst.zip"
 MAX_PAGES = 50
@@ -84,7 +86,7 @@ class Kis:
 
     # ───────────── 공통 호출 ─────────────
     def call(self, path: str, tr_id: str, params: dict, tr_cont: str = "") -> tuple[dict, str]:
-        if not path.startswith(READ_ONLY):
+        if not path.startswith(READ_ONLY) and path != BALANCE:
             raise ApiError("FORBIDDEN", f"조회 주소가 아닙니다: {path}")
         for renewed in (False, True):
             headers = {"authorization": f"Bearer {self.token(renew=renewed)}", "appkey": self._key,
@@ -164,6 +166,49 @@ class Kis:
                 return [r for r in rows if (r.get("sht_cd") or "").strip()]
             cont = "N"
         raise ApiError("PAGING", f"{kind} 일정이 {MAX_PAGES}쪽을 넘습니다. 기간을 줄이세요")
+
+    # ───────────── 잔고와 현재가 ─────────────
+    def balance(self) -> dict:
+        """계좌 잔고 원본. 연속조회 키에는 계좌번호가 들어 있으므로 돌려주지 않는다."""
+        account = self._s.need("kis_account").replace("-", "")
+        tr_id = "TTTC8434R" if self._s.kis_env == "real" else "VTTC8434R"
+        rows, last, fk, nk, cont = [], None, "", "", ""
+        for page_no in range(1, MAX_PAGES + 1):
+            body, more = self.call(BALANCE, tr_id, {
+                "CANO": account[:8], "ACNT_PRDT_CD": account[8:], "AFHR_FLPR_YN": "N", "OFL_YN": "",
+                "INQR_DVSN": "02", "UNPR_DVSN": "01", "FUND_STTL_ICLD_YN": "N", "FNCG_AMT_AUTO_RDPT_YN": "N",
+                "PRCS_DVSN": "00", "CTX_AREA_FK100": fk, "CTX_AREA_NK100": nk}, cont)
+            page = body.get("output1") or []
+            if page and page == last:
+                raise ApiError("PAGING", "잔고 연속조회가 같은 쪽을 되풀이합니다")
+            rows, last = rows + page, page
+            if more not in ("M", "F"):
+                summary = body.get("output2") or []
+                summary = summary[0] if isinstance(summary, list) and summary else summary
+                if not summary:
+                    raise ApiError("EMPTY", "잔고 합계가 비었습니다")
+                return {"holdings": rows, "summary": summary, "pages": page_no}
+            fk, nk, cont = body.get("ctx_area_fk100", ""), body.get("ctx_area_nk100", ""), "N"
+        raise ApiError("PAGING", f"잔고가 {MAX_PAGES}쪽을 넘습니다")
+
+    def quotes(self, symbols: list[str]) -> list[dict]:
+        """여러 종목의 현재가. 한 번에 30종목까지 묻는다."""
+        rows = []
+        for i in range(0, len(symbols), 30):
+            params = {}
+            for n, s in enumerate(symbols[i:i + 30], 1):
+                params |= {f"FID_COND_MRKT_DIV_CODE_{n}": "J", f"FID_INPUT_ISCD_{n}": s}
+            body, _ = self.call("/uapi/domestic-stock/v1/quotations/intstock-multprice", "FHKST11300006", params)
+            for r in body.get("output") or []:
+                price = to_num(r.get("inter2_prpr"))
+                base = to_num(r.get("inter2_sdpr")) or to_num(r.get("inter2_prdy_clpr"))
+                if not (r.get("inter_shrn_iscd") or "").strip() or not price or not base:
+                    continue  # 없는 종목의 자리는 0이나 빈칸으로 온다
+                rows.append({"symbol": r["inter_shrn_iscd"].strip(), "price": price, "base": base,
+                             "open": to_num(r.get("inter2_oprc")), "high": to_num(r.get("inter2_hgpr")),
+                             "low": to_num(r.get("inter2_lwpr")), "volume": to_int(r.get("acml_vol")) or 0,
+                             "value": to_int(r.get("acml_tr_pbmn"))})
+        return rows
 
     # ───────────── 종목 파일 ─────────────
     def master(self, market: str) -> list[dict]:

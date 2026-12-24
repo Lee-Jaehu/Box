@@ -2,7 +2,6 @@
 
 from contextlib import contextmanager
 from datetime import date
-from pathlib import Path
 
 import psycopg
 from psycopg.rows import dict_row
@@ -24,11 +23,25 @@ def connect(dsn: str) -> psycopg.Connection:
                            options="-c timezone=Asia/Seoul")
 
 
-def init_schema(conn, path: Path = ROOT / "db" / "schema.sql") -> None:
-    if conn.execute("SELECT to_regclass('price_raw') AS t").fetchone()["t"]:
-        raise RuntimeError("이미 만들어진 DB입니다")
-    with conn.transaction():
-        conn.execute(path.read_text(encoding="utf-8"))
+# (파일, 그 파일이 만드는 표). 표가 있으면 이미 적용한 것이다
+SCHEMAS = [("schema.sql", "price_raw"), ("002_screens.sql", "account_now")]
+
+
+def init_schema(conn) -> list[str]:
+    """아직 없는 표만 만든다. 이미 쌓은 자료는 건드리지 않는다."""
+    done = []
+    for name, table in SCHEMAS:
+        if not conn.execute("SELECT to_regclass(%s) AS t", (table,)).fetchone()["t"]:
+            with conn.transaction():
+                conn.execute((ROOT / "db" / name).read_text(encoding="utf-8"))
+            done.append(name)
+    return done
+
+
+def demo_now(conn) -> str | None:
+    """예시 자료로 채운 DB면 그 자료의 고정 시각을 돌려준다."""
+    row = conn.execute("SELECT value FROM app_meta WHERE key = 'demo_now'").fetchone()
+    return row["value"] if row else None
 
 
 @contextmanager
@@ -64,7 +77,9 @@ def _save_revisions(conn, table: str, cols: tuple, key: tuple, rows: list[dict])
             FROM incoming n LEFT JOIN LATERAL (
               SELECT revision, payload_hash FROM {table} t WHERE {on} ORDER BY revision DESC LIMIT 1) l ON true
             WHERE l.payload_hash IS DISTINCT FROM n.payload_hash""")
-        return cur.rowcount
+        saved = cur.rowcount
+        cur.execute("DROP TABLE incoming")  # 바깥 거래 안에서 여러 번 불러도 되게 바로 지운다
+        return saved
 
 
 def save_prices(conn, rows: list[dict]) -> int:
@@ -101,6 +116,13 @@ def save_disclosures(conn, rows: list[dict]) -> int:
             "VALUES (%(rcept_no)s, %(symbol)s, %(corp_code)s, %(report_nm)s, %(rcept_dt)s, %(usable_from)s) "
             "ON CONFLICT DO NOTHING", rows)
         return cur.rowcount
+
+
+def save_breadth(conn, day: date, b: dict) -> None:
+    conn.execute("INSERT INTO breadth_daily (trade_date, universe, above20, surge, plunge) "
+                 "VALUES (%s, %s, %s, %s, %s) ON CONFLICT (trade_date) DO UPDATE SET universe = EXCLUDED.universe, "
+                 "above20 = EXCLUDED.above20, surge = EXCLUDED.surge, plunge = EXCLUDED.plunge, at = now()",
+                 (day, b["universe"], b["above20"], b["surge"], b["plunge"]))
 
 
 def alert(conn, level: str, message: str) -> None:

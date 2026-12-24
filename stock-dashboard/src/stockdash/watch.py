@@ -1,0 +1,85 @@
+"""장중에 잔고와 현재가를 받아 DB에 적는다. 화면은 DB만 읽고 증권사에 접속하지 않는다."""
+
+import logging
+import time
+from datetime import timedelta
+
+from . import account, cal, db
+from .config import redact
+from .http import ApiError
+from .jobs import Collector
+
+log = logging.getLogger("stockdash")
+
+INTERVAL = 10                          # 초
+WATCH_FOR = timedelta(minutes=2)       # 화면이 이 시간 안에 찾은 종목만 묻는다
+AROUND = timedelta(minutes=10)         # 개장 앞뒤로 더 도는 시간
+ALERT_AFTER = 6                        # 연달아 실패하면 알린다
+
+
+def save_quotes(conn, rows: list[dict], day, at) -> None:
+    with conn.transaction(), conn.cursor() as cur:
+        cur.executemany(
+            "INSERT INTO quote_now (symbol, trade_date, at, price, base, open, high, low, volume, value) "
+            "VALUES (%(symbol)s, %(day)s, %(at)s, %(price)s, %(base)s, %(open)s, %(high)s, %(low)s, %(volume)s, "
+            "%(value)s) ON CONFLICT (symbol) DO UPDATE SET trade_date = EXCLUDED.trade_date, at = EXCLUDED.at, "
+            "price = EXCLUDED.price, base = EXCLUDED.base, open = EXCLUDED.open, high = EXCLUDED.high, "
+            "low = EXCLUDED.low, volume = EXCLUDED.volume, value = EXCLUDED.value",
+            [{**r, "day": day, "at": at} for r in rows])
+
+
+class Watcher:
+    def __init__(self, collector: Collector):
+        self.c, self.conn, self.failures = collector, collector.conn, 0
+
+    def tick(self) -> str:
+        """한 번 돌고 무엇을 했는지 돌려준다."""
+        now, today = self.c.now(), self.c.today
+        day = cal.get(self.conn, today)
+        if day["is_open"] and day["open_at"] - AROUND <= now <= day["close_at"] + AROUND:
+            a = self._balance(now)
+            if now >= day["open_at"]:
+                self._quotes(a, today, now)
+            return "장중"
+        if day["is_open"] and now > day["close_at"] + AROUND and not self._closed(today):
+            self.c.account_close(today)
+            return "마감"
+        if account.load_now(self.conn) is None:
+            self._balance(now)
+            return "첫 잔고"
+        return "쉼"
+
+    def _balance(self, now) -> dict:
+        a = account.parse(self.c.kis.balance())
+        account.save_now(self.conn, a, now)
+        return a
+
+    def _quotes(self, a, today, now) -> None:
+        held = [h["symbol"] for h in a["holdings"]]
+        seen = [r["symbol"] for r in self.conn.execute(
+            "SELECT symbol FROM quote_watch WHERE touched_at > %s ORDER BY touched_at DESC LIMIT 30", (now - WATCH_FOR,))]
+        if symbols := list(dict.fromkeys(held + seen)):
+            save_quotes(self.conn, self.c.kis.quotes(symbols), today, now)
+
+    def _closed(self, day) -> bool:
+        return self.conn.execute("SELECT 1 FROM account_daily WHERE trade_date = %s", (day,)).fetchone() is not None
+
+    def step(self) -> int:
+        """tick을 한 번 하고 다음까지 쉴 시간(초)을 돌려준다. 실패가 이어지면 간격을 늘린다."""
+        try:
+            did = self.tick()
+        except (ApiError, cal.CalendarGap) as e:
+            self.failures += 1
+            text = redact(f"{type(e).__name__}: {e}", self.c.settings.secrets)
+            log.error("잔고·현재가 %s번째 실패: %s", self.failures, text)
+            if self.failures == ALERT_AFTER:
+                db.alert(self.conn, "ACTION", f"잔고와 현재가를 받지 못하고 있습니다: {text[:200]}")
+            return min(INTERVAL * 2 ** min(self.failures - 1, 5), 300)
+        self.failures = 0
+        return INTERVAL if did == "장중" else 30
+
+    def run(self) -> None:
+        with db.lock(self.conn, "watch"):
+            log.info("잔고와 현재가를 받기 시작합니다")
+            while True:
+                time.sleep(self.step())

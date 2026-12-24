@@ -14,3 +14,5 @@ stock-dashboard/.venv/
 .pytest_cache/
 .ruff_cache/
 *.egg-info/
+stock-dashboard/web/node_modules/
+stock-dashboard/web/dist/

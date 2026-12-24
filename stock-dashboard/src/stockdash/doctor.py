@@ -5,7 +5,7 @@ from dataclasses import replace
 from datetime import date, timedelta
 from pathlib import Path
 
-from . import cal
+from . import account, cal
 from .config import DATA_GO_PRICE_URLS, ConfigError, load_hours, redact
 from .dart import Dart
 from .data_go import DataGo
@@ -75,10 +75,22 @@ def run(settings, conn, today: date, http_kw: dict | None = None, out=print) -> 
             for kind in SCHEDULES:
                 check(f"한투 예탁원 {kind}",
                       lambda kind=kind: kis.schedules(kind, today - timedelta(days=60), today)[:3])
+            check("한투 현재가", lambda: _some(kis.quotes(["005930", "000660"])))
+            if settings.kis_account:
+                check("한투 잔고", lambda: _balance(kis.balance()), "KIS_ACCOUNT가 이 앱키의 계좌인지 확인하세요")
+            else:
+                out("· 한투 잔고: KIS_ACCOUNT가 없어 건너뜁니다")
         check("한투 종목 파일", lambda: kis.master("KOSPI")[:3] + kis.master("KOSDAQ")[:3])
     out(f"\n받은 응답: {folder}")
     out("모두 됩니다." if not failed else f"안 되는 것 {len(failed)}개: {', '.join(failed)}")
     return not failed
+
+
+def _balance(raw: dict) -> dict:
+    """금액은 파일에 남기지 않는다. 개수와 합계가 맞는지만 적는다."""
+    a = account.parse(raw)
+    return {"holdings": len(a["holdings"]), "pages": raw["pages"], "fields": sorted(raw["summary"]),
+            "diff": {c["item"]: c["diff"] for c in account.check(a)}}
 
 
 def _some(rows: list) -> list:

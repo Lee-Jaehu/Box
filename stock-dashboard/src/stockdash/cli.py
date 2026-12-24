@@ -6,21 +6,23 @@ from datetime import date
 
 import psycopg
 
-from . import actions, cal, db, doctor, universe
-from .config import ConfigError, load_settings, setup_logging
+from . import account, actions, cal, db, demo, doctor, universe
+from .config import KST, ConfigError, load_settings, setup_logging
 from .http import LimitReached
 from .jobs import FIRST_DAY, Collector, compare_closes
+from .watch import Watcher
 
 DAILY = {"morning": "06:30 토큰과 달력", "prep": "07:30 거래 제한과 공시",
          "official": "13:30 어제 공식 시세", "evening": "20:30 당일 시세와 공시"}
 # 묶음마다 성공해야 하는 작업. 휴장일에도 도는 것과 거래일에만 도는 것을 나눈다
-EXPECTED = ["token", "calendar", "master", "disclosures", "prices_evening", "index", "corp_actions"]
+EXPECTED = ["token", "calendar", "master", "disclosures", "prices_evening", "index", "corp_actions", "breadth"]
+FLOWS = {"입금": "DEPOSIT", "출금": "WITHDRAW", "배당": "DIVIDEND", "이자": "INTEREST"}
 
 
 def main(argv: list[str] | None = None) -> int:
-    p = argparse.ArgumentParser(prog="stockdash", description="국내 주식 자료 수집")
+    p = argparse.ArgumentParser(prog="stockdash", description="국내 주식 대시보드")
     sub = p.add_subparsers(dest="cmd", required=True)
-    sub.add_parser("init-db", help="표 만들기 (처음 한 번)")
+    sub.add_parser("init-db", help="표 만들기. 새 버전에서 다시 실행하면 새 표만 더한다")
     sub.add_parser("doctor", help="키와 접속을 하나씩 실제로 확인")
     b = sub.add_parser("backfill", help="과거 자료 받기. 끊기면 다시 실행해 이어 간다")
     b.add_argument("--from", dest="start", type=date.fromisoformat, default=FIRST_DAY)
@@ -37,6 +39,17 @@ def main(argv: list[str] | None = None) -> int:
     a.add_argument("day", type=date.fromisoformat)
     a.add_argument("decision", choices=["confirm", "reject"])
     a.add_argument("--note", required=True, help="확인한 근거 (예: 공시 접수번호)")
+    w = sub.add_parser("web", help="화면 켜기")
+    w.add_argument("--port", type=int, default=8000)
+    sub.add_parser("watch", help="장중 잔고와 현재가 받기 (계속 켜 둔다)")
+    sub.add_parser("demo", help="빈 DB를 예시 자료로 채워 화면을 먼저 본다")
+    f = sub.add_parser("cash-flow", help="입출금과 배당 적기. 수익률에서 뺀다")
+    f.add_argument("day", type=date.fromisoformat)
+    f.add_argument("kind", choices=[*FLOWS])
+    f.add_argument("amount", type=int, help="원. 출금도 양수로")
+    f.add_argument("--note", default="")
+    k = sub.add_parser("check-app", help="증권사 앱의 총평가금액과 1원까지 같은지 확인")
+    k.add_argument("total", type=lambda t: int(t.replace(",", "")), help="앱에 보이는 총평가금액")
     args = p.parse_args(argv)
 
     try:
@@ -59,11 +72,26 @@ def main(argv: list[str] | None = None) -> int:
 
 
 def _run(args, settings, conn) -> bool:
-    c = Collector(conn, settings)
     if args.cmd == "init-db":
-        db.init_schema(conn)
-        print("표를 만들었습니다")
+        done = db.init_schema(conn)
+        print(f"표를 만들었습니다 ({', '.join(done)})" if done else "이미 최신입니다")
         return True
+    if args.cmd == "web":
+        return serve(settings, conn, args.port)
+    if args.cmd == "demo":
+        demo.fill(conn, settings)
+        print("예시 자료를 넣었습니다. `stockdash web`으로 화면을 켜세요")
+        return True
+    demo.check(conn)
+    c = Collector(conn, settings)
+    if args.cmd == "watch":
+        Watcher(c).run()
+    if args.cmd == "cash-flow":
+        account.add_flow(conn, args.day, FLOWS[args.kind], args.amount, args.note)
+        print(f"{args.day} {args.kind} {args.amount:,}원을 적었습니다")
+        return True
+    if args.cmd == "check-app":
+        return check_app(conn, args.total)
     if args.cmd == "doctor":
         return doctor.run(settings, conn, c.today)
     if args.cmd in DAILY:
@@ -79,6 +107,32 @@ def _run(args, settings, conn) -> bool:
     actions.decide(conn, args.symbol, args.day, "CONFIRMED" if args.decision == "confirm" else "REJECTED", args.note)
     print(f"{args.symbol} {args.day}: {args.decision}")
     return True
+
+
+def serve(settings, conn, port: int) -> bool:
+    """이 컴퓨터에서만 열리는 화면. 밖에서는 VPN의 주소 전달을 거쳐 본다."""
+    import uvicorn
+
+    from .api import DIST, create_app
+    db.demo_now(conn)  # 표가 없으면 켜기 전에 알려준다
+    conn.close()
+    if not (DIST / "index.html").is_file():
+        print("화면을 먼저 만드세요: cd web && npm ci && npm run build", file=sys.stderr)
+        return False
+    print(f"http://127.0.0.1:{port} 에서 볼 수 있습니다. 끄려면 Ctrl+C")
+    uvicorn.run(create_app(settings), host="127.0.0.1", port=port, log_level="warning")
+    return True
+
+
+def check_app(conn, total: int) -> bool:
+    """2단계가 끝났다는 증거. 장이 끝난 뒤 앱에 보이는 금액을 넣는다."""
+    now = account.load_now(conn)
+    if now is None:
+        raise RuntimeError("저장한 잔고가 없습니다. `stockdash watch`를 먼저 켜세요")
+    mine = now["body"]["total"]
+    conn.execute("INSERT INTO recon_result (item, mine, broker) VALUES ('증권사 앱 총평가금액', %s, %s)", (mine, total))
+    print(f"화면 {mine:,}원 ({now['at'].astimezone(KST):%m-%d %H:%M}), 앱 {total:,}원, 차이 {mine - total:+,}원")
+    return mine == total
 
 
 def status(conn, today: date) -> bool:
