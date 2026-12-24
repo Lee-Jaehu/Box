@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>분석엔진 화면: S9 종목 분석, S7·S1에 더하는 카드</title>
+<style>
+:root{--up:#C92A34;--down:#1561C9;--me:#5546D6;--ink:#2C2C3A;--mut:#5C5D70;--line:#E3E3ED;--ok:#A9DDBB;--ref:#3A3A66;--bg:#F3F3F8;--track:#EFEFF5}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:"Noto Sans KR","Noto Sans CJK KR","Noto Sans",system-ui,sans-serif;font-variant-numeric:tabular-nums;word-break:keep-all;overflow-wrap:break-word}
+.app{display:flex;flex-wrap:wrap;min-height:100vh}
+nav{flex:1 1 216px;max-width:100%;background:#D3D4E0;padding:24px 0;display:flex;flex-direction:column;gap:28px}
+nav .brand{padding:0 20px;font-size:19px;line-height:28px;font-weight:700}
+nav .menu button{display:flex;align-items:center;width:100%;min-height:48px;padding:0 20px;border:0;background:none;font-family:inherit;font-size:16px;font-weight:500;color:var(--ink);text-align:left;cursor:pointer}
+nav .menu button[aria-current=page]{background:var(--bg);font-weight:700}
+nav .menu button:disabled{color:#6E6F85;cursor:default}
+nav .ctl{padding:0 20px;display:flex;flex-direction:column;gap:18px}
+nav b{display:block;font-size:14px;line-height:20px;margin-bottom:6px}
+.seg{display:grid;grid-template-columns:repeat(3,1fr);gap:2px}
+.seg button{min-height:44px;border:0;border-radius:4px;background:#C4C5D4;font-family:inherit;font-size:14px;font-weight:700;color:var(--ink);cursor:pointer}
+.seg button[aria-pressed=true]{background:var(--bg)}
+nav ul{list-style:none;margin:0;padding:0 20px;font-size:14px;line-height:20px;display:grid;gap:8px}
+nav li{display:flex;gap:10px;align-items:center}nav li i{width:16px;text-align:center;font-style:normal;font-weight:700;display:flex;justify-content:center}
+main{flex:999 1 560px;min-width:0;padding:20px 24px 32px;display:flex;flex-direction:column;gap:16px}
+main[hidden]{display:none}
+header{position:relative;display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px 24px;min-height:48px}
+.ttl{display:flex;flex-wrap:wrap;align-items:center;gap:4px 14px}
+h1{margin:0;font-size:32px;line-height:44px;letter-spacing:-.02em}
+h2{margin:0;font-size:19px;line-height:28px}
+.bar{width:3px;height:20px;background:var(--me)}h1+.bar{width:4px;height:30px}
+.sub{font-size:15px;line-height:24px;color:var(--mut)}h1~.sub{font-size:20px}
+.st{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;font-size:14px;color:var(--mut)}
+.st strong{font-size:16px;color:var(--ink);display:inline-flex;gap:8px;align-items:center}
+.stop{min-height:44px;padding:0 18px;border:0;border-radius:6px;background:var(--ink);color:#FFD23F;font-family:inherit;font-size:15px;font-weight:700}
+.dot{display:inline-block;width:16px;height:16px;border-radius:8px;background:var(--ok);flex:none}
+.n{position:absolute;z-index:2;left:-9px;top:-9px;width:24px;height:24px;border-radius:12px;background:var(--ink);color:#fff;font-size:13px;line-height:24px;font-weight:700;text-align:center;box-shadow:0 0 0 2px #fff}
+header .n{left:-20px;top:-15px}
+.card{position:relative;min-width:0;padding:20px 24px;border:1px solid var(--line);border-radius:6px;background:#fff;display:flex;flex-direction:column;gap:10px}
+.head{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:4px 16px}
+.head>div:first-child{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px}
+.g2{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(480px,100%),1fr));gap:16px}
+.kpi{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(230px,100%),1fr));gap:20px 32px}
+.kpi .l{font-size:14px;line-height:20px;color:var(--mut)}.kpi .v{font-size:25px;line-height:38px;font-weight:700}
+.tag{display:inline-block;padding:2px 10px;border-radius:3px;font-size:13px;line-height:20px;font-weight:700;background:#EAEAF1;color:#4A4B5E}
+.tag.ok{background:#D8F1E0;color:#155B31}.tag.me{background:#E9E6FB;color:#4032B5}
+.up{color:var(--up)}.down{color:var(--down)}
+.note{margin:0;font-size:14px;line-height:22px;color:var(--mut)}
+svg{display:block;width:100%;height:auto;overflow:visible}svg text{font-family:inherit;font-size:12px;fill:var(--mut)}svg text{paint-order:stroke;stroke:#fff;stroke-width:3px;stroke-linejoin:round}svg .k{fill:var(--ink);font-weight:700}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:14px;line-height:22px}
+th,td{padding:9px 12px 9px 0;border-bottom:1px solid var(--line);text-align:right}th:first-child,td:first-child{text-align:left}
+thead th{font-size:13px;font-weight:500;color:var(--mut)}tbody th{font-weight:700}tbody tr:last-child>*{border-bottom:0}
+.lg{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:13px;color:var(--mut)}.lg span{display:inline-flex;align-items:center;gap:6px}.lg i{width:18px;height:0;border-top:2px solid}.lg i.box{height:12px;border:0;border-radius:2px}
+select{min-height:44px;padding:0 10px;border:1px solid #8E8FA6;border-radius:4px;background:#fff;color:var(--ink);font-family:inherit;font-size:15px}
+button:focus-visible,select:focus-visible{outline:3px solid #A79DF5;outline-offset:2px}
+#tip{position:fixed;z-index:9;pointer-events:none;display:none;background:var(--ink);color:#fff;font-size:13px;line-height:20px;padding:8px 12px;border-radius:6px;white-space:pre-line}
+.fake{background:#FFF7D6;color:#5E4A00;font-size:13px;line-height:20px;padding:6px 24px}
+.ev{display:grid;grid-template-columns:52px 1fr auto;gap:0 12px;font-size:14px;line-height:22px;margin:0}
+.ev>*{padding:9px 0;border-bottom:1px solid var(--line);margin:0}.ev>*:nth-last-child(-n+3){border:0}.ev dt{color:var(--mut)}
+.w{display:inline;padding:0;border:0;background:none;font:inherit;color:inherit;letter-spacing:inherit;cursor:help;text-decoration:underline dotted 1.5px;text-underline-offset:4px;text-decoration-color:#8E8FA6}
+.chips{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:14px;line-height:20px}
+.chips .tag{padding:4px 12px;font-size:14px}.tag.r{background:#FBE4E6;color:#A31F29}.tag.b{background:#DFEAFB;color:#0F4EA3}
+.g3{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr));gap:16px}
+.row{display:flex;justify-content:space-between;gap:12px;font-size:15px;line-height:24px}.row span:first-child{color:var(--mut)}.row b{text-align:right}
+.big{font-size:27px;line-height:38px;font-weight:700}.lead{margin:0;font-size:15px;line-height:24px;font-weight:700}
+.go{min-height:48px;padding:0 20px;border:0;border-radius:6px;background:var(--me);color:#fff;font-family:inherit;font-size:15px;font-weight:700;cursor:pointer}
+.go.l{background:#fff;color:var(--ink);border:1px solid #8E8FA6}
+.ord{display:grid;grid-template-columns:auto 1.3fr 1.2fr 1fr auto;gap:4px 16px;align-items:center;padding:12px 0;border-bottom:1px solid var(--line);font-size:14px;line-height:22px}.ord:last-child{border:0}.ord b{display:block;font-size:16px}.ord .side{padding:3px 10px;border:1px solid #8E8FA6;border-radius:3px;font-weight:700}
+.ln{display:grid;grid-template-columns:92px 64px minmax(90px,1fr) minmax(96px,auto);gap:4px 14px;align-items:center;min-height:38px;font-size:14px}.ln b:first-child{font-size:15px}
+.trk{position:relative;height:16px;background:var(--track);border-radius:2px}.trk i{position:absolute;top:0;height:16px}.trk u{position:absolute;top:-5px;width:3px;height:26px;background:var(--ref)}
+.ga{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;text-align:center;font-size:14px;line-height:22px}.ga b{display:block;font-size:17px}.ga svg{max-width:120px;margin:0 auto}
+.kp{display:flex;justify-content:space-between;align-items:flex-end;gap:12px}.kp svg{width:72px;flex:none}.kp .v,.kp .tag{white-space:nowrap}
+.badge{margin-left:auto;min-width:22px;height:22px;border-radius:11px;background:var(--me);color:#fff;font-size:13px;line-height:22px;text-align:center}
+dialog{width:min(860px,calc(100vw - 32px));max-height:86vh;padding:24px 28px;border:0;border-radius:8px;color:var(--ink)}dialog::backdrop{background:#2C2C3A80}
+dialog td,dialog th{text-align:left;vertical-align:top}dialog h2{margin:18px 0 6px}
+.lk{min-height:44px;width:100%;border:1px solid #8E8FA6;border-radius:4px;background:none;font-family:inherit;font-size:14px;font-weight:700;color:var(--ink);cursor:pointer}
+@media(max-width:560px){.ord{grid-template-columns:auto 1fr 1fr}.ord .go{grid-column:1/-1}.ln{grid-template-columns:84px 60px 1fr}.ln>:last-child{grid-column:1/-1;padding-bottom:10px}.ord .side{justify-self:start}}
+/* 여기부터 분석 화면에서 더한 것 */
+.two{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(280px,1fr);gap:16px 32px;align-items:start}
+.br{display:grid;grid-template-columns:128px minmax(70px,1fr) 64px;gap:4px 12px;align-items:center;min-height:36px;font-size:14px}.br b:last-child{text-align:right;white-space:nowrap}.br.sum{border-top:1px solid var(--line);margin-top:4px;padding-top:6px;font-size:15px}
+.mid{position:relative;height:16px;background:var(--track);border-radius:2px}.mid i{position:absolute;top:0;height:16px}.mid u{position:absolute;top:-3px;width:1px;height:22px;background:#8E8FA6}
+.cl{list-style:none;margin:0;padding:0;display:grid}.cl li{display:grid;grid-template-columns:122px 1fr;gap:4px 14px;padding:12px 0;border-bottom:1px solid var(--line);font-size:15px;line-height:24px}.cl li:last-child{border:0}.cl .tag{justify-self:start;align-self:start}
+.src{display:inline-block;margin:4px 6px 0 0;padding:2px 10px;border:1px solid #B9BACB;border-radius:3px;font-size:13px;line-height:20px;color:var(--ink);background:#fff}
+.pr{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(210px,100%),1fr));gap:16px 28px}.pr .l{font-size:14px;line-height:20px;color:var(--mut)}.pr .v{font-size:25px;line-height:38px;font-weight:700}
+.q{display:flex;gap:8px}.q input{flex:1;min-width:0;min-height:48px;padding:0 14px;border:1px solid #8E8FA6;border-radius:4px;font-family:inherit;font-size:15px;color:var(--ink)}
+.ans{padding:14px 16px;background:var(--bg);border-radius:6px;font-size:15px;line-height:24px}.ans p{margin:0 0 6px}
+.map{display:block}.tl{text-align:left!important}.st .cost{white-space:nowrap}
+input:focus-visible{outline:3px solid #A79DF5;outline-offset:2px}
+.mv .ln{grid-template-columns:92px 64px minmax(90px,1fr) 150px}
+@media(max-width:860px){.two{grid-template-columns:1fr}}
+@media(max-width:560px){.cl li{grid-template-columns:1fr}.br{grid-template-columns:104px minmax(60px,1fr) 58px}.map{display:none}.wide{width:680px}.prop{grid-template-columns:1fr!important}.mv .ln{grid-template-columns:84px 60px 1fr}}
+</style>
+</head>
+<body>
+<div class="fake">화면 정의용 예시예요. 종목, 가격, 공시, 예측, 과거 반응은 모두 가상이에요.</div>
+<div class="app">
+<nav aria-label="주 메뉴">
+  <div class="brand">내 주식 대시보드</div>
+  <div class="menu">
+    <button data-go="s1">종합 현황</button><button disabled>매수 신호</button><button disabled>주문·원장</button><button disabled>보유 종목</button>
+    <button data-go="s7">종목·트렌드</button><button data-go="s9">종목 분석</button><button disabled>예측 모델</button><button disabled>성적표</button>
+  </div>
+  <div class="ctl"><div><b>이 그림에서 볼 것</b><div class="seg" style="grid-template-columns:1fr"><button data-go="state">다른 상태의 화면</button></div></div></div>
+  <ul aria-label="표시 뜻">
+    <li><i class="up">▲</i>상승, 주가에 유리</li><li><i class="down">▼</i>하락, 주가에 불리</li>
+    <li><i><span style="width:16px;border-top:2.5px solid #5C5D70"></span></i>확인한 관계</li>
+    <li><i><span style="width:16px;border-top:2.5px dashed #5C5D70"></span></i>아직 가설</li>
+    <li><i><span style="width:16px;height:12px;background:#CFCAF5;border-radius:2px"></span></i>설명되지 않는 몫</li>
+  </ul>
+</nav>
+
+<main id="s9">
+  <header><span class="n">1</span>
+    <div class="ttl"><h1>종목 분석</h1><span class="bar"></span><span class="sub">1월 14일 목 11:27</span></div>
+    <div class="st"><strong><i class="dot"></i>정상</strong><span>시세 4초 전</span><span>뉴스·공시 22초 전</span><span class="cost">오늘 분석 비용 $0.62 / $2.00</span></div>
+  </header>
+  <section class="card"><span class="n">2</span>
+    <div class="head"><div><h2>가상종목 A</h2><span class="bar"></span><span class="sub">이차전지, 관심 종목</span></div>
+      <label class="st">종목 <select><option>가상종목 A</option><option>가상종목 B</option><option>가상종목 C</option><option>가상종목 D</option></select></label></div>
+    <div class="kpi">
+    <div><div class="l">지금 가격</div><div class="v">42,450원</div><span class="tag r">▲ 2,450원 (6.13%)</span></div>
+    <div><div class="l">시장과 업종을 따라 움직인 몫</div><div class="v up">+1.68%</div><span class="tag">코스피 +0.80%, 업종 +0.88%</span></div>
+    <div><div class="l">설명되지 않는 몫</div><div class="v up">+4.45%</div><span class="tag me">이 시각 평소 변동의 3.8배</span></div>
+    <div><div class="l">아침 예측, 비용을 넘길 확률</div><div class="v">49%</div><span class="tag">평소 43%, 07:49 저장</span></div>
+  </div></section>
+
+  <section class="card"><span class="n">3</span>
+    <div class="head"><div><h2>지금 왜 움직이나</h2><span class="bar"></span><span class="sub">어제 종가보다 오르고 내린 폭</span></div></div>
+    <div class="two"><div>
+      <div class="lg"><span><i style="border-color:#2C2C3A"></i>가상종목 A</span><span><i style="border-color:#8E8FA6"></i>시장과 업종을 따라 움직인 몫</span><span><i class="box" style="background:#CFCAF5"></i>설명되지 않는 몫</span></div>
+      <div id="day"></div></div>
+      <div><p class="lead" style="margin-bottom:8px">6.13%를 나누면</p><div id="split"></div><p class="note" style="margin-top:10px">최근 250거래일의 관계로 나눴어요. 환율은 오차가 커서 아직 나누는 데 쓰지 않아요.</p></div></div>
+  </section>
+
+  <div class="g2">
+    <section class="card"><span class="n">4</span><div class="head"><div><h2>찾은 이유</h2><span class="bar"></span><span class="sub">11:25 작성, 근거 4개</span></div><span class="tag ok">이유를 찾았어요</span></div>
+      <ul class="cl">
+        <li><span class="tag me">이유</span><div>11:21에 4,120억 원 공급계약을 공시했어요. 지난해 매출의 18%예요.<br><span class="src">공시 원문</span><span class="src">지난해 매출 2조 2,900억 원</span></div></li>
+        <li><span class="tag">뒤에 나온 보도</span><div>11:24부터 같은 계약을 다룬 기사가 3건 나왔어요.<br><span class="src">기사 제목 3건</span></div></li>
+        <li><span class="tag">배경</span><div>신규 수주는 앞으로 팔 물량이라 성장성에 영향을 줘요. 이 종목에서 아직 확인한 관계는 아니에요.<br><span class="src">관계: 신규 수주액 → 이차전지, 가설</span></div></li>
+        <li><span class="tag">모르는 것</span><div>계약의 이익률과 상대 회사는 공시에 없어요.</div></li>
+      </ul></section>
+    <section class="card"><span class="n">5</span><div class="head"><div><h2>5거래일째 종가 예측</h2><span class="bar"></span><span class="sub">비용을 넘길 확률</span></div></div>
+      <div class="pr">
+        <div><div class="l">아침 시가에 산 사람</div><div class="v">49% → 89%</div><span class="tag">이미 오른 5.99%가 더해졌어요</span></div>
+        <div><div class="l">지금 가격에 사는 사람</div><div class="v">49%</div><span class="tag">아침과 같아요</span></div>
+      </div>
+      <div id="range"></div>
+      <p class="note"><b>확률이 89%가 된 건 더 오른다는 뜻이 아니에요.</b> 이미 오른 몫을 산수로 더한 값이에요. 아침 예측은 고치지 않고, 이 값은 따로 저장해서 채점해요.</p></section>
+    <section class="card"><span class="n">6</span><div class="head"><div><h2>비슷한 공시 뒤에는</h2><span class="bar"></span><span class="sub">매출의 10%가 넘는 공급계약, 62건</span></div></div>
+      <div id="after"></div>
+      <p class="note">시장과 업종을 뺀 수익률이에요. 다음 날부터 재서 오늘 오른 몫은 들어 있지 않아요. 5거래일 값은 0과 구분되지 않아서, 더 오른다고도 내린다고도 할 수 없어요.</p></section>
+    <section class="card"><span class="n">7</span><div class="head"><div><h2>다가오는 일정</h2><span class="bar"></span><span class="sub">가상종목 A와 시장</span></div></div>
+      <dl class="ev"><dt>오늘</dt><dd>옵션 만기일. 마감 무렵 거래가 몰릴 수 있어요</dd><dd class="sub">시장</dd><dt>1/20</dt><dd>5거래일째 종가. 아침 예측을 채점해요</dd><dd class="sub">예측</dd><dt>1/28</dt><dd>미국 기준금리 결정</dd><dd class="sub">금리</dd><dt>1/29</dt><dd>4분기 잠정실적. 지난해 날짜로 짐작했어요</dd><dd class="sub">실적</dd></dl></section>
+  </div>
+
+  <section class="card"><span class="n">8</span>
+    <div class="head"><div><h2>영향 지도</h2><span class="bar"></span><span class="sub">지금 바뀌는 항목이 이 종목에 닿는 길</span></div><span class="sub">이차전지에 연결된 관계 14개 중 바뀐 것 6개</span></div>
+    <div class="map" id="map"></div>
+    <div class="scroll"><table class="wide"><thead><tr><th>항목</th><th class="tl">지금</th><th class="tl">닿는 길</th><th class="tl">주가에 주는 방향</th><th>1% 변할 때 이 종목</th><th class="tl">상태</th></tr></thead><tbody id="fac"></tbody></table></div>
+    <p class="note">± 뒤의 값은 95% 오차예요. 오차가 값보다 크면 방향을 믿을 수 없어요. 점수 하나로 합치지 않는 이유는 무엇을 얼마나 중요하게 볼지 확인한 근거가 없기 때문이에요.</p>
+  </section>
+
+  <div class="g2">
+    <section class="card"><span class="n">9</span><div class="head"><div><h2>내 생각</h2><span class="bar"></span><span class="sub">11월 3일에 적음</span></div><button class="go l">고치기</button></div>
+      <div><div class="row"><span>지켜보는 이유</span><b>배터리 출하량이 다시 늘 것으로 봤어요</b></div><div class="row"><span>틀렸다고 볼 조건</span><b>재고자산이 두 분기 연속 늘면</b></div><div class="row"><span>지금</span><b>아직 아니에요. 3분기 재고 −4.2%</b></div></div>
+      <p class="note">조건은 새 분기 보고서가 나올 때마다 자동으로 확인해요. 여기 적은 글은 외부 AI에 보내지 않아요.</p></section>
+    <section class="card"><span class="n">10</span><div class="head"><div><h2>에이전트가 제안한 관계</h2><span class="bar"></span><span class="sub">내가 받아들여야 쓰여요</span></div></div>
+      <div class="ord prop" style="grid-template-columns:1fr auto"><div><b>에너지저장장치 수요 → 이차전지</b>성장성에 유리, 1~4분기 뒤. 근거: 최근 30일 기사 9건, 공시 2건</div><div class="chips"><button class="go">받아들이기</button><button class="go l">거절</button></div></div>
+      <p class="note">받아들여도 '가설'로 시작해요. 과거 자료로 시험해 통과하면 '확인'으로 바뀌고 움직임을 나누는 데 써요.</p></section>
+  </div>
+
+  <section class="card"><span class="n">11</span><div class="head"><div><h2>물어보기</h2><span class="bar"></span><span class="sub">저장한 자료 안에서만 답해요</span></div></div>
+    <form class="q" onsubmit="return false"><input aria-label="질문" value="이 계약은 언제부터 매출이 되나요?"><button class="go">물어보기</button></form>
+    <div class="ans"><p>계약 기간은 2027년 4월부터 2030년 12월까지예요. 해마다 얼마씩 나누는지는 공시에 없어요.</p><span class="src">공시 원문, 계약기간</span><p style="margin-top:10px">가격 예측이나 사고팔 때는 답하지 않아요. 예측은 5번, 매수 후보는 매수 신호 화면에서 봐요.</p></div></section>
+</main>
+
+<main id="s7" hidden>
+  <header><div class="ttl"><h1>종목·트렌드</h1><span class="bar"></span><span class="sub">더하는 카드만 그렸어요</span></div></header>
+  <section class="card"><span class="n">8</span><div class="head"><div><h2>지금 왜 움직이나</h2><span class="bar"></span><span class="sub">11:27, 설명되지 않는 몫 +4.45%</span></div><button class="go l" data-go="s9">자세히 보기</button></div>
+    <div class="two"><div id="split7"></div><div><p class="lead">11:21에 4,120억 원 공급계약을 공시했어요</p><p class="note" style="margin-top:6px">지난해 매출의 18%예요. 비슷한 공시 62건의 5거래일 뒤 평균은 +0.9%였고, 0과 구분되지 않아요.</p></div></div>
+  </section>
+  <section class="card"><div class="head"><div><h2>자리</h2></div></div><p class="note">2번 숫자 카드와 3번 차트 사이에 넣어요. 설명되지 않는 몫이 평소의 3.5배보다 작으면 "시장과 업종을 따라 움직이고 있어요" 한 줄만 보여요. 3번 차트의 예측 범위는 아침에 저장한 값 그대로 두고, 장중 확률은 S9에서만 보여요.</p></section>
+</main>
+
+<main id="s1" hidden>
+  <header><div class="ttl"><h1>종합 현황</h1><span class="bar"></span><span class="sub">더하는 카드만 그렸어요</span></div></header>
+  <section class="card"><span class="n">10</span><div class="head"><div><h2>눈에 띄는 움직임 2건</h2><span class="bar"></span><span class="sub">지켜보는 30종목, 시장과 업종을 뺀 몫</span></div><button class="go l" data-go="s9">종목 분석</button></div><div id="movers" class="mv"></div>
+    <p class="note">눈금은 평소 변동의 몇 배인지예요. 3.5배를 넘으면 에이전트가 이유를 찾아요. 아무 일이 없어도 하루에 한 번쯤은 넘어요.</p></section>
+  <section class="card"><div class="head"><div><h2>오늘 바뀐 큰 항목</h2><span class="bar"></span><span class="sub">시장 전체</span></div></div><dl class="ev" style="grid-template-columns:52px 1fr auto"><dt>어젯밤</dt><dd>미국 10년물 실질금리 2.04%</dd><dd class="down">▼ 0.04%p</dd><dt>11:27</dt><dd>원·달러 환율 1,412.5원</dd><dd class="up">▲ 0.6%</dd><dt>11:20</dt><dd>외국인 코스피 순매도 1,840억 원 (추정)</dd><dd class="sub">증권사 추정</dd></dl></section>
+</main>
+
+<main id="state" hidden>
+  <header><div class="ttl"><h1>다른 상태의 화면</h1><span class="bar"></span><span class="sub">S9의 4번과 5번 카드</span></div></header>
+  <div class="g2">
+    <section class="card"><div class="head"><div><h2>찾은 이유</h2></div><span class="tag">이유를 찾지 못했어요</span></div><p class="lead">설명되지 않는 몫 −3.12%</p><p class="note">10:42까지 나온 공시와 기사 제목, 같은 업종 종목, 수급 추정치를 확인했지만 맞는 이유가 없었어요. 새 소식이 나오면 30분 뒤까지 다시 확인해요.</p></section>
+    <section class="card"><div class="head"><div><h2>찾은 이유</h2></div><span class="tag me">짐작이에요</span></div><ul class="cl"><li><span class="tag me">짐작</span><div>같은 업종의 가상종목 G가 10:31에 잠정실적을 공시했고, 업종 6종목 중 4종목이 함께 움직였어요.<br><span class="src">공시 원문</span><span class="src">업종 움직임</span></div></li></ul><p class="note">이 종목에 대한 소식은 아니어서 '짐작'으로 적어요.</p></section>
+    <section class="card"><div class="head"><div><h2>찾은 이유</h2></div><span class="tag">찾는 중이에요</span></div><p class="note">13:08에 문턱을 넘었어요. 보통 3분 안에 끝나요. 그동안 위의 숫자는 계속 새로워져요.</p></section>
+    <section class="card"><div class="head"><div><h2>찾은 이유</h2></div><span class="tag">오늘은 더 찾지 않아요</span></div><p class="note">오늘 분석 비용 $2.00를 다 썼어요. 움직임을 나눈 숫자와 공시 목록은 그대로 볼 수 있고, 내일 다시 시작해요.</p></section>
+    <section class="card"><div class="head"><div><h2>찾은 이유</h2></div><span class="tag">답을 버렸어요</span></div><p class="note">에이전트가 쓴 숫자가 근거와 맞지 않아 보여주지 않아요. 공시 목록에서 직접 확인해 주세요.</p><div><span class="src">11:21 단일판매·공급계약 체결</span></div></section>
+    <section class="card"><div class="head"><div><h2>5거래일째 종가 예측</h2></div><span class="tag">합격한 모델 없음</span></div><p class="note">검증을 통과한 모델이 없어서 확률을 보여주지 않아요. 가격 범위와 움직임 분석은 그대로 볼 수 있어요.</p></section>
+  </div>
+</main>
+</div><div id="tip" role="status"></div>
+<script>
+const PATH={"tot": [0.13, 0.2, 0.26, 0.25, 0.24, 0.23, 0.27, 0.27, 0.31, 0.25, 0.32, 0.33, 0.37, 0.37, 0.37, 0.39, 0.43, 0.44, 0.44, 0.48, 0.46, 0.41, 0.44, 0.42, 0.37, 0.35, 0.35, 0.32, 0.28, 0.29, 0.33, 0.33, 0.32, 0.34, 0.37, 0.37, 0.4, 0.44, 0.45, 0.43, 0.45, 0.47, 0.52, 0.49, 0.48, 0.46, 0.42, 0.44, 0.46, 0.45, 0.5, 0.53, 0.56, 0.58, 0.62, 0.59, 0.62, 0.65, 0.61, 0.63, 0.63, 0.66, 0.66, 0.67, 0.69, 0.68, 0.7, 0.71, 0.74, 0.73, 0.77, 0.8, 0.8, 0.83, 0.88, 0.93, 0.9, 0.94, 0.96, 0.97, 0.95, 0.99, 0.97, 0.99, 1.04, 1.01, 1.01, 0.99, 1.0, 1.05, 1.12, 1.08, 1.07, 1.1, 1.15, 1.18, 1.17, 1.18, 1.19, 1.2, 1.19, 1.21, 1.23, 1.24, 1.24, 1.22, 1.22, 1.26, 1.26, 1.23, 1.28, 1.3, 1.37, 1.38, 1.38, 1.35, 1.4, 1.47, 1.46, 1.46, 1.48, 1.47, 1.47, 1.47, 1.49, 1.53, 1.54, 1.57, 1.57, 1.59, 1.55, 1.52, 1.55, 1.54, 1.57, 1.59, 1.64, 1.67, 1.71, 1.71, 1.71, 4.3, 5.59, 6.13], "mkt": [-0.02, -0.01, 0.01, 0.01, -0.05, -0.04, -0.02, 0.02, 0.05, 0.04, 0.03, 0.1, 0.14, 0.21, 0.28, 0.27, 0.29, 0.31, 0.34, 0.37, 0.38, 0.4, 0.37, 0.37, 0.36, 0.38, 0.37, 0.4, 0.43, 0.45, 0.47, 0.49, 0.48, 0.49, 0.49, 0.51, 0.52, 0.55, 0.52, 0.56, 0.55, 0.54, 0.55, 0.54, 0.56, 0.56, 0.54, 0.53, 0.57, 0.59, 0.57, 0.58, 0.55, 0.61, 0.58, 0.6, 0.63, 0.6, 0.62, 0.65, 0.68, 0.69, 0.72, 0.74, 0.76, 0.76, 0.79, 0.78, 0.81, 0.81, 0.79, 0.81, 0.86, 0.89, 0.89, 0.92, 0.92, 0.92, 0.94, 0.9, 0.91, 0.9, 0.9, 0.87, 0.85, 0.84, 0.87, 0.92, 0.93, 0.96, 0.97, 0.94, 0.95, 0.97, 0.97, 0.99, 1.01, 1.0, 0.98, 0.99, 0.99, 1.0, 1.03, 1.08, 1.08, 1.1, 1.13, 1.16, 1.19, 1.2, 1.22, 1.28, 1.3, 1.3, 1.32, 1.36, 1.38, 1.38, 1.42, 1.41, 1.43, 1.44, 1.42, 1.46, 1.48, 1.46, 1.49, 1.49, 1.46, 1.45, 1.47, 1.49, 1.51, 1.52, 1.54, 1.55, 1.58, 1.6, 1.61, 1.64, 1.62, 1.62, 1.66, 1.68]};
+const $=id=>document.getElementById(id),sg=(v,d=2)=>(v>=0?'+':'−')+Math.abs(v).toFixed(d),won=x=>Math.round(x).toLocaleString('ko-KR');
+const tip=$('tip'),show=(e,t)=>{tip.textContent=t;tip.style.display='block';tip.style.left=Math.max(8,Math.min(innerWidth-tip.offsetWidth-8,e.clientX+14))+'px';tip.style.top=Math.max(8,e.clientY-tip.offsetHeight-10)+'px'};
+document.addEventListener('mousemove',e=>{const t=e.target.closest&&e.target.closest('[data-t]');t?show(e,t.dataset.t):tip.style.display='none'});
+const T=(x,y,s,a='')=>`<text x="${x}" y="${y}" ${a}>${s}</text>`,L=(x1,y1,x2,y2,c,w=1,a='')=>`<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${c}" stroke-width="${w}" ${a}/>`;
+const P=(p,c,w=2)=>`<path d="${p.map((q,i)=>(i?'L':'M')+q[0].toFixed(1)+' '+q[1].toFixed(1)).join('')}" fill="none" stroke="${c}" stroke-width="${w}" stroke-linejoin="round"/>`;
+const hit=(x,y,w,h,t)=>`<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="transparent" data-t="${t}"/>`;
+// 칸의 실제 너비로 그려서 좁은 화면에서도 글자 크기가 같다
+const draw=(id,h,label,f)=>{const W=Math.floor($(id).clientWidth);if(W)$(id).innerHTML=`<svg width="${W}" height="${h}" viewBox="0 0 ${W} ${h}" role="img" aria-label="${label}">${f(W,h)}</svg>`};
+const clock=m=>`${9+Math.floor(m/60)}:${String(m%60).padStart(2,'0')}`;
+
+const split=()=>{const R=[['코스피를 따라',.80],['업종을 따라',.88],['설명되지 않는 몫',4.45]],x=v=>8+v/6.6*92;
+  return R.map(([t,v],i)=>`<div class="br"><${i==2?'b':'span'}>${t}</${i==2?'b':'span'}><div class="mid" role="img" aria-label="${t} ${sg(v)}%"><i style="left:${x(0)}%;width:${x(v)-x(0)}%;background:var(--up)"></i><u style="left:${x(0)}%"></u></div><b class="up">${sg(v)}%</b></div>`).join('')+`<div class="br sum"><b>더하면</b><span></span><b class="up">+6.13%</b></div>`};
+
+const FAC=[ // 이름, 지금, 길, 방향(1 유리, -1 불리, 0 조건부), 1% 변할 때, 상태(1 확인), 설명
+ ['업종 지수','▲ 1.90%','함께 움직임',1,'+0.80% ±0.22','확인'],
+ ['신규 수주액','오늘 4,120억 원 공시','성장성',1,'시험 전','가설'],
+ ['원·달러 환율','▲ 0.6%, 1,412.5원','수익성',1,'+0.31% ±0.49','가설'],
+ ['미국 10년물 실질금리','▼ 0.04%p, 2.04%','위험',1,'시험 전','가설'],
+ ['외국인 순매수 금액','−12억 원 (11:20 추정)','자금',0,'시험 전','가설'],
+ ['시장 예상 실적','20거래일 동안 +2.1%','기대',1,'자료 쌓는 중','가설']];
+const DIR={1:['▲ 유리','#C92A34','up'],'-1':['▼ 불리','#1561C9','down'],0:['정해지지 않음','#8E8FA6','sub']};
+$('fac').innerHTML=FAC.map(([n,v,c,d,b,s])=>`<tr><th>${n}</th><td class="tl">${v}</td><td class="tl">${c}</td><td class="tl"><span class="${DIR[d][2]}" style="font-size:14px">${DIR[d][0]}</span></td><td>${b}</td><td class="tl"><span class="tag ${s=='확인'?'ok':''}">${s}</span></td></tr>`).join('');
+
+function all(){
+  $('split').innerHTML=$('split7').innerHTML=split();
+  draw('day',270,'가상종목 A와 시장·업종 몫의 장중 움직임',(W,H)=>{const r=W<480?54:60,b=26,hi=6.8,lo=-.6,x=m=>m/145*(W-r-34)+34,y=v=>10+(hi-v)/(hi-lo)*(H-b-10);let s='';
+    for(const v of[0,2,4,6])s+=L(34,y(v),W-r,y(v),v?'#EDEDF3':'#B9BACB')+T(0,y(v)+4,v?`+${v}%`:'0%');
+    const a=PATH.tot.map((v,i)=>[x(i+1),y(v)]),m=PATH.mkt.map((v,i)=>[x(i+1),y(v)]);
+    s+=`<path d="M${[...a,...m.slice().reverse()].map(p=>p[0].toFixed(1)+' '+p[1].toFixed(1)).join('L')}Z" fill="#CFCAF5"/>`+P(m,'#8E8FA6')+P(a,'#2C2C3A');
+    s+=L(x(141),y(5.6),x(141),y(0),'#5546D6',1.4,'stroke-dasharray="3 3"')+T(x(141)-6,y(5.6)+4,'11:21 공급계약 공시','class="k" text-anchor="end"');
+    s+=T(W-r+6,y(6.13)+4,'+6.13%','class="k"')+T(W-r+6,y(1.68)+4,'+1.68%');
+    for(const t of[1,60,120])s+=T(x(t),H-6,clock(t==1?0:t),'text-anchor="middle"');
+    const step=(W-r-34)/145;PATH.tot.forEach((v,i)=>s+=hit(x(i+1)-step/2,0,step,H-b,`${clock(i+1)}\n가상종목 A ${sg(v)}%\n시장과 업종 ${sg(PATH.mkt[i])}%\n설명되지 않는 몫 ${sg(v-PATH.mkt[i])}%p`));return s});
+  draw('range',150,'5거래일째 종가 예측 범위: 아침 37,650원에서 42,700원, 지금 40,000원에서 45,150원',(W,H)=>{const l=W<480?64:92,lo=37000,hi=46000,x=v=>l+(v-lo)/(hi-lo)*(W-l-30);let s='';
+    for(const v of[38000,40000,42000,44000,46000])if(W>460||v%4000==0)s+=L(x(v),6,x(v),112,'#EDEDF3')+T(x(v),146,won(v),'text-anchor="middle"');
+    const nx=L(x(42450),4,x(42450),93,'#3A3A66',1.6,'stroke-dasharray="4 3"')+T(x(42450)+5,12,'지금 42,450');let top='';
+    [['아침 07:49',37650,40150,42700],['지금 11:27',40000,42550,45150]].forEach(([t,a,m,b],i)=>{const y=22+i*50;s+=T(0,y+14,t,'style="font-size:13px;fill:#2C2C3A"')+`<rect x="${x(a)}" y="${y}" width="${x(b)-x(a)}" height="18" rx="4" fill="#CFCAF5"/>`;top+=L(x(m),y-3,x(m),y+21,'#5546D6',3)+T(x(a),y+35,won(a),'text-anchor="middle"')+(i?T(x(b),y+35,won(b),'text-anchor="middle"'):T(x(42450)+7,y+35,won(b)))+T(x(m),y+35,won(m),'class="k" text-anchor="middle"')+hit(x(a),y-6,x(b)-x(a),30,`${t}\n가운데 ${won(m)}원\n10번 중 8번은 ${won(a)}~${won(b)}원`)});
+    return s+nx+top});
+  draw('after',150,'비슷한 공시 뒤의 평균: 1거래일 +1.9%, 5거래일 +0.9%',(W,H)=>{const l=W<480?74:96,x=v=>l+(v+2)/6*(W-l-20);let s='';for(const v of[-2,0,2,4])s+=L(x(v),6,x(v),116,v?'#EDEDF3':'#8E8FA6',v?1:1.4)+T(x(v),140,v?sg(v,0)+'%':'0%','text-anchor="middle"');
+    [['1거래일 뒤',1.9,.6],['5거래일 뒤',.9,1.2]].forEach(([t,m,e],i)=>{const y=34+i*50,c=m-e>0?'#C92A34':'#5C5D70';s+=T(0,y+5,t,'style="font-size:14px;fill:#2C2C3A"')+L(x(m-e),y,x(m+e),y,c,3)+`<circle cx="${x(m)}" cy="${y}" r="6" fill="${c}" stroke="#fff" stroke-width="2"/>`+T(x(m),y-13,`평균 ${sg(m,1)}% (±${e.toFixed(1)})`,'class="k" text-anchor="middle"')+hit(x(m-e)-8,y-16,x(m+e)-x(m-e)+16,32,`${t}\n평균 ${sg(m,1)}%\n95% 오차 ±${e.toFixed(1)}%p, 62건`)});return s});
+  draw('map',330,'지금 바뀌는 항목이 경로를 거쳐 가상종목 A에 닿는 그림. 아래 표와 같은 내용',(W,H)=>{const CH=['함께 움직임','성장성','수익성','위험','기대','자금'],cx=W*.58,lw=Math.min(300,W*.36),fy=i=>28+i*54,cy=i=>28+i*54,sx=W-150;let s='';
+    const curve=(x1,y1,x2,y2,c,dash,t)=>`<path d="M${x1} ${y1}C${(x1+x2)/2} ${y1} ${(x1+x2)/2} ${y2} ${x2} ${y2}" fill="none" stroke="${c}" stroke-width="2.4" ${dash?'stroke-dasharray="6 5"':''}/><path d="M${x1} ${y1}C${(x1+x2)/2} ${y1} ${(x1+x2)/2} ${y2} ${x2} ${y2}" fill="none" stroke="transparent" stroke-width="16" data-t="${t}"/>`;
+    const box=(x,y,w,h,a,b,f='#fff',st='#B9BACB')=>`<rect x="${x}" y="${y-h/2}" width="${w}" height="${h}" rx="6" fill="${f}" stroke="${st}"/>`+T(x+12,y+(b?-3:5),a,`style="font-size:14px;fill:#2C2C3A;font-weight:700;stroke:none"`)+(b?T(x+12,y+14,b,'style="font-size:12.5px;stroke:none"'):'');
+    FAC.forEach(([n,v,c,d,b,st],i)=>{const k=CH.indexOf(c),col=DIR[d][1];s+=curve(lw,fy(i),cx-52,cy(k),col,st!='확인',`${n} → ${c}\n${DIR[d][0]}, ${st}`)});
+    const byCh=c=>FAC.filter(f=>f[2]==c).map(f=>f[3]);CH.forEach((c,k)=>{const d=byCh(c),v=d.length?d[0]:0;s+=curve(cx+52,cy(k),sx,148+k*4,DIR[v][1],k>0,`${c} → 가상종목 A`)});
+    FAC.forEach(([n,v],i)=>s+=box(0,fy(i),lw,44,n,v));CH.forEach((c,k)=>s+=`<rect x="${cx-52}" y="${cy(k)-17}" width="104" height="34" rx="17" fill="#EAEAF1"/>`+T(cx,cy(k)+5,c,'text-anchor="middle" style="font-size:14px;fill:#2C2C3A;font-weight:700;stroke:none"'));
+    s+=box(sx,156,149,64,'가상종목 A','▲ 6.13%','#E9E6FB','#5546D6');return s});
+  const M=[['가상종목 A',3.8,'+4.45%','공급계약 공시'],['가상종목 C',-3.6,'−3.12%','이유를 찾지 못했어요'],['가상종목 B',1.1,'+0.94%','평소 범위'],['가상종목 D',-.4,'−0.31%','평소 범위']];
+  $('movers').innerHTML=M.map(([n,z,r,t])=>{const x=v=>(v+5)/10*100;return `<div class="ln"><b>${n}</b><b class="${z>0?'up':'down'}">${r}</b><div class="trk" role="img" aria-label="평소 변동의 ${Math.abs(z)}배"><i style="left:${x(Math.min(0,z))}%;width:${Math.abs(z)*10}%;background:var(--${z>0?'up':'down'})"></i><u style="left:${x(3.5)}%"></u><u style="left:${x(-3.5)}%"></u><u style="left:50%;width:1px;background:#5C5D70"></u></div><span>${t}</span></div>`}).join('');
+}
+function go(id){document.querySelectorAll('main').forEach(m=>m.hidden=m.id!=id);document.querySelectorAll('nav [data-go]').forEach(b=>b.dataset.go==id?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current'));all();scrollTo(0,0)}
+document.addEventListener('click',e=>{const b=e.target.closest('[data-go]');if(b){location.hash=b.dataset.go}});
+addEventListener('hashchange',()=>go(location.hash.slice(1)||'s9'));addEventListener('resize',all);go(['s1','s7','s9','state'].includes(location.hash.slice(1))?location.hash.slice(1):'s9');
+</script>
+</body>
+</html>

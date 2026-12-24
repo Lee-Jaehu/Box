@@ -4,12 +4,12 @@
 
 | 폴더 | 내용 |
 | --- | --- |
-| `docs/` | [기본설계서](docs/01_기본설계서.md), [상세설계서](docs/02_상세설계서.md), [화면 용어](docs/03_화면용어.md) |
+| `docs/` | [기본설계서](docs/01_기본설계서.md), [상세설계서](docs/02_상세설계서.md), [화면 용어](docs/03_화면용어.md), [분석엔진 설계서](docs/04_분석엔진_설계서.md)(세컨브레인과 에이전트. 설계만 있고 아직 만들지 않음) |
 | `src/stockdash/` | 수집 프로그램과 화면용 API. `model/`에 특징, 학습, 백테스트, 판정, 매일 예측 |
 | `web/` | 화면 S1 종합 현황, S2 매수 신호, S4 보유 종목, S5 성적표, S7 종목·트렌드, S8 예측 모델 (React) |
-| `db/` | PostgreSQL 스키마와 제약 시험 |
-| `screens/` | [화면 설계 그림](screens/대시보드_화면.html) S1·S4·S7·S8, 용어 원본(`terms.json`) |
-| `config/` | 개장·마감 시각(`market_hours.toml`), 수수료와 세금(`costs.toml`), 백테스트용 시기별 세율과 호가 단위(`market_rules.toml`). 코드에는 이 값이 없다 |
+| `db/` | PostgreSQL 스키마와 제약 시험. `draft/`는 분석엔진의 설계 초안이라 `init-db`가 읽지 않는다 |
+| `screens/` | [화면 설계 그림](screens/대시보드_화면.html) S1·S4·S7·S8, [분석 화면 그림](screens/분석_화면.html) S9, 용어 원본(`terms.json`) |
+| `config/` | 개장·마감 시각(`market_hours.toml`), 수수료와 세금(`costs.toml`), 백테스트용 시기별 세율과 호가 단위(`market_rules.toml`). 코드에는 이 값이 없다. 분석엔진 설계의 영향 항목(`factors.csv`)과 첫 관계(`edges_seed.csv`) |
 | `deploy/` | 서버에서 시각에 맞춰 돌리는 systemd 파일 |
 
 ## 1. 설치
