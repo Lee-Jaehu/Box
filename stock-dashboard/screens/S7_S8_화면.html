@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>S7 종목·트렌드, S8 예측 모델</title>
+<style>
+:root{--up:#C92A34;--down:#1561C9;--me:#5546D6;--ink:#2C2C3A;--mut:#5C5D70;--line:#E3E3ED;--ok:#A9DDBB;--ref:#3A3A66;--bg:#F3F3F8;--track:#EFEFF5}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:"Noto Sans KR","Noto Sans CJK KR","Noto Sans",system-ui,sans-serif;font-variant-numeric:tabular-nums;word-break:keep-all;overflow-wrap:break-word}
+.app{display:flex;flex-wrap:wrap;min-height:100vh}
+nav{flex:1 1 216px;max-width:100%;background:#D3D4E0;padding:24px 0;display:flex;flex-direction:column;gap:28px}
+nav .brand{padding:0 20px;font-size:19px;line-height:28px;font-weight:700}
+nav .menu button{display:flex;align-items:center;width:100%;min-height:48px;padding:0 20px;border:0;background:none;font-family:inherit;font-size:16px;font-weight:500;color:var(--ink);text-align:left;cursor:pointer}
+nav .menu button[aria-current=page]{background:var(--bg);font-weight:700}
+nav .menu button:disabled{color:#6E6F85;cursor:default}
+nav .ctl{padding:0 20px;display:flex;flex-direction:column;gap:18px}
+nav b{display:block;font-size:14px;line-height:20px;margin-bottom:6px}
+.seg{display:grid;grid-template-columns:repeat(3,1fr);gap:2px}
+.seg button{min-height:44px;border:0;border-radius:4px;background:#C4C5D4;font-family:inherit;font-size:14px;font-weight:700;color:var(--ink);cursor:pointer}
+.seg button[aria-pressed=true]{background:var(--bg)}
+nav ul{list-style:none;margin:0;padding:0 20px;font-size:14px;line-height:20px;display:grid;gap:8px}
+nav li{display:flex;gap:10px;align-items:center}nav li i{width:16px;text-align:center;font-style:normal;font-weight:700;display:flex;justify-content:center}
+main{flex:999 1 560px;min-width:0;padding:20px 24px 32px;display:flex;flex-direction:column;gap:16px}
+main[hidden]{display:none}
+header{position:relative;display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px 24px;min-height:48px}
+.ttl{display:flex;flex-wrap:wrap;align-items:center;gap:4px 14px}
+h1{margin:0;font-size:32px;line-height:44px;letter-spacing:-.02em}
+h2{margin:0;font-size:19px;line-height:28px}
+.bar{width:3px;height:20px;background:var(--me)}h1+.bar{width:4px;height:30px}
+.sub{font-size:15px;line-height:24px;color:var(--mut)}h1~.sub{font-size:20px}
+.st{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;font-size:14px;color:var(--mut)}
+.st strong{font-size:16px;color:var(--ink);display:inline-flex;gap:8px;align-items:center}
+.stop{min-height:44px;padding:0 18px;border:0;border-radius:6px;background:var(--ink);color:#FFD23F;font-family:inherit;font-size:15px;font-weight:700}
+.dot{display:inline-block;width:16px;height:16px;border-radius:8px;background:var(--ok);flex:none}
+.n{position:absolute;z-index:2;left:-9px;top:-9px;width:24px;height:24px;border-radius:12px;background:var(--ink);color:#fff;font-size:13px;line-height:24px;font-weight:700;text-align:center;box-shadow:0 0 0 2px #fff}
+header .n{left:-20px;top:-15px}
+.card{position:relative;min-width:0;padding:20px 24px;border:1px solid var(--line);border-radius:6px;background:#fff;display:flex;flex-direction:column;gap:10px}
+.head{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:4px 16px}
+.head>div:first-child{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px}
+.g2{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(480px,100%),1fr));gap:16px}
+.kpi{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(230px,100%),1fr));gap:20px 32px}
+.kpi .l{font-size:14px;line-height:20px;color:var(--mut)}.kpi .v{font-size:25px;line-height:38px;font-weight:700}
+.tag{display:inline-block;padding:2px 10px;border-radius:3px;font-size:13px;line-height:20px;font-weight:700;background:#EAEAF1;color:#4A4B5E}
+.tag.ok{background:#D8F1E0;color:#155B31}.tag.me{background:#E9E6FB;color:#4032B5}
+.up{color:var(--up)}.down{color:var(--down)}
+.note{margin:0;font-size:14px;line-height:22px;color:var(--mut)}
+svg{display:block;width:100%;height:auto;overflow:visible}svg text{font-family:inherit;font-size:12px;fill:var(--mut)}svg .k{fill:var(--ink);font-weight:700}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:14px;line-height:22px}
+th,td{padding:9px 12px 9px 0;border-bottom:1px solid var(--line);text-align:right}th:first-child,td:first-child{text-align:left}
+thead th{font-size:13px;font-weight:500;color:var(--mut)}tbody th{font-weight:700}tbody tr:last-child>*{border-bottom:0}
+.lg{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:13px;color:var(--mut)}.lg span{display:inline-flex;align-items:center;gap:6px}.lg i{width:18px;height:0;border-top:2px solid}.lg i.box{height:12px;border:0;border-radius:2px}
+select{min-height:44px;padding:0 10px;border:1px solid #8E8FA6;border-radius:4px;background:#fff;color:var(--ink);font-family:inherit;font-size:15px}
+button:focus-visible,select:focus-visible{outline:3px solid #A79DF5;outline-offset:2px}
+#tip{position:fixed;z-index:9;pointer-events:none;display:none;background:var(--ink);color:#fff;font-size:13px;line-height:20px;padding:8px 12px;border-radius:6px;white-space:pre-line}
+.fake{background:#FFF7D6;color:#5E4A00;font-size:13px;line-height:20px;padding:6px 24px}
+.ev{display:grid;grid-template-columns:52px 1fr auto;gap:0 12px;font-size:14px;line-height:22px;margin:0}
+.ev>*{padding:9px 0;border-bottom:1px solid var(--line);margin:0}.ev>*:nth-last-child(-n+3){border:0}.ev dt{color:var(--mut)}
+</style>
+</head>
+<body>
+<div class="fake">화면 정의용 예시예요. 종목, 가격, 예측, 성적은 모두 가상이에요.</div>
+<div class="app">
+<nav aria-label="주 메뉴">
+  <div class="brand">내 주식 대시보드</div>
+  <div class="menu">
+    <button disabled>종합 현황</button><button disabled>매수 신호</button><button disabled>주문·원장</button><button disabled>보유 종목</button>
+    <button data-go="s7">종목·트렌드</button><button data-go="s8">예측 모델</button><button disabled>성적표</button>
+  </div>
+  <div class="ctl" id="ctl"><div><b>조회 기간</b><div class="seg" id="seg"><button data-n="20">1개월</button><button data-n="60">3개월</button><button data-n="240">전체</button></div></div></div>
+  <ul aria-label="표시 뜻">
+    <li><i class="up">▲</i>상승, 이익</li><li><i class="down">▼</i>하락, 손실</li><li><i class="dot"></i>기준 통과</li>
+    <li><i><span style="width:3px;height:18px;background:var(--ref)"></span></i>기준값</li>
+    <li><i><span style="width:16px;height:12px;background:#CFCAF5;border-radius:2px"></span></i>예측 범위</li>
+  </ul>
+</nav>
+
+<main id="s7">
+  <header><span class="n">1</span>
+    <div class="ttl"><h1>종목·트렌드</h1><span class="bar"></span><span class="sub">1월 14일 목 09:12</span></div>
+    <div class="st"><strong><i class="dot"></i>주문 가능</strong><span>판정 4초 전</span><span>원장 차이 0</span><button class="stop">긴급 정지</button></div>
+  </header>
+  <section class="card"><span class="n">2</span><div class="kpi">
+    <div><div class="l">지금 가격</div><div class="v">40,050원</div><span class="tag up" style="background:#FBE4E6">▲ 50원 (0.13%)</span></div>
+    <div><div class="l">최근 20거래일</div><div class="v" id="r20"></div><span class="tag" id="r20k"></span></div>
+    <div><div class="l">5거래일째 종가 예측 범위</div><div class="v">37,700~42,700원</div><span class="tag me">10번 중 8번은 이 안</span></div>
+    <div><div class="l">비용을 넘길 확률</div><div class="v">49%</div><span class="tag">평소 43%, 비용 뺀 기대 +0.62%</span></div>
+  </div></section>
+  <section class="card"><span class="n">3</span>
+    <div class="head"><div><h2>가격 추세와 예측</h2><span class="bar"></span><span class="sub" id="per"></span></div>
+      <label class="st">종목 <select><option>가상종목 A</option><option>가상종목 B</option><option>가상종목 C</option><option>가상종목 D</option></select></label></div>
+    <div class="lg"><span><i style="border-color:var(--ref)"></i>20일 평균</span><span><i style="border-color:#8E8FA6"></i>60일 평균</span><span><i style="border-color:var(--me)"></i>예측 가운데 값</span><span><i class="box" style="background:#CFCAF5"></i>예측 범위 (10번 중 8번)</span></div>
+    <div id="main"></div>
+    <p class="note">예측 범위는 07:49에 저장한 값이에요. 참고용이라 주문 수량과 가격을 정하는 데 쓰지 않아요.</p>
+  </section>
+  <div class="g2">
+    <section class="card"><span class="n">4</span><div class="head"><div><h2>지난 예측과 실제</h2><span class="bar"></span><span class="sub">5거래일 전에 예측한 범위 vs 실제 종가</span></div></div><div id="past"></div><p class="note" id="pastn"></p></section>
+    <section class="card"><span class="n">5</span><div class="head"><div><h2>이렇게 예측한 이유</h2><span class="bar"></span><span class="sub">확률을 평소보다 올린 것 vs 내린 것</span></div></div><div id="why"></div><p class="note">모델이 참고한 정도이고, 주가가 움직이는 원인은 아니에요.</p></section>
+    <section class="card"><span class="n">6</span><div class="head"><div><h2>시장 추세</h2><span class="bar"></span><span class="sub">코스피 vs 20일 평균</span></div></div><div id="mkt"></div><div class="head"><div><h2 style="font-size:16px">20일 평균 위에 있는 종목</h2><span class="sub">절반보다 많으면 넓게 오르는 시장</span></div></div><div id="brd"></div></section>
+    <section class="card"><span class="n">7</span><div class="head"><div><h2>종목 이벤트</h2><span class="bar"></span><span class="sub">최근 60거래일</span></div></div>
+      <dl class="ev"><dt>1/14</dt><dd>매수 승인 대기, 24주</dd><dd><span class="tag me">오늘</span></dd><dt>1/14</dt><dd>거래정지, 관리종목, 시장경고 없음</dd><dd><i class="dot" role="img" aria-label="통과"></i></dd><dt>12/18</dt><dd>단일판매·공급계약 체결 (공시)</dd><dd class="sub">원문</dd><dt>12/11</dt><dd>매도 26주, 비용 뺀 손익 <b id="evs"></b></dd><dd class="sub">거래 기록</dd><dt>11/18</dt><dd>매수 26주, 평균 <span id="evb"></span>원</dd><dd class="sub">거래 기록</dd><dt>11/13</dt><dd>분기보고서 (공시)</dd><dd class="sub">원문</dd></dl></section>
+  </div>
+</main>
+
+<main id="s8" hidden>
+  <header><span class="n">1</span>
+    <div class="ttl"><h1>예측 모델</h1><span class="bar"></span><span class="sub">v1.2, 1월 4일부터 쓰는 모델</span></div>
+    <div class="st"><strong><i class="dot"></i>주문 가능</strong><span>판정 6초 전</span><span>원장 차이 0</span><button class="stop">긴급 정지</button></div>
+  </header>
+  <section class="card"><span class="n">2</span><div class="kpi">
+    <div><div class="l">순위를 맞힌 정도 (IC)</div><div class="v">0.038</div><span class="tag">검증 때 0.041</span></div>
+    <div><div class="l">평소 확률로 찍기보다</div><div class="v">0.3% 나음</div><span class="tag">Brier 점수 기준, 32일</span></div>
+    <div><div class="l">예측 범위에 들어온 비율</div><div class="v">81%</div><span class="tag ok">목표 80%, 75~85% 안쪽</span></div>
+    <div><div class="l">입력 데이터 이상</div><div class="v">0 / 31개</div><span class="tag ok">학습 때와 분포가 같음</span></div>
+  </div></section>
+  <div class="g2">
+    <section class="card"><span class="n">3</span><div class="head"><div><h2>검증 구간별 예측력</h2><span class="bar"></span><span class="sub">막대는 반기마다의 IC, 가로선은 평균</span></div></div><div id="fold"></div><p class="note">8개 구간 중 7개에서 0보다 높아요. 2024년 하반기는 예측이 통하지 않았어요.</p></section>
+    <section class="card"><span class="n">4</span><div class="head"><div><h2>검증 통과 조건</h2><span class="bar"></span><span class="sub">4개 중 4개 통과</span></div></div><div class="scroll"><table><thead><tr><th>조건</th><th>지금</th><th>기준</th><th></th></tr></thead><tbody>
+      <tr><th>운으로 볼 수 없는 정도 (DSR)</th><td>0.96</td><td>0.95 이상</td><td><i class="dot" role="img" aria-label="통과"></i></td></tr>
+      <tr><th>과최적화 확률 (PBO)</th><td>0.04</td><td>0.05 이하</td><td><i class="dot" role="img" aria-label="통과"></i></td></tr>
+      <tr><th>검증 구간 사고판 횟수</th><td>684번</td><td>100번 이상</td><td><i class="dot" role="img" aria-label="통과"></i></td></tr>
+      <tr><th>슬리피지 두 배일 때 평균 수익</th><td>+0.14%</td><td>0% 초과</td><td><i class="dot" role="img" aria-label="통과"></i></td></tr></tbody></table></div></section>
+    <section class="card"><span class="n">5</span><div class="head"><div><h2>실험 횟수</h2><span class="bar"></span><span class="sub">6번 중 6번 사용</span></div></div><div id="trial"></div><p class="note">실험을 늘릴수록 운 좋은 결과가 섞여서 통과 기준이 올라가요. 지금은 샤프 1.47을 넘어야 하고, 이 모델은 1.53이에요.</p></section>
+    <section class="card"><span class="n">6</span><div class="head"><div><h2>확률이 맞는 정도</h2><span class="bar"></span><span class="sub">예측 확률 vs 실제 비율</span></div></div><div id="cal"></div><p class="note">점이 대각선에 가까울수록 확률을 믿을 수 있어요. 대상 종목 전체를 확률 순으로 10묶음으로 나눴어요.</p></section>
+    <section class="card"><span class="n">7</span><div class="head"><div><h2>많이 참고하는 정보</h2><span class="bar"></span><span class="sub">전체 영향에서 차지하는 비율</span></div></div><div id="imp"></div></section>
+    <section class="card"><span class="n">8</span><div class="head"><div><h2>학습 기록</h2><span class="bar"></span><span class="sub">같은 방법으로 6개월마다</span></div></div><div class="scroll"><table><thead><tr><th>모델</th><th>학습 기간</th><th>쓰는 기간</th><th>기술 점검</th></tr></thead><tbody>
+      <tr><th>v1.2-2027H1</th><td>23.12~26.11</td><td>27.1~6</td><td><i class="dot" role="img" aria-label="통과"></i></td></tr>
+      <tr><th>v1.2-2026H2</th><td>23.6~26.5</td><td>26.7~12</td><td><i class="dot" role="img" aria-label="통과"></i></td></tr></tbody></table></div><p class="note">다음 학습은 7월 첫 거래일 전 주말이에요. 방법을 바꾸면 새 버전이 되고 관찰 단계부터 다시 시작해요.</p></section>
+  </div>
+</main>
+</div><div id="tip" role="status"></div>
+
+<script>
+// ── 가상 데이터 (고정 난수) ──
+let sd=20270114;const R=()=>(sd=(sd*1664525+1013904223)%4294967296)/4294967296,N=()=>Math.sqrt(-2*Math.log(R()+1e-9))*Math.cos(6.2832*R());
+const won=x=>Math.round(x).toLocaleString('ko-KR'),tk=p=>{const t=p<20000?10:p<50000?50:100;return Math.round(p/t)*t};
+const days=[];for(let d=new Date(2027,0,14);days.length<300;d.setDate(d.getDate()-1)){const w=d.getDay(),k=`${d.getMonth()+1}/${d.getDate()}`;if(w&&w<6&&!['12/25','12/31','1/1','10/9','9/24','9/25'].includes(k))days.unshift(k)}
+let px=[33000];for(let i=1;i<300;i++)px.push(px[i-1]*(1+N()*.019+.0006*Math.sin(i/23)+.0004));
+const lg=Math.log(40000/px[298]);px=px.map((v,i)=>v*Math.exp(lg*Math.min(1,i/298)));px[298]=40000;px[299]=40050;
+const K=px.map((c,i)=>{const p=i?px[i-1]:c,o=i==299?40000:p*(1+N()*.006),h=Math.max(o,c)*(1+Math.abs(N())*(i==299?.001:.007)),l=Math.min(o,c)*(1-Math.abs(N())*(i==299?.001:.007));return{d:days[i],o:tk(o),h:tk(h),l:tk(l),c:tk(c),v:(i==299?.08:1)*Math.exp(N()*.35+Math.abs(c/p-1)*14)*2.1e5}});
+const ma=(n,i)=>i<n-1?null:K.slice(i-n+1,i+1).reduce((a,b)=>a+b.c,0)/n;
+const F=[['1/14',39100,40050,41150],['1/15',38600,40100,41700],['1/18',38250,40150,42100],['1/19',37950,40200,42400],['1/20',37700,40250,42700]];
+
+// ── 그리기 도구 ──
+const tip=document.getElementById('tip');
+const show=(e,t)=>{tip.textContent=t;tip.style.display='block';const w=tip.offsetWidth;tip.style.left=Math.min(innerWidth-w-8,e.clientX+14)+'px';tip.style.top=Math.max(8,e.clientY-tip.offsetHeight-10)+'px'};
+document.addEventListener('mousemove',e=>{const t=e.target.closest&&e.target.closest('[data-t]');t?show(e,t.dataset.t):tip.style.display='none'});
+const T=(x,y,s,a='')=>`<text x="${x}" y="${y}" ${a}>${s}</text>`,L=(x1,y1,x2,y2,c,w=1,a='')=>`<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${c}" stroke-width="${w}" ${a}/>`;
+const P=(pts,c,w=2,a='')=>`<path d="${pts.map((p,i)=>(i?'L':'M')+p[0].toFixed(1)+' '+p[1].toFixed(1)).join('')}" fill="none" stroke="${c}" stroke-width="${w}" stroke-linejoin="round" ${a}/>`;
+const put=(id,w,h,s,label)=>document.getElementById(id).innerHTML=`<svg viewBox="0 0 ${w} ${h}" role="img" aria-label="${label}">${s}</svg>`;
+const hit=(x,y,w,h,t)=>`<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="transparent" data-t="${t}"/>`;
+
+function main(n){
+  const W=1120,H=430,pr=96,ph=310,vt=345,vh=55,D=K.slice(-n),s0=300-n,fw=n>100?90:Math.max(90,4*(W-pr)/(n+4)),cw=(W-pr-fw)/n,fx=j=>(n-.5)*cw+j*fw/4*.96;
+  let hi=Math.max(...D.map(k=>k.h),42700),lo=Math.min(...D.map(k=>k.l),37700);const st=[1000,2000,5000].find(v=>(hi-lo)/v<7)||10000;lo=Math.floor(lo/st)*st;hi=Math.ceil(hi/st)*st;
+  const y=v=>10+(hi-v)/(hi-lo)*(ph-10),x=i=>(i+.5)*cw;let s='';
+  for(let v=lo;v<=hi;v+=st)s+=L(0,y(v),W-pr,y(v),'#EDEDF3')+T(0,y(v)-4,won(v));
+  const vm=Math.max(...D.map(k=>k.v));
+  D.forEach((k,i)=>{const c=k.c>=k.o?'#C92A34':'#1561C9',b=Math.max(1,cw*.62);
+    s+=L(x(i),y(k.h),x(i),y(k.l),c,n>100?.8:1.2)+`<rect x="${x(i)-b/2}" y="${y(Math.max(k.o,k.c))}" width="${b}" height="${Math.max(1.2,Math.abs(y(k.o)-y(k.c)))}" fill="${c}"/><rect x="${x(i)-b/2}" y="${vt+vh-k.v/vm*vh}" width="${b}" height="${k.v/vm*vh}" fill="#B9BACB"/>`});
+  for(const[m,c]of[[60,'#8E8FA6'],[20,'#3A3A66']])s+=P(D.map((_,i)=>[x(i),ma(m,s0+i)]).filter(p=>p[1]).map(p=>[p[0],y(p[1])]),c,1.8);
+  const x0=x(n-2),b=[[x0,y(40000)],...F.map((f,j)=>[fx(j),y(f[3])])],e=[...F.map((f,j)=>[fx(j),y(f[1])])].reverse();
+  s=`<path d="M${[...b,...e].map(p=>p.join(' ')).join('L')}Z" fill="#CFCAF5" opacity=".75"/>`+s+P([[x0,y(40000)],...F.map((f,j)=>[fx(j),y(f[2])])],'#5546D6',2.2);
+  const q=F[4],lx=W-pr+8;s+=T(lx,y(q[3])+4,won(q[3]))+T(lx,y(q[2])+4,won(q[2]),'class="k"')+T(lx,y(q[1])+4,won(q[1]));
+  for(const[d,t,c]of[['11/18','매수','#C92A34'],['12/11','매도','#1561C9'],['12/18','공시','#3A3A66'],['11/13','공시','#3A3A66']]){const i=D.findIndex(k=>k.d==d);if(i>=0){const yy=y(D[i].l)+8;s+=`<path d="M${x(i)} ${yy}l5 8h-10z" fill="${c}"/>`+(n>100?'':T(x(i),yy+21,t,'text-anchor="middle"'))+hit(x(i)-8,yy-4,16,28,d+' '+t)}}
+  s+=T(0,vt+3,'거래량')+L(0,vt+vh,W-pr,vt+vh,'#C4C5D4');
+  const step=Math.ceil(n/7);for(let i=0;i<n-step/2;i+=step)s+=T(x(i),H-10,D[i].d,'text-anchor="middle"');s+=T(fx(4),H-10,'1/20','text-anchor="middle"');
+  D.forEach((k,i)=>{if(i<n-1)s+=hit(x(i)-cw/2,0,cw,vt+vh,`${k.d}\n시가 ${won(k.o)}  고가 ${won(k.h)}\n저가 ${won(k.l)}  종가 ${won(k.c)}\n거래량 ${won(k.v)}주`)});
+  F.forEach((f,j)=>s+=hit(fx(j)-fw/8,0,fw/4,vt,`${f[0]} 종가 예측\n가운데 ${won(f[2])}원\n범위 ${won(f[1])}~${won(f[3])}원`));
+  put('main',W,H,s,'가상종목 A의 일봉과 5거래일 예측 범위');document.getElementById('per').textContent={20:'최근 1개월',60:'최근 3개월',240:'최근 1년'}[n];
+}
+const eb=K.find((k,i)=>i>200&&k.d=='11/18').o,es=K.find((k,i)=>i>200&&k.d=='12/11').o,pl=(es/eb-1)*100-.23;document.getElementById('evb').textContent=won(eb);const ev=document.getElementById('evs');ev.textContent=(pl>=0?'+':'−')+Math.abs(pl).toFixed(2)+'%';ev.className=pl>=0?'up':'down';
+const r=(40000/K[278].c-1)*100;const r2=document.getElementById('r20');r2.textContent=(r>=0?'+':'−')+Math.abs(r).toFixed(1)+'%';r2.className='v '+(r>=0?'up':'down');
+
+// 지난 예측과 실제
+(()=>{const W=540,H=220,pr=10,D=[];for(let i=258;i<299;i++){const b=K[i-5].c;D.push([K[i].d,b*.952,b*1.052,K[i].c])}
+ const hi=Math.max(...D.map(d=>Math.max(d[2],d[3])))*1.005,lo=Math.min(...D.map(d=>Math.min(d[1],d[3])))*.995,y=v=>8+(hi-v)/(hi-lo)*180,x=i=>48+i*(W-58)/(D.length-1);let s='';
+ for(let v=Math.ceil(lo/3000)*3000;v<hi;v+=3000)s+=L(40,y(v),W-pr,y(v),'#EDEDF3')+T(0,y(v)+4,won(v));
+ s+=`<path d="M${[...D.map((d,i)=>[x(i),y(d[2])]),...D.map((d,i)=>[x(i),y(d[1])]).reverse()].map(p=>p.join(' ')).join('L')}Z" fill="#CFCAF5" opacity=".75"/>`+P(D.map((d,i)=>[x(i),y(d[3])]),'#2C2C3A',2);
+ let o=0;D.forEach((d,i)=>{const out=d[3]>d[2]||d[3]<d[1];if(out){o++;s+=`<circle cx="${x(i)}" cy="${y(d[3])}" r="4.5" fill="#fff" stroke="#2C2C3A" stroke-width="2"/>`}s+=hit(x(i)-6,0,12,195,`${d[0]}\n실제 ${won(d[3])}원\n예측 ${won(d[1])}~${won(d[2])}원\n${out?'범위를 벗어남':'범위 안'}`)});
+ s+=T(48,H-8,D[0][0])+T(W-pr,H-8,D.at(-1)[0],'text-anchor="end"');put('past',W,H,s,'지난 예측 범위와 실제 종가');
+ document.getElementById('pastn').textContent=`${D.length}일 중 ${D.length-o}일이 범위 안이에요 (${Math.round((D.length-o)/D.length*100)}%, 목표 80%). 검은 선은 실제 종가, 동그라미는 벗어난 날이에요.`})();
+
+// 이유
+(()=>{const a=[['코스피보다 강한 20일 흐름',2.9],['거래대금이 평소보다 늘어남',2.1],['20일 평균 위에 있음',1.6],['최근 5일 동안 많이 오름',-1.4],['하루 변동폭이 커짐',-.8],['나머지 26개',1.6]];let s='';const x=v=>330+v*50;
+ a.forEach(([t,v],i)=>{const y=12+i*32,c=v>0?'#C92A34':'#1561C9';s+=T(0,y+13,t,'style="font-size:14px;fill:#2C2C3A"')+`<rect x="${Math.min(x(0),x(v))}" y="${y}" width="${Math.abs(v)*50}" height="16" fill="${c}"/>`+T(v>0?x(v)+6:x(v)-6,y+13,(v>0?'+':'−')+Math.abs(v).toFixed(1)+'%p',v>0?'':'text-anchor="end"')});
+ s+=L(x(0),4,x(0),200,'#8E8FA6');put('why',540,206,s,'예측 확률에 준 영향')})();
+
+// 시장
+(()=>{let v=[2600];for(let i=1;i<80;i++)v.push(v[i-1]*(1+N()*.008+.0002));const D=v.slice(20),m=D.map((_,i)=>v.slice(i+1,i+21).reduce((a,b)=>a+b)/20),W=540;const hi=Math.max(...D,...m)*1.003,lo=Math.min(...D,...m)*.997,y=q=>6+(hi-q)/(hi-lo)*110,x=i=>i*(W-70)/59;let s='';
+ const st=(hi-lo)>150?100:50;for(let q=Math.ceil(lo/st)*st;q<hi;q+=st)s+=L(0,y(q),W-70,y(q),'#EDEDF3')+T(0,y(q)-3,won(q));
+ s+=P(m.map((q,i)=>[x(i),y(q)]),'#8E8FA6',1.6)+P(D.map((q,i)=>[x(i),y(q)]),'#2C2C3A',2);let a=y(D[59]),b=y(m[59]);if(Math.abs(a-b)<15)a<b?b=a+15:a=b+15;s+=T(W-62,a+4,'코스피','class="k"')+T(W-62,b+4,'20일 평균');
+ D.forEach((q,i)=>s+=hit(x(i)-4,0,8,120,`${K[239+i].d}\n코스피 ${q.toFixed(1)}\n20일 평균 ${m[i].toFixed(1)}`));put('mkt',W,124,s,'코스피 추세');
+ const k=(D[59]/D[39]-1)*100,df=r-k;document.getElementById('r20k').textContent=`코스피보다 ${Math.abs(df).toFixed(1)}%p ${df>=0?'높음':'낮음'}`;
+ const B=D.map((q,i)=>Math.max(12,Math.min(88,50+(q/m[i]-1)*700+N()*3))),yb=q=>4+(100-q)/100*70;let t=L(0,yb(50),W-70,yb(50),'#3A3A66',1.4)+T(W-62,yb(50)+4,'50%');
+ t+=P(B.map((q,i)=>[x(i),yb(q)]),'#5546D6',2)+T(x(59),yb(B[59])+(B[59]>50?-7:17),Math.round(B[59])+'%','class="k" text-anchor="end"');B.forEach((q,i)=>t+=hit(x(i)-4,0,8,80,`${K[239+i].d}\n20일 평균 위 ${Math.round(q)}%`));
+ t+=T(0,94,K[239].d)+T(W-70,94,K[298].d,'text-anchor="end"');put('brd',W,98,t,'20일 평균 위 종목 비율')})();
+
+// S8
+(()=>{const f=[['23상',.052],['23하',.047],['24상',.061],['24하',-.012],['25상',.038],['25하',.055],['26상',.049],['26하',.038]];const y=v=>20+(.08-v)/.1*150;let s='';for(const v of[0,.04,.08])s+=L(0,y(v),540,y(v),v?'#EDEDF3':'#8E8FA6')+T(0,y(v)-4,v.toFixed(2));
+ f.forEach(([t,v],i)=>{const x=52+i*61;s+=`<rect x="${x}" y="${Math.min(y(0),y(v))}" width="28" height="${Math.abs(y(0)-y(v))}" fill="#5546D6"/>`+T(x+14,v>0?y(v<.041&&v>.03?.041:v)-6:y(v)+15,(v<0?'−':'')+Math.abs(v).toFixed(3),'text-anchor="middle" class="k"')+T(x+14,206,t,'text-anchor="middle"')+hit(x-14,0,56,200,`20${t}반기\nIC ${v.toFixed(3)}`)});
+ s+=L(44,y(.041),540,y(.041),'#3A3A66',2.4);put('fold',540,212,s,'반기별 IC')})();
+(()=>{const g=.5772156649,inv=p=>{let a=-6,b=6;const c=z=>{const t=1/(1+.2316419*Math.abs(z)),d=.3989423*Math.exp(-z*z/2),q=d*t*(.3193815+t*(-.3565638+t*(1.781478+t*(-1.821256+t*1.330274))));return z>0?1-q:q};for(let i=0;i<50;i++){const m=(a+b)/2;c(m)<p?a=m:b=m}return a};
+ const need=n=>(n<2?0:((1-g)*inv(1-1/n)+g*inv(1-1/(n*Math.E)))*.5)+.8224,x=n=>40+Math.log(n)/Math.log(100)*430,y=v=>12+(2.3-v)/1.7*160;let s='';for(const v of[1,1.5,2])s+=L(40,y(v),470,y(v),'#EDEDF3')+T(0,y(v)+4,v.toFixed(1));
+ const q=[];for(let n=1;n<=100;n++)if(n<3||n>1)q.push([x(n),y(need(n))]);s+=P(q,'#3A3A66',2.4);
+ s+=L(x(6),y(need(6)),x(6),172,'#8E8FA6')+`<circle cx="${x(6)}" cy="${y(1.53)}" r="6" fill="#5546D6" stroke="#fff" stroke-width="2"/>`+T(x(6)-10,y(1.53)-6,'이 모델 1.53','class="k" text-anchor="end"')+T(476,y(need(100))+4,'통과 기준');
+ for(const n of[1,2,6,20,100])s+=T(x(n),192,n+'번','text-anchor="middle"')+hit(x(n)-24,0,48,195,`실험 ${n}번이면\n샤프 ${need(n).toFixed(2)} 이상 필요`);put('trial',540,198,s,'실험 횟수별 통과에 필요한 샤프 비율')})();
+(()=>{const p=[40.2,41.1,41.7,42.2,42.6,43.1,43.6,44.2,45.0,46.8],a=[39.6,41.5,41.2,42.6,42.1,43.6,43.3,44.9,44.6,46.1],x=v=>50+(v-39)/9*440,y=v=>10+(48-v)/9*170;let s='';for(const v of[40,42,44,46,48])s+=L(50,y(v),490,y(v),'#EDEDF3')+T(0,y(v)+4,v+'%')+T(x(v),200,v+'%','text-anchor="middle"');
+ s+=L(x(39),y(39),x(48),y(48),'#3A3A66',1.6);p.forEach((v,i)=>s+=`<circle cx="${x(v)}" cy="${y(a[i])}" r="5.5" fill="#5546D6" stroke="#fff" stroke-width="2"/>`+hit(x(v)-14,y(a[i])-14,28,28,`${i+1}번째 묶음\n예측 ${v}%\n실제 ${a[i]}%`));s+=T(x(47.9),y(47.9)-8,'완벽하면 이 선','text-anchor="end" dx="-14"');put('cal',540,206,s,'예측 확률과 실제 비율')})();
+(()=>{const a=[['코스피 대비 20일 흐름',14],['20일 변동성',12],['거래대금 증가',10],['20일 평균과의 거리',9],['최근 5일 수익',8],['시가총액',7],['나머지 25개',40]];let s='';a.forEach(([t,v],i)=>{const y=6+i*29;s+=T(0,y+13,t,'style="font-size:14px;fill:#2C2C3A"')+`<rect x="190" y="${y}" width="300" height="16" fill="#EFEFF5"/><rect x="190" y="${y}" width="${v/40*300}" height="16" fill="${i<6?'#5546D6':'#B9BACB'}"/>`+T(500,y+13,v+'%')});put('imp',540,206,s,'특징별 영향')})();
+
+const per=n=>{document.querySelectorAll('#seg button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.n==n));main(n)};
+document.querySelectorAll('#seg button').forEach(b=>b.onclick=()=>per(+b.dataset.n));
+const go=id=>{for(const i of['s7','s8'])document.getElementById(i).hidden=i!=id;document.getElementById('ctl').hidden=id!='s7';document.querySelectorAll('[data-go]').forEach(b=>b.dataset.go==id?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current'))};
+document.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>{go(b.dataset.go);history.replaceState(0,'','#'+b.dataset.go)});
+per(60);go(location.hash=='#s8'?'s8':'s7');
+</script>
+</body>
+</html>
