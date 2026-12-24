@@ -5,7 +5,7 @@ from dataclasses import replace
 from datetime import date, timedelta
 from pathlib import Path
 
-from . import account, cal
+from . import account, cal, us
 from .config import DATA_GO_PRICE_URLS, ConfigError, load_hours, redact
 from .dart import Dart
 from .data_go import DataGo
@@ -80,6 +80,11 @@ def run(settings, conn, today: date, http_kw: dict | None = None, out=print) -> 
                 check("한투 잔고", lambda: _balance(kis.balance()), "KIS_ACCOUNT가 이 앱키의 계좌인지 확인하세요")
             else:
                 out("· 한투 잔고: KIS_ACCOUNT가 없어 건너뜁니다")
+        if settings.kis_us_account:
+            check("한투 미국 주식", lambda: _us(Kis(settings.for_us(), **kw)),
+                  "KIS_US_ACCOUNT가 이 앱키의 계좌인지, 해외주식 거래를 신청했는지 확인하세요")
+        else:
+            out("· 한투 미국 주식: KIS_US_ACCOUNT가 없어 건너뜁니다")
         check("한투 종목 파일", lambda: kis.master("KOSPI")[:3] + kis.master("KOSDAQ")[:3])
     out(f"\n받은 응답: {folder}")
     out("모두 됩니다." if not failed else f"안 되는 것 {len(failed)}개: {', '.join(failed)}")
@@ -91,6 +96,15 @@ def _balance(raw: dict) -> dict:
     a = account.parse(raw)
     return {"holdings": len(a["holdings"]), "pages": raw["pages"], "fields": sorted(raw["summary"]),
             "diff": {c["item"]: c["diff"] for c in account.check(a)}}
+
+
+def _us(kis: Kis) -> dict:
+    """종목과 금액은 남기지 않는다. 계좌 종류마다 몇 종목이 왔는지, 소수점 수량이 왔는지만 적는다."""
+    raw = {k: kis.us_balance(code) for k, code in us.KINDS.items()}
+    rows = us.parse(raw)["rows"]
+    return {"holdings": {k: sum(r["kind"] == k for r in rows) for k in raw},
+            "fractional": sum(r["qty"] % 1 > 0 for r in rows), "won_cost": all(r["cost_krw"] for r in rows),
+            "fields": sorted({f for items in raw.values() for r in items for f in r})}
 
 
 def _some(rows: list) -> list:

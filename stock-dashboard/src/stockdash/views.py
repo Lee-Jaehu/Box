@@ -6,7 +6,7 @@ from datetime import date, datetime, time, timedelta
 
 import pandas as pd
 
-from . import account, cal, scorecard
+from . import account, cal, scorecard, us
 from .config import KST, ROOT
 from .costs import Costs
 from .prices import StaleData, adjust, load_prices
@@ -370,6 +370,9 @@ def todo(conn, now: datetime, acct: dict | None, stale: bool) -> list[dict]:
         if d["unexplained"]:
             add(f"{d['date']:%-m월 %-d일}에 모르는 돈 {d['unexplained']:+,}원", "입출금이면 stockdash cash-flow로 적어 주세요. "
                 "적기 전에는 수익률을 계산하지 않아요")
+    if (at := us.last_at(conn)) and now - at > us.STALE_AFTER:
+        add("미국 주식 잔고가 멈췄어요", f"{at.astimezone(KST):%-m월 %-d일 %H:%M} 뒤로 새 잔고가 없어요. "
+            "stockdash doctor로 확인해 주세요")
     last = last_day(conn)
     if last is None:
         add("저장한 시세가 없어요", "stockdash backfill로 과거 시세를 받아 주세요")

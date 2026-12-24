@@ -37,6 +37,10 @@ class Collector:
         return Kis(self.settings, now=self.now, **self._http_kw)
 
     @cached_property
+    def kis_us(self) -> Kis:
+        return Kis(self.settings.for_us(), now=self.now, **self._http_kw)
+
+    @cached_property
     def data_go(self) -> DataGo:
         return DataGo(self.settings, **self._http_kw)
 

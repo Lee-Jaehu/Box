@@ -13,7 +13,7 @@ from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from . import db, forecast_view, model_view, scorecard, views
+from . import db, forecast_view, model_view, scorecard, us, views
 from .config import KST, ROOT, Settings
 from .costs import load_costs
 
@@ -70,7 +70,7 @@ def create_app(settings: Settings, connect=None, dist=DIST) -> FastAPI:
     @app.get("/api/summary")
     def summary(c: Conn):
         return {"market": views.market(c), "account": views.holdings(c, costs), "performance": views.performance(c),
-                "signals": forecast_view.brief(c, clock(c)[0])}
+                "signals": forecast_view.brief(c, clock(c)[0]), "us": us.view(c)}
 
     @app.get("/api/signals")
     def signals(c: Conn, day: Annotated[date | None, Query(alias="date")] = None):
@@ -88,7 +88,7 @@ def create_app(settings: Settings, connect=None, dist=DIST) -> FastAPI:
     def positions(c: Conn):
         account = views.holdings(c, costs)
         exp = forecast_view.expected(c, clock(c)[0], [r["symbol"] for r in account["rows"]]) if account else {}
-        return {"account": account, "performance": views.performance(c), "expected": exp,
+        return {"account": account, "performance": views.performance(c), "expected": exp, "us": us.view(c),
                 "costs": {"fee": costs.fee, "tax": costs.tax, "slippage": costs.slippage}}
 
     @app.get("/api/symbols")

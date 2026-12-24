@@ -4,7 +4,7 @@ import logging
 import os
 import re
 import tomllib
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -45,6 +45,10 @@ class Settings:
     data_go_kr_key: str | None = field(default=None, repr=False)
     dart_key: str | None = field(default=None, repr=False)
     kis_account: str | None = field(default=None, repr=False)   # 12345678-01
+    kis_us_account: str | None = field(default=None, repr=False)      # 미국 주식(미니스탁) 계좌. 없으면 읽지 않는다
+    kis_us_app_key: str | None = field(default=None, repr=False)      # 미국 주식 계좌의 앱키가 따로 있을 때만
+    kis_us_app_secret: str | None = field(default=None, repr=False)
+    token_name: str = ""
     costs_file: Path = ROOT / "config" / "costs.toml"
     mail_host: str | None = None
     mail_port: int = 465
@@ -57,8 +61,11 @@ class Settings:
             raise ConfigError("KIS_ENV는 real 또는 demo여야 합니다")
         if self.data_go_version not in DATA_GO_PRICE_URLS:
             raise ConfigError("DATA_GO_KR_VERSION은 V3 또는 V2여야 합니다")
-        if self.kis_account and not re.fullmatch(r"\d{8}-?\d{2}", self.kis_account):
-            raise ConfigError("KIS_ACCOUNT는 12345678-01 모양이어야 합니다")
+        for name in ("kis_account", "kis_us_account"):
+            if (v := getattr(self, name)) and not re.fullmatch(r"\d{8}-?\d{2}", v):
+                raise ConfigError(f"{name.upper()}는 12345678-01 모양이어야 합니다")
+        if bool(self.kis_us_app_key) != bool(self.kis_us_app_secret):
+            raise ConfigError("KIS_US_APP_KEY와 KIS_US_APP_SECRET은 함께 넣어야 합니다")
 
     def need(self, name: str) -> str:
         value = getattr(self, name)
@@ -66,14 +73,24 @@ class Settings:
             raise ConfigError(f"{name.upper()} 설정이 없습니다. README의 '키 넣기'를 봐 주세요")
         return value
 
+    def for_us(self) -> "Settings":
+        """미국 주식 잔고를 읽는 설정. 미니스탁은 실전 계좌에만 있으므로 언제나 실전 주소를 쓴다."""
+        if self.kis_us_app_key:
+            return replace(self, kis_env="real", kis_account=self.kis_us_account, kis_app_key=self.kis_us_app_key,
+                           kis_app_secret=self.kis_us_app_secret, token_name="us")
+        if self.kis_env != "real":
+            raise ConfigError("미국 주식은 실전 앱키로만 읽습니다. KIS_US_APP_KEY와 KIS_US_APP_SECRET을 넣으세요")
+        return replace(self, kis_account=self.kis_us_account)
+
     @property
     def mail_ready(self) -> bool:
         return bool(self.mail_host and self.mail_user and self.mail_password)
 
     @property
     def secrets(self) -> list[str]:
-        account = [self.kis_account, self.kis_account[:8]] if self.kis_account else []
+        account = [t for a in (self.kis_account, self.kis_us_account) if a for t in (a, a.replace("-", ""), a[:8])]
         return [s for s in (self.kis_app_key, self.kis_app_secret, self.data_go_kr_key, self.dart_key, *account,
+                            self.kis_us_app_key, self.kis_us_app_secret,
                             self.mail_password, self.mail_user, self.mail_to) if s]
 
 
@@ -89,6 +106,9 @@ def load_settings() -> Settings:
         data_go_kr_key=_secret("DATA_GO_KR_KEY"),
         dart_key=_secret("DART_KEY"),
         kis_account=_secret("KIS_ACCOUNT"),
+        kis_us_account=_secret("KIS_US_ACCOUNT"),
+        kis_us_app_key=_secret("KIS_US_APP_KEY"),
+        kis_us_app_secret=_secret("KIS_US_APP_SECRET"),
         costs_file=Path(os.environ.get("STOCKDASH_COSTS_FILE", ROOT / "config" / "costs.toml")),
         mail_host=os.environ.get("MAIL_HOST", "").strip() or None,
         mail_port=int(os.environ.get("MAIL_PORT", "465")),

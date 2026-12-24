@@ -60,6 +60,9 @@ class FakeServers:
         self.cash = 1_000_000
         self.traded = (0, 0)                            # 오늘 산 금액, 판 금액
         self.quotes: dict[str, tuple[int, int]] = {}    # symbol -> (현재가, 기준가)
+        self.us: list[dict] = []                        # 미국 주식. hold_us()로 넣는다
+        self.us_account = ACCOUNT
+        self.us_page = 0
 
     def add(self, symbol, name, market, start, end, price=10_000):
         self.info[symbol] = (name, market)
@@ -69,6 +72,21 @@ class FakeServers:
         self.held.append({"pdno": symbol, "prdt_name": name, "hldg_qty": str(qty), "pchs_avg_pric": f"{avg:.4f}",
                           "pchs_amt": str(qty * avg), "prpr": str(price), "evlu_amt": str(qty * price),
                           "evlu_pfls_amt": str(qty * (price - avg)), "thdt_buyqty": str(bought_today)})
+
+    def hold_us(self, symbol, qty, avg, price, kind="02", rate=1400, bought_rate=1300):
+        self.us.append({"kind": kind, "row": {
+            "pdno": symbol, "prdt_name": f"가상 {symbol}", "ccld_qty_smtl1": f"{qty:.8f}", "cblc_qty13": f"{qty:.8f}",
+            "ovrs_now_pric1": f"{price:.4f}", "avg_unpr3": f"{avg:.4f}", "frcr_pchs_amt": f"{qty * avg:.6f}",
+            "frcr_evlu_amt2": f"{qty * price:.6f}", "bass_exrt": f"{rate:.4f}", "buy_crcy_cd": "USD",
+            "pchs_rmnd_wcrc_amt": f"{qty * avg * bought_rate:.0f}"}})
+
+    def us_balance(self, q, req):
+        """연속조회 키가 없는 주소라, 이어 보기 표시만으로 다음 쪽을 준다."""
+        assert q["CANO"] + "-" + q["ACNT_PRDT_CD"] == self.us_account and req.headers["tr_id"] == "CTRP6504R"
+        self.us_page = self.us_page + 1 if req.headers["tr_cont"] == "N" else 0
+        rows = [h["row"] for h in self.us if h["kind"] == q["INQR_DVSN_CD"]]
+        a = self.us_page * 2
+        return {"output1": rows[a:a + 2], "output2": [], "output3": {}}, a + 2 < len(rows)
 
     def balance(self, q, req):
         assert q["CANO"] + "-" + q["ACNT_PRDT_CD"] == ACCOUNT
@@ -155,6 +173,9 @@ class FakeServers:
             return httpx.Response(200, json={**ok, "output1": {}, "output2": out[:100] or [{}]})
         if name == "inquire-balance":
             body, more = self.balance(q, req)
+            return httpx.Response(200, json={**ok, **body}, headers={"tr_cont": "M" if more else "D"})
+        if name == "inquire-present-balance":
+            body, more = self.us_balance(q, req)
             return httpx.Response(200, json={**ok, **body}, headers={"tr_cont": "M" if more else "D"})
         if name == "intstock-multprice":
             out = []

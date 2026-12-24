@@ -4,6 +4,7 @@ import { md, mdk, pct, signed, tone, won } from './format'
 import { nowTag } from './Signals'
 import { Term } from './terms'
 import { Card, Kpi, Table, Tag } from './ui'
+import { UsLine } from './Us'
 
 const MOOD = { bull: 'r', bear: 'b', flat: '' } as const
 
@@ -46,6 +47,8 @@ export function Home({ data, state }: { data: Summary; state: State }) {
         {a.net_pct !== null && <Tag kind={a.net > 0 ? 'r' : a.net < 0 ? 'b' : ''}>{pct(a.net_pct)}</Tag>}</Kpi>
       <Kpi label="현금" value={`${won(a.cash)}원`}><Tag>전체의 {a.total ? (a.cash / a.total * 100).toFixed(1) : 0}%</Tag></Kpi>
     </div></section>}
+
+    {data.us && <UsLine us={data.us} total={a?.total ?? null} />}
 
     {state.todo.length > 0 ? <Card title={`확인할 것 ${state.todo.length}건`}>
       <ul className="todo">{state.todo.map((t, i) => <li key={i}><b>{t.title}</b><span>{t.text}</span></li>)}</ul>

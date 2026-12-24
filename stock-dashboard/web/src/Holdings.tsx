@@ -4,12 +4,13 @@ import { eok, md, mdk, pct, signed, tone, won } from './format'
 import { dayWord } from './Home'
 import { Term, useWord } from './terms'
 import { Card, Kpi, Row, Table, Tag } from './ui'
+import { UsStocks } from './Us'
 
 const rate = (v: number) => `${+(v * 100).toFixed(3)}%`
 
 export function Holdings({ data, state }: { data: Positions; state: State }) {
-  const { account: a, performance: p, costs, expected } = data
-  if (!a) return <section className="card"><p className="empty">아직 받은 잔고가 없어요. stockdash watch를 켜면 여기에 나와요.</p></section>
+  const { account: a, performance: p, costs, expected, us } = data
+  if (!a) return <><section className="card"><p className="empty">아직 받은 국내 잔고가 없어요. stockdash watch를 켜면 여기에 나와요.</p></section>{us && <UsStocks us={us} />}</>
   const day = dayWord(state, a.at)
   // 오늘 지금 값은 마감 기록에 아직 없으므로 끝에 붙인다
   const now = { d: a.at.slice(0, 10), v: a.total }
@@ -43,6 +44,7 @@ export function Holdings({ data, state }: { data: Positions; state: State }) {
         <div className="split" role="img" aria-label={`주식 ${eok(a.stock)}, 현금 ${eok(a.cash)}`}><i style={{ width: `${share}%` }} /></div>
       </Card>
     </div>
+    {us && <UsStocks us={us} />}
   </>
 }
 

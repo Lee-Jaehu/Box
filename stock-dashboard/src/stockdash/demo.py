@@ -6,7 +6,7 @@ from datetime import date, datetime, time, timedelta
 
 from psycopg.types.json import Jsonb
 
-from . import account, cal, db
+from . import account, cal, db, us
 from .config import KST, Settings, load_hours
 from .jobs import Collector, breadth_of
 from .watch import save_quotes
@@ -22,6 +22,9 @@ CLOSED = {date(2025, 10, 3), date(2025, 10, 6), date(2025, 10, 7), date(2025, 10
           date(2027, 2, 8), date(2027, 2, 9), date(2027, 3, 1)}
 # 이름, 어제 종가, 오늘 등락, 수량, 평단
 HELD = [("D", 8570, -50, 118, 8430), ("C", 23350, -250, 41, 23950), ("B", 53200, 200, 19, 51900)]
+# 미국 주식. 이름, 구분, 수량, 산 가격(달러), 지금 가격, 산 때의 환율. 환율과 가격은 모두 지어낸 값이다
+US_HELD = [("A", "MINI", 1.284173, 212.40, 241.85, 1391.0), ("B", "MINI", 0.602911, 428.10, 402.36, 1452.0),
+           ("C", "MINI", 3.018264, 58.72, 60.05, 1437.0), ("D", "STOCK", 2, 131.50, 139.20, 1405.0)]
 CASH = 2_077_940
 SEED = 5_000_000
 
@@ -109,6 +112,7 @@ def fill(conn, settings: Settings) -> None:
             db.save_disclosures(conn, [{"rcept_no": f"{day:%Y%m%d}{n:06}", "symbol": code(i), "corp_code": f"{i:08}",
                                         "report_nm": title, "rcept_dt": day, "usable_from": cal.next_open(conn, day)}])
         _account(conn, rng, days)
+        _us(conn, random.Random(11))
         _model(conn)
         _forecasts(conn, settings, [d for d in days if d.year == 2027] + [TODAY])
         for d in days[-60:]:
@@ -151,6 +155,24 @@ def _account(conn, rng, days) -> None:
         before = cash
         a = {**snapshot([], cash, max(0, -move), max(0, move)), "total": total, "stock": total - cash}
         account.save_day(conn, d, a, datetime.combine(d, time(15, 41), KST))
+
+
+def _us(conn, rng) -> None:
+    """미국 주식 40일. 종목을 하나씩 사 모은 것처럼 만든다. 저장은 진짜 코드가 한다."""
+    at = NOW.replace(hour=8, minute=47)
+    ats = [t for i in range(56, -1, -1) if us.day_of(t := at - timedelta(days=i)) == t.astimezone(us.NEW_YORK).date()]
+    for n, t in enumerate(ats):
+        left = 1 - n / (len(ats) - 1)      # 처음 1, 마지막 0
+        rate = 1418.0 + 26 * math.sin(5 * left) * left
+        rows = []
+        for i, (name, kind, qty, buy, price, bought) in enumerate(US_HELD):
+            if n < i * 9:
+                continue
+            p = round(price + (buy - price) * left + price * rng.gauss(0, 0.012) * (n < len(ats) - 1), 2)
+            rows.append({"pdno": f"DEMO{name}", "prdt_name": f"가상 미국 {name}", "ccld_qty_smtl1": str(qty), "buy_crcy_cd": "USD",
+                         "ovrs_now_pric1": str(p), "bass_exrt": f"{rate:.2f}", "frcr_evlu_amt2": f"{qty * p:.6f}",
+                         "frcr_pchs_amt": f"{qty * buy:.6f}", "pchs_rmnd_wcrc_amt": f"{qty * buy * bought:.0f}", "kind": kind})
+        us.save(conn, us.parse({k: [r for r in rows if r["kind"] == k] for k in us.KINDS}), t)
 
 
 def _model(conn) -> None:

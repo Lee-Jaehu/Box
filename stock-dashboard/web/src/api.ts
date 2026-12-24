@@ -14,7 +14,11 @@ export type Performance = { days: number; from: string | null; seed: number | nu
 export type Market = { as_of: string | null; mood: string | null; align: string | null; above: number | null
   surge: number | null; plunge: number | null
   rows: { d: string; c: number; ma20: number | null; above: number | null }[] }
-export type Summary = { market: Market; account: Account | null; performance: Performance; signals: Brief | null }
+export type Summary = { market: Market; account: Account | null; performance: Performance; signals: Brief | null; us: Us | null }
+export type Us = { at: string; value_krw: number; value: number; pnl_krw: number | null; pct: number | null; pct_krw: number | null; rate: number | null
+  rows: { symbol: string; name: string; kind: 'MINI' | 'STOCK'; qty: number; price: number; avg: number; value: number; value_krw: number
+    pnl_krw: number | null; pct: number | null; pct_krw: number | null }[]
+  days: { d: string; value: number; cost: number | null }[] }
 
 export type Signal = { symbol: string; name: string; close: number | null; cap: number | null; prob: number; exp: number; rank: number
   candidate: boolean; status: 'ok' | 'over' | 'out'; reason: string | null; price: number | null; change: number | null
@@ -40,7 +44,7 @@ export type Forecast = { status: 'NONE' | 'MISSING' | 'OUT' | 'OK'; why: string 
   prob: number | null; base: number | null; exp: number | null; rank: number | null; total: number | null; candidate: boolean; cap: number | null
   path: Range[]; range_kind: 'MODEL' | 'SIMPLE' | null; reasons: { label: string; gain: number }[]; rest: number | null
   past: { d: string; from: string; low: number; high: number; real: number; inside: boolean }[]; past_need: number }
-export type Positions = { account: Account | null; performance: Performance; expected: { [symbol: string]: number }
+export type Positions = { account: Account | null; performance: Performance; expected: { [symbol: string]: number }; us: Us | null
   costs: { fee: number; tax: number; slippage: number } }
 export type Event = { d: string; kind: string; text: string; url: string | null }
 export type StockChart = { symbol: string; name: string; as_of: string | null; bars: Bar[]; labels: string[]

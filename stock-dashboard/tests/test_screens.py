@@ -394,6 +394,8 @@ def test_init_db_twice_and_upgrade(conn):
     conn.execute("DROP FUNCTION forbid_after_lock, digest_guard CASCADE")
     conn.execute("DROP TRIGGER no_delete ON prediction_digest; DROP TRIGGER no_truncate ON prediction_digest")
     assert db.init_schema(conn) == ["004_observe.sql"]
+    conn.execute("DROP TABLE us_daily")
+    assert db.init_schema(conn) == ["005_us.sql"]
 
 
 def test_model_page_before_any_trial(client, conn):

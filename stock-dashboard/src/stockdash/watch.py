@@ -4,8 +4,8 @@ import logging
 import time
 from datetime import timedelta
 
-from . import account, cal, db
-from .config import redact
+from . import account, cal, db, us
+from .config import ConfigError, redact
 from .http import ApiError
 from .jobs import Collector
 
@@ -15,6 +15,7 @@ INTERVAL = 10                          # 초
 WATCH_FOR = timedelta(minutes=2)       # 화면이 이 시간 안에 찾은 종목만 묻는다
 AROUND = timedelta(minutes=10)         # 개장 앞뒤로 더 도는 시간
 ALERT_AFTER = 6                        # 연달아 실패하면 알린다
+US_EVERY = timedelta(minutes=10)       # 미국 주식 잔고를 받는 간격
 
 
 def save_quotes(conn, rows: list[dict], day, at) -> None:
@@ -31,6 +32,7 @@ def save_quotes(conn, rows: list[dict], day, at) -> None:
 class Watcher:
     def __init__(self, collector: Collector):
         self.c, self.conn, self.failures = collector, collector.conn, 0
+        self.us_tried, self.us_failures = None, 0
 
     def tick(self) -> str:
         """한 번 돌고 무엇을 했는지 돌려준다."""
@@ -64,6 +66,26 @@ class Watcher:
     def _closed(self, day) -> bool:
         return self.conn.execute("SELECT 1 FROM account_daily WHERE trade_date = %s", (day,)).fetchone() is not None
 
+    def us(self, session: bool) -> bool:
+        """미국 주식 잔고. 실패해도 국내 잔고를 막지 않고, 국장이 열린 동안에는 처음 한 번만 받는다."""
+        now = self.c.now()
+        if not self.c.settings.kis_us_account or (self.us_tried and now - self.us_tried < US_EVERY):
+            return False
+        if session and us.last_at(self.conn):
+            return False
+        self.us_tried = now
+        try:
+            us.save(self.conn, us.parse({k: self.c.kis_us.us_balance(code) for k, code in us.KINDS.items()}), now)
+        except (ApiError, ConfigError, KeyError) as e:
+            self.us_failures += 1
+            text = redact(f"{type(e).__name__}: {e}", self.c.settings.secrets)
+            log.error("미국 주식 잔고 %s번째 실패: %s", self.us_failures, text)
+            if self.us_failures == ALERT_AFTER:
+                db.alert(self.conn, "ACTION", f"미국 주식 잔고를 받지 못하고 있습니다: {text[:200]}")
+            return False
+        self.us_failures = 0
+        return True
+
     def step(self) -> int:
         """tick을 한 번 하고 다음까지 쉴 시간(초)을 돌려준다. 실패가 이어지면 간격을 늘린다."""
         try:
@@ -76,6 +98,7 @@ class Watcher:
                 db.alert(self.conn, "ACTION", f"잔고와 현재가를 받지 못하고 있습니다: {text[:200]}")
             return min(INTERVAL * 2 ** min(self.failures - 1, 5), 300)
         self.failures = 0
+        self.us(session=did == "장중")
         return INTERVAL if did == "장중" else 30
 
     def run(self) -> None:

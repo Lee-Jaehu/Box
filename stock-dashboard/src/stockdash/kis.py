@@ -13,8 +13,9 @@ from .http import ApiError, Http, check_status
 from .parse import to_date, to_int, to_num, ymd
 
 READ_ONLY = ("/uapi/domestic-stock/v1/quotations/", "/uapi/domestic-stock/v1/ksdinfo/")
-# trading/ 아래에는 주문도 있다. 잔고 조회 주소 하나만 글자 그대로 허용한다
+# trading/ 아래에는 주문도 있다. 잔고 조회 주소 두 개만 글자 그대로 허용한다
 BALANCE = "/uapi/domestic-stock/v1/trading/inquire-balance"
+US_BALANCE = "/uapi/overseas-stock/v1/trading/inquire-present-balance"
 INDEX_CODES = {"KOSPI": "0001", "KOSDAQ": "1001"}
 MASTER_URL = "https://new.real.download.dws.co.kr/common/master/{}_code.mst.zip"
 MAX_PAGES = 50
@@ -62,7 +63,7 @@ class Kis:
     def __init__(self, settings: Settings, *, now=lambda: datetime.now(KST), **http_kw):
         self._s, self._now, self._http_kw = settings, now, http_kw
         self._key, self._secret = settings.need("kis_app_key"), settings.need("kis_app_secret")
-        self._token_file = settings.state_dir / f"kis_token_{settings.kis_env}.json"
+        self._token_file = settings.state_dir / f"kis_token_{settings.token_name or settings.kis_env}.json"
         self.http = Http(KIS_BASE[settings.kis_env], per_second=10 if settings.kis_env == "real" else 2,
                          timeout=5, secrets=settings.secrets, **http_kw)
 
@@ -86,7 +87,7 @@ class Kis:
 
     # ───────────── 공통 호출 ─────────────
     def call(self, path: str, tr_id: str, params: dict, tr_cont: str = "") -> tuple[dict, str]:
-        if not path.startswith(READ_ONLY) and path != BALANCE:
+        if not path.startswith(READ_ONLY) and path not in (BALANCE, US_BALANCE):
             raise ApiError("FORBIDDEN", f"조회 주소가 아닙니다: {path}")
         for renewed in (False, True):
             headers = {"authorization": f"Bearer {self.token(renew=renewed)}", "appkey": self._key,
@@ -190,6 +191,26 @@ class Kis:
                 return {"holdings": rows, "summary": summary, "pages": page_no}
             fk, nk, cont = body.get("ctx_area_fk100", ""), body.get("ctx_area_nk100", ""), "N"
         raise ApiError("PAGING", f"잔고가 {MAX_PAGES}쪽을 넘습니다")
+
+    def us_balance(self, kind: str) -> list[dict]:
+        """미국 주식 잔고 원본. kind는 01 일반 해외주식, 02 미니스탁이다.
+
+        해외주식 잔고(TTTS3012R)로는 미니스탁이 나오지 않아 체결기준현재잔고를 쓴다. 금액은 달러(02)로 받는다.
+        """
+        account = self._s.need("kis_account").replace("-", "")
+        rows, last, cont = [], None, ""
+        for _ in range(MAX_PAGES):
+            body, more = self.call(US_BALANCE, "CTRP6504R", {
+                "CANO": account[:8], "ACNT_PRDT_CD": account[8:], "WCRC_FRCR_DVSN_CD": "02", "NATN_CD": "840",
+                "TR_MKET_CD": "00", "INQR_DVSN_CD": kind}, cont)
+            page = body.get("output1") or []
+            if page and page == last:
+                raise ApiError("PAGING", "미국 주식 잔고 연속조회가 같은 쪽을 되풀이합니다")
+            rows, last = rows + page, page
+            if more not in ("M", "F"):
+                return rows
+            cont = "N"
+        raise ApiError("PAGING", f"미국 주식 잔고가 {MAX_PAGES}쪽을 넘습니다")
 
     def quotes(self, symbols: list[str]) -> list[dict]:
         """여러 종목의 현재가. 한 번에 30종목까지 묻는다."""
