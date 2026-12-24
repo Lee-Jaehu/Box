@@ -15,7 +15,7 @@ export function Stock({ symbol, us, days, state }: { symbol: string | null; us: 
   const first = usePoll<Found[]>(symbol || us ? null : '/api/symbols', 60)
   const pick = us ? { symbol: us, us: true } : symbol ? { symbol, us: false } : first.data?.[0]
   if (pick?.us) return <UsStock key={pick.symbol} symbol={pick.symbol} days={days} />
-  return <Domestic code={pick?.symbol ?? null} none={!pick && !!first.data} days={days} state={state} />
+  return <>{first.error && <p role="alert">{first.error}</p>}<Domestic code={pick?.symbol ?? null} none={!pick && !!first.data} days={days} state={state} /></>
 }
 
 function Domestic({ code, none, days, state }: { code: string | null; none: boolean; days: number; state: State }) {
@@ -24,11 +24,13 @@ function Domestic({ code, none, days, state }: { code: string | null; none: bool
   const c = chart.data
   return <>
     <div className="pick"><Search name={c?.name ?? ''} /></div>
+    <Pins chart={c} us={false} />
     {none && <section className="card"><p className="empty">위에서 종목을 찾아 주세요.</p></section>}
     {chart.error && !c && <section className="card"><p className="empty">{chart.error}</p></section>}
     {chart.error && c && <p className="warnbar" role="alert">{chart.error}. 아래는 마지막으로 받은 자료예요.</p>}
     {c && <Detail c={c} days={days} state={state} />}
     <div className="g2">
+      {market.error && <p role="alert" className="warnbar">시장 자료 갱신 실패. {market.error}</p>}
       {market.data && <MarketCard m={market.data} />}
       {c && <Events c={c} days={days} />}
     </div>
@@ -43,12 +45,12 @@ function Detail({ c, days, state }: { c: StockChart; days: number; state: State 
   const place = c.range52 && p ? (p.price - c.range52.low) / (c.range52.high - c.range52.low || 1) * 100 : null
   return <>
     <section className="card"><div className="kpi">
-      <Kpi label={p ? (today && c.quote_at ? `지금 가격, ${hm(c.quote_at)}` : `${mdk(p.day)} 종가`) : '가격'} value={p ? `${won(p.price)}원` : '−'}>
+      <Kpi label={p ? (today && c.quote_at ? `최근 시세, ${hm(c.quote_at)}` : `${mdk(p.day)} 종가`) : '가격'} value={p ? `${won(p.price)}원` : '−'}>
         {p && <Tag kind={p.diff > 0 ? 'r' : p.diff < 0 ? 'b' : ''}>{p.diff > 0 ? '▲ ' : p.diff < 0 ? '▼ ' : ''}{won(Math.abs(p.diff))}원 ({pct(p.change)})</Tag>}</Kpi>
       <Kpi label="최근 20거래일" value={c.ret20 === null ? '−' : pct(c.ret20, 1)} tone={tone(c.ret20)}>
         <Tag>{diff20 === null ? '견줄 코스피 자료가 없어요' : `코스피보다 ${pct(diff20, 1).replace('%', '%p')}`}</Tag></Kpi>
       {ok && <>
-        <Kpi label={end?.d ? `${mdk(end.d)} 종가 예측 범위` : '5거래일째 예측 범위'} value={end ? `${won(end.q10)}~${won(end.q90)}원` : '−'}><Tag>{f.range_kind === 'SIMPLE' ? '과거 변동폭으로 그린 범위' : '10번 중 8번은 이 안'}</Tag></Kpi>
+        <Kpi label={end?.d ? `${mdk(end.d)} 종가 예측 범위` : '5거래일째 예측 범위'} value={end ? `${won(end.q10)}~${won(end.q90)}원` : '−'}><Tag>{f.range_kind === 'SIMPLE' ? '과거 변동폭으로 그린 범위' : '모델이 예상한 가운데 80% 범위 · 실제 결과는 벗어날 수 있어요'}</Tag></Kpi>
         <Kpi label="비용을 넘길 확률" value={`${(f.prob! * 100).toFixed(1)}%`}><Tag>평소 {(f.base! * 100).toFixed(1)}%, {f.total!.toLocaleString('ko-KR')}종목 중 {f.rank!.toLocaleString('ko-KR')}번째</Tag></Kpi>
       </>}
       {!ok && <><Kpi label={c.range52 && c.range52.days >= 240 ? '1년 가격 범위' : `${c.range52?.days ?? 0}거래일 가격 범위`} value={c.range52 ? `${won(c.range52.low)}~${won(c.range52.high)}원` : '−'}>
@@ -69,6 +71,10 @@ function Detail({ c, days, state }: { c: StockChart; days: number; state: State 
 /** 일봉 차트와 용어. 국내와 미국이 함께 쓴다 */
 function Trend({ c, days, today, money, avg, empty = '이 종목의 일봉이 없어요.', children }:
   { c: StockChart; days: number; today: boolean; money: Money; avg?: number | null; empty?: string; children: ReactNode }) {
+  const [showMA, setMA] = useState(() => {
+    try { return localStorage.getItem('stockdash.ma') !== 'off' } catch { return true }
+  })
+  const display = showMA ? c : { ...c, crosses: [], bars: c.bars.map(b => ({ ...b, ma20: null, ma60: null })) }
   const f = c.forecast, p = c.price, has = (id: string) => c.labels.includes(id)
   return (
     <Card title="가격 추세" sub={`최근 ${PERIODS.find(([n]) => n === days)?.[1]}`}>
@@ -82,8 +88,12 @@ function Trend({ c, days, today, money, avg, empty = '이 종목의 일봉이 �
         {c.bars.length > 1 && <span className="sub">{c.ma20 === null ? '20거래일이 모이면 평균을 보여드려요' : `20일 평균 ${money.full(c.ma20)}${c.ma60 === null ? '' : `, 60일 평균 ${money.full(c.ma60)}`}. ${mdk(c.as_of!)} 종가 기준이에요`}</span>}
       </div>
       {c.bars.length > 1 ? <>
-        <PriceLegend f={f} bars={c.bars} avg={avg} money={money} />
-        <PriceChart data={c} avg={avg} money={money} />
+        <label><input type="checkbox" checked={showMA} onChange={e => {
+          setMA(e.target.checked)
+          try { localStorage.setItem('stockdash.ma', e.target.checked ? 'on' : 'off') } catch { /* 현재 화면만 */ }
+        }} /> 20일·60일 이동평균선 표시</label>
+        <PriceLegend showMA={showMA} f={f} bars={c.bars} avg={avg} money={money} />
+        <PriceChart data={display} avg={avg} money={money} />
         <p className="note">{children}</p>
         <Table title="최근 20일 숫자로 보기" head={['날짜', '시가', '고가', '저가', '종가', '거래량']} rows={c.bars.slice(-20).reverse().map(b =>
           [md(b.d) + (b.live ? ' 지금' : ''), ...[b.o, b.h, b.l].map(v => v === null ? '−' : money.axis(v)), money.axis(b.c), won(b.v)])} />
@@ -98,6 +108,7 @@ function UsStock({ symbol, days }: { symbol: string; days: number }) {
   const p = c?.price, own = c?.own, r = c?.range52
   return <>
     <div className="pick"><Search name={c?.name ?? ''} /></div>
+    <Pins chart={c} us />
     {error && !c && <section className="card"><p className="empty">{error}</p></section>}
     {error && c && <p className="warnbar" role="alert">{error}. 아래는 마지막으로 받은 자료예요.</p>}
     {c && c.at && (c.late || !own) && <p className="warnbar" role="status">{own ? '일봉을 새로 받지 못하고 있어요' : '지금은 보유하지 않아 새로 받지 않아요'}. 아래는 {mdk(c.at)} {hm(c.at)}에 받은 자료예요.</p>}
@@ -163,14 +174,14 @@ function Search({ name }: { name: string }) {
     }, 150)
     return () => { stop.abort(); window.clearTimeout(t) }
   }, [text, open])
-  const go = (f: Found | undefined) => { if (f) { location.hash = f.us ? usLink(f.symbol) : `#/stock/${f.symbol}`; setText(''); setOpen(false); (document.activeElement as HTMLElement | null)?.blur() } }
+  const go = (f: Found | undefined) => { if (f) { location.hash = f.us ? usLink(f.symbol) : `#/stock/${f.symbol}`; setFound([]); setText(''); setOpen(false); (document.activeElement as HTMLElement | null)?.blur() } }
   return <div className="search">
     <label htmlFor={id}>종목 찾기</label>
     <input id={id} role="combobox" aria-expanded={open} aria-controls={`${id}l`} aria-activedescendant={open && found[at] ? `${id}${at}` : undefined}
       autoComplete="off" value={text} placeholder={name ? `${name} 보는 중` : '이름, 코드, 줄임말'} onFocus={() => setOpen(true)} onBlur={() => setOpen(false)}
-      onChange={e => { setText(e.target.value); setOpen(true) }} onKeyDown={e => {
+      onChange={e => { setFound([]); setFailed(false); setAt(0); setText(e.target.value); setOpen(true) }} onKeyDown={e => {
         if (e.nativeEvent.isComposing) return
-        if (e.key === 'ArrowDown') { e.preventDefault(); setAt(Math.min(found.length - 1, at + 1)) }
+        if (e.key === 'ArrowDown') { e.preventDefault(); setAt(Math.max(0, Math.min(found.length - 1, at + 1))) }
         else if (e.key === 'ArrowUp') { e.preventDefault(); setAt(Math.max(0, at - 1)) }
         else if (e.key === 'Enter') go(found[at])
         else if (e.key === 'Escape') setOpen(false)
@@ -181,4 +192,51 @@ function Search({ name }: { name: string }) {
       {!found.length && <li className="none">{failed ? '종목을 찾지 못했어요. 서버를 확인해 주세요' : text ? `'${text}'${josa(text, '과', '와')} 맞는 종목이 없어요` : '이름을 적어 주세요. 삼전, 하닉 같은 줄임말도 돼요'}</li>}
     </ul>}
   </div>
+}
+
+type Pin = { name: string; symbol: string; us: boolean }
+const pinKey = 'stockdash.pins.1'
+const href = (p: Pin) => p.us ? usLink(p.symbol) : '#/stock/' + p.symbol
+
+function readPins(): Pin[] {
+  try {
+    const rows = JSON.parse(localStorage.getItem(pinKey) ?? '[]')
+    return Array.isArray(rows) ? rows.filter(p => typeof p?.us === 'boolean' &&
+      typeof p.name === 'string' && typeof p.symbol === 'string' &&
+      (p.us ? /^[A-Z0-9./-]{1,16}$/ : /^[A-Z0-9]{6}$/).test(p.symbol)) : []
+  } catch { return [] }
+}
+
+function Pins({ chart, us }: { chart: StockChart | null; us: boolean }) {
+  const [pins, setPins] = useState(readPins)
+  const [failed, setFailed] = useState(false)
+  const current = chart && { name: chart.name, symbol: chart.symbol, us }
+  const active = current && pins.some(p => href(p) === href(current))
+  function save(rows: Pin[]) {
+    try {
+      localStorage.setItem(pinKey, JSON.stringify(rows))
+      setPins(rows)
+      setFailed(false)
+    } catch { setFailed(true) }
+  }
+  return <section className="card" aria-label="관심종목">
+    <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
+      <b>관심종목</b>
+      {current && <button className="lk" aria-pressed={!!active}
+        onClick={() => save(active ? pins.filter(p => href(p) !== href(current)) : [current, ...pins])}>
+        {active ? '★' : '☆'} {current.name} {active ? '해제' : '추가'}</button>}
+      <small>이 브라우저에만 저장</small>
+    </div>
+    {failed && <p role="alert">저장하지 못했습니다. 브라우저 저장 설정을 확인하세요.</p>}
+    {!!pins.length && <div style={{ display: 'flex', gap: 16, overflowX: 'auto' }}>
+      {pins.map((p, i) => <span key={href(p)} style={{ whiteSpace: 'nowrap', lineHeight: '44px' }}>
+        <a href={href(p)} aria-current={current && href(p) === href(current) ? 'page' : undefined}>
+          {p.name} ({p.us ? '미국' : '국내'} {p.symbol})</a>
+        {i > 0 && <button className="lk" aria-label={p.name + ' 맨 앞으로'} onClick={() =>
+          save([p, ...pins.filter(x => x !== p)])}> ↑ </button>}
+        <button className="lk" aria-label={p.name + ' 삭제'} onClick={() =>
+          save(pins.filter(x => x !== p))}> 삭제</button>
+      </span>)}
+    </div>}
+  </section>
 }
