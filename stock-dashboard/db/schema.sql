@@ -38,29 +38,56 @@ CREATE TABLE stage_history (            -- 현재 단계 = 버전별 마지막 �
 );
 
 -- ───────────── 2. 원본 데이터 ─────────────
+CREATE TABLE security_master (          -- 증권사 종목 파일을 받은 날마다 통째로 저장한다
+  as_of        date NOT NULL,
+  symbol       text NOT NULL,
+  isin         text NOT NULL,
+  name         text NOT NULL,
+  market       text NOT NULL CHECK (market IN ('KOSPI','KOSDAQ')),
+  group_code   text NOT NULL,           -- ST 주권, RT 리츠, EF ETF, FS 외국주권 등
+  is_spac      boolean NOT NULL,
+  is_preferred boolean NOT NULL,
+  is_halted    boolean NOT NULL,        -- 거래정지
+  is_delisting boolean NOT NULL,        -- 정리매매
+  is_managed   boolean NOT NULL,        -- 관리종목
+  warn_code    text NOT NULL,           -- 00 없음, 01 주의, 02 경고, 03 위험
+  overheat_code text NOT NULL,          -- 단기과열. 0 없음, 1 지정예고, 2 지정, 3 연장
+  listed_on    date,
+  received_at  timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (as_of, symbol)
+);
+
 CREATE TABLE price_raw (
   id           bigserial PRIMARY KEY,
   source       text NOT NULL CHECK (source IN ('DATA_GO_KR','KIS')),
   trade_date   date NOT NULL,
   symbol       text NOT NULL,
+  name         text,                    -- 그날의 종목명. 과거의 스팩·리츠를 가리는 데 쓴다
   market       text CHECK (market IN ('KOSPI','KOSDAQ')),
   open         numeric, high numeric, low numeric,
   close        numeric NOT NULL,
   diff         numeric,                 -- 전일 대비 (vs / prdy_vrss)
   volume       bigint, value bigint,
   shares       bigint,                  -- 상장주식수
+  ex_code      text,                    -- 락 구분 (KIS만). 00 없음, 01 권리락, 02 배당락 등
+  revision     int NOT NULL DEFAULT 1,  -- 값이 정정되면 번호를 올려 새 행을 넣는다
   received_at  timestamptz NOT NULL DEFAULT now(),
   payload_hash text NOT NULL,
-  UNIQUE (source, trade_date, symbol, payload_hash)   -- 정정되면 새 행
+  UNIQUE (source, trade_date, symbol, revision)
 );
-CREATE INDEX ON price_raw (symbol, trade_date DESC, received_at DESC);
+CREATE INDEX ON price_raw (symbol, trade_date DESC, revision DESC);
+
+CREATE VIEW price_latest AS             -- 출처와 날짜마다 가장 최근에 받은 값
+  SELECT DISTINCT ON (source, trade_date, symbol) *
+  FROM price_raw ORDER BY source, trade_date, symbol, revision DESC;
 
 CREATE TABLE index_raw (
   source text NOT NULL, trade_date date NOT NULL, index_code text NOT NULL,
   open numeric, close numeric NOT NULL,
+  revision int NOT NULL DEFAULT 1,
   received_at timestamptz NOT NULL DEFAULT now(),
   payload_hash text NOT NULL,
-  PRIMARY KEY (source, trade_date, index_code, payload_hash)
+  PRIMARY KEY (source, trade_date, index_code, revision)
 );
 
 CREATE TABLE corp_action (
@@ -70,6 +97,18 @@ CREATE TABLE corp_action (
   source text NOT NULL, payload jsonb NOT NULL,
   received_at timestamptz NOT NULL DEFAULT now()
 );
+CREATE INDEX ON corp_action (symbol, ex_date);
+CREATE VIEW corp_action_now AS          -- 현재 상태 = 종목과 날짜마다 마지막 행
+  SELECT DISTINCT ON (symbol, ex_date) * FROM corp_action ORDER BY symbol, ex_date, id DESC;
+
+CREATE TABLE corp_schedule (            -- 예탁원 일정 원본. corp_action을 확인하는 근거
+  id bigserial PRIMARY KEY, symbol text NOT NULL,
+  kind text NOT NULL CHECK (kind IN ('RIGHTS','BONUS','STOCK_DIV','SPLIT','CAP_REDUCTION','MERGER')),
+  ex_date date, payload jsonb NOT NULL, payload_hash text NOT NULL,
+  received_at timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (kind, symbol, payload_hash)
+);
+CREATE INDEX ON corp_schedule (symbol, ex_date);
 
 CREATE TABLE disclosure (
   rcept_no text PRIMARY KEY, symbol text, corp_code text NOT NULL,
@@ -314,7 +353,7 @@ CREATE TABLE alert_log (
 );
 
 DO $$ DECLARE t text; BEGIN
-  FOREACH t IN ARRAY ARRAY['stage_history','strategy_version','price_raw','index_raw','corp_action','disclosure',
+  FOREACH t IN ARRAY ARRAY['stage_history','strategy_version','security_master','price_raw','index_raw','corp_action','corp_schedule','disclosure',
     'restriction','quote_at_decision','trial_log','trial_result','model_artifact','feature_snapshot','prediction',
     'price_range_forecast','score','exit_decision','risk_check','order_event','fill','broker_snapshot',
     'cash_flow','recon_result'] LOOP

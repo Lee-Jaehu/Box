@@ -1,0 +1,210 @@
+"""한국투자증권 조회. 이 파일에는 주문 기능이 없고, 조회 주소가 아니면 부르지 않는다."""
+
+import io
+import json
+import os
+import zipfile
+from datetime import date, datetime, timedelta
+
+import httpx
+
+from .config import KIS_BASE, KST, Settings
+from .http import ApiError, Http, check_status
+from .parse import to_date, to_int, to_num, ymd
+
+READ_ONLY = ("/uapi/domestic-stock/v1/quotations/", "/uapi/domestic-stock/v1/ksdinfo/")
+INDEX_CODES = {"KOSPI": "0001", "KOSDAQ": "1001"}
+MASTER_URL = "https://new.real.download.dws.co.kr/common/master/{}_code.mst.zip"
+MAX_PAGES = 50
+
+# 종류: (주소, 거래 ID, 추가 조건)
+SCHEDULES = {
+    "RIGHTS": ("paidin-capin", "HHKDB669100C0", {"GB1": "2"}),
+    "BONUS": ("bonus-issue", "HHKDB669101C0", {}),
+    "STOCK_DIV": ("dividend", "HHKDB669102C0", {"GB1": "0", "HIGH_GB": ""}),
+    "MERGER": ("merger-split", "HHKDB669104C0", {}),
+    "SPLIT": ("rev-split", "HHKDB669105C0", {"MARKET_GB": "0"}),
+    "CAP_REDUCTION": ("cap-dcrs", "HHKDB669106C0", {}),
+}
+
+
+def _check(res: httpx.Response) -> None:
+    # 한투는 업무 오류도 HTTP 500과 함께 JSON으로 준다. 오류 코드를 먼저 읽는다
+    try:
+        body = res.json()
+    except json.JSONDecodeError:
+        check_status(res)
+        raise ApiError("BAD_JSON", "JSON이 아닌 응답이 왔습니다") from None
+    if body.get("rt_cd") == "0":
+        return
+    code = str(body.get("msg_cd") or body.get("error_code") or f"HTTP{res.status_code}")
+    text = str(body.get("msg1") or body.get("error_description") or "")
+    raise ApiError(code, text.strip(), retry=code == "EGW00201" or code.startswith("HTTP5"))  # 초당 건수 초과
+
+
+def _check_token(res: httpx.Response) -> None:
+    body = res.json() if res.text.lstrip().startswith("{") else {}
+    if "access_token" not in body:
+        raise ApiError(str(body.get("error_code", f"HTTP{res.status_code}")), str(body.get("error_description", "")))
+
+
+def signed(diff: str, sign: str):
+    """전일 대비. 부호 코드가 4·5면 하락, 1·2면 상승이다. 값의 부호와 상관없이 코드로 맞춘다."""
+    n = to_num(diff)
+    if n is None:
+        return None
+    return {"1": abs(n), "2": abs(n), "3": n * 0, "4": -abs(n), "5": -abs(n)}.get(str(sign).strip(), n)
+
+
+class Kis:
+    def __init__(self, settings: Settings, *, now=lambda: datetime.now(KST), **http_kw):
+        self._s, self._now, self._http_kw = settings, now, http_kw
+        self._key, self._secret = settings.need("kis_app_key"), settings.need("kis_app_secret")
+        self._token_file = settings.state_dir / f"kis_token_{settings.kis_env}.json"
+        self.http = Http(KIS_BASE[settings.kis_env], per_second=10 if settings.kis_env == "real" else 2,
+                         timeout=5, secrets=settings.secrets, **http_kw)
+
+    # ───────────── 토큰 ─────────────
+    def token(self, renew: bool = False) -> str:
+        """토큰은 1분에 한 번만 발급되고 발급마다 문자가 가므로 파일에 두고 함께 쓴다."""
+        if not renew and self._token_file.is_file():
+            saved = json.loads(self._token_file.read_text())
+            if datetime.fromisoformat(saved["expires_at"]) - self._now() > timedelta(hours=1):
+                return saved["token"]
+        body = self.http.request("POST", "/oauth2/tokenP", _check_token, json={
+            "grant_type": "client_credentials", "appkey": self._key, "appsecret": self._secret}).json()
+        expires = datetime.strptime(body["access_token_token_expired"], "%Y-%m-%d %H:%M:%S").replace(tzinfo=KST)
+        self._token_file.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        tmp = self._token_file.with_suffix(".tmp")
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w") as f:
+            json.dump({"token": body["access_token"], "expires_at": expires.isoformat()}, f)
+        tmp.replace(self._token_file)
+        return body["access_token"]
+
+    # ───────────── 공통 호출 ─────────────
+    def call(self, path: str, tr_id: str, params: dict, tr_cont: str = "") -> tuple[dict, str]:
+        if not path.startswith(READ_ONLY):
+            raise ApiError("FORBIDDEN", f"조회 주소가 아닙니다: {path}")
+        for renewed in (False, True):
+            headers = {"authorization": f"Bearer {self.token(renew=renewed)}", "appkey": self._key,
+                       "appsecret": self._secret, "tr_id": tr_id, "tr_cont": tr_cont, "custtype": "P",
+                       "content-type": "application/json; charset=utf-8"}
+            try:
+                res = self.http.request("GET", path, _check, params=params, headers=headers)
+                return res.json(), res.headers.get("tr_cont", "").strip()
+            except ApiError as e:
+                if e.code not in ("EGW00121", "EGW00123") or renewed:  # 토큰이 틀리거나 만료됨
+                    raise
+        raise AssertionError("도달하지 않는다")
+
+    # ───────────── 시세 ─────────────
+    def daily_bars(self, symbol: str, start: date, end: date) -> list[dict]:
+        """원주가 일봉. 한 번에 100건까지 온다."""
+        body, _ = self.call("/uapi/domestic-stock/v1/quotations/inquire-daily-itemchartprice", "FHKST03010100", {
+            "FID_COND_MRKT_DIV_CODE": "J", "FID_INPUT_ISCD": symbol, "FID_INPUT_DATE_1": ymd(start),
+            "FID_INPUT_DATE_2": ymd(end), "FID_PERIOD_DIV_CODE": "D", "FID_ORG_ADJ_PRC": "1"})
+        rows = []
+        for r in body.get("output2") or []:
+            if not (day := to_date(r.get("stck_bsop_date"))):
+                continue  # 자료가 없는 자리는 빈 객체로 온다
+            rows.append({
+                "source": "KIS", "trade_date": day, "symbol": symbol, "name": None, "market": None,
+                "open": to_num(r["stck_oprc"]), "high": to_num(r["stck_hgpr"]), "low": to_num(r["stck_lwpr"]),
+                "close": to_num(r["stck_clpr"]), "diff": signed(r["prdy_vrss"], r["prdy_vrss_sign"]),
+                "volume": to_int(r["acml_vol"]), "value": to_int(r["acml_tr_pbmn"]), "shares": None,
+                "ex_code": r.get("flng_cls_code") or None,
+            })
+        return rows
+
+    def index_bars(self, market: str, start: date, end: date) -> list[dict]:
+        """업종 일봉. 한 번에 오는 건수가 정해져 있어 끝 날짜를 앞으로 옮겨 가며 받는다."""
+        found: dict[date, dict] = {}
+        while end >= start:
+            body, _ = self.call("/uapi/domestic-stock/v1/quotations/inquire-daily-indexchartprice", "FHKUP03500100", {
+                "FID_COND_MRKT_DIV_CODE": "U", "FID_INPUT_ISCD": INDEX_CODES[market],
+                "FID_INPUT_DATE_1": ymd(max(start, end - timedelta(days=130))), "FID_INPUT_DATE_2": ymd(end),
+                "FID_PERIOD_DIV_CODE": "D"})
+            days = [(d, r) for r in body.get("output2") or [] if (d := to_date(r.get("stck_bsop_date")))]
+            days = [(d, r) for d, r in days if start <= d <= end]
+            if not days:
+                break
+            for d, r in days:
+                found[d] = {"source": "KIS", "trade_date": d, "index_code": market,
+                            "open": to_num(r["bstp_nmix_oprc"]), "close": to_num(r["bstp_nmix_prpr"])}
+            end = min(d for d, _ in days) - timedelta(days=1)
+        return [found[d] for d in sorted(found)]
+
+    def holidays(self, base: date) -> dict[date, bool]:
+        """기준일부터의 개장 여부. 원장과 이어진 서비스라 하루 한 번만 부르라고 안내한다."""
+        found, fk, nk, cont = {}, "", "", ""
+        for _ in range(4):
+            body, more = self.call("/uapi/domestic-stock/v1/quotations/chk-holiday", "CTCA0903R",
+                                   {"BASS_DT": ymd(base), "CTX_AREA_FK": fk, "CTX_AREA_NK": nk}, cont)
+            out = body.get("output") or []
+            for r in [out] if isinstance(out, dict) else out:
+                found[to_date(r["bass_dt"])] = r["opnd_yn"] == "Y"
+            if more not in ("M", "F"):
+                break
+            fk, nk, cont = body.get("ctx_area_fk", ""), body.get("ctx_area_nk", ""), "N"
+        return found
+
+    def schedules(self, kind: str, start: date, end: date) -> list[dict]:
+        """예탁원 권리 일정 원본. ex_date 계산은 actions.py에서 한다."""
+        path, tr_id, extra = SCHEDULES[kind]
+        rows, cont, last = [], "", None
+        for _ in range(MAX_PAGES):
+            body, more = self.call(f"/uapi/domestic-stock/v1/ksdinfo/{path}", tr_id, {
+                "CTS": "", "F_DT": ymd(start), "T_DT": ymd(end), "SHT_CD": "", **extra}, cont)
+            page = body.get("output1") or []
+            if page and page == last:
+                raise ApiError("PAGING", f"{kind} 연속조회가 같은 쪽을 되풀이합니다")
+            rows, last = rows + page, page
+            if more not in ("M", "F"):
+                return [r for r in rows if (r.get("sht_cd") or "").strip()]
+            cont = "N"
+        raise ApiError("PAGING", f"{kind} 일정이 {MAX_PAGES}쪽을 넘습니다. 기간을 줄이세요")
+
+    # ───────────── 종목 파일 ─────────────
+    def master(self, market: str) -> list[dict]:
+        """전 종목의 종류와 거래 제한. 키 없이 받는 공개 파일이다."""
+        http = Http(per_second=1, timeout=30, secrets=self._s.secrets, **self._http_kw)
+        res = http.request("GET", MASTER_URL.format(market.lower()), check_status)
+        with zipfile.ZipFile(io.BytesIO(res.content)) as z:
+            raw = z.read(f"{market.lower()}_code.mst")
+        return parse_master(raw, market)
+
+
+# 종목 파일은 '단축코드 9 + 표준코드 12 + 이름' 뒤에 고정 길이 칸이 붙는다.
+# 뒷부분은 한 글자가 1바이트라 바이트로 자른다. 값은 (시작, 길이)이고
+# 한투 저장소 stocks_info의 '종목마스터정보(코스피/코스닥).h' 칸 길이를 더해 구했다.
+_TAIL = {
+    "KOSPI": (227, {"group": (0, 2), "spac": (29, 1), "overheat": (32, 1), "halted": (60, 1), "delisting": (61, 1),
+                    "managed": (62, 1), "warn": (63, 2), "listed": (105, 8), "preferred": (158, 1)}),
+    "KOSDAQ": (221, {"group": (0, 2), "spac": (24, 1), "overheat": (27, 1), "halted": (55, 1), "delisting": (56, 1),
+                     "managed": (57, 1), "warn": (58, 2), "listed": (100, 8), "preferred": (153, 1)}),
+}
+
+
+def parse_master(raw: bytes, market: str) -> list[dict]:
+    size, spec = _TAIL[market]
+    rows = []
+    for line in raw.splitlines():
+        if not line.strip():
+            continue
+        head, tail = line[:-size], line[-size:]
+        v = {k: tail[a:a + n].decode("cp949", "replace").strip() for k, (a, n) in spec.items()}
+        row = {
+            "symbol": head[:9].decode("ascii").strip(), "isin": head[9:21].decode("ascii").strip(),
+            "name": head[21:].decode("cp949").strip(), "market": market, "group_code": v["group"],
+            "is_spac": v["spac"] == "Y", "is_preferred": v["preferred"] not in ("0", ""),
+            "is_halted": v["halted"] == "Y", "is_delisting": v["delisting"] == "Y", "is_managed": v["managed"] == "Y",
+            "warn_code": v["warn"], "overheat_code": v["overheat"], "listed_on": to_date(v["listed"]),
+        }
+        # 칸이 한 자리만 밀려도 잘못된 종목을 사게 된다. 형식이 다르면 파일 전체를 버린다
+        flags_ok = all(v[k] in ("Y", "N") for k in ("halted", "delisting", "managed"))
+        stock_ok = flags_ok and row["listed_on"] and v["warn"].isdigit() and v["preferred"].isdigit()
+        if len(v["group"]) != 2 or not v["group"].isalpha() or (v["group"] == "ST" and not stock_ok):
+            raise ApiError("MASTER_FORMAT", f"{market} 종목 파일의 형식이 달라졌습니다: {row['symbol']}")
+        rows.append(row)
+    return rows

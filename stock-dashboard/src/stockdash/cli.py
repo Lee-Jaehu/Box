@@ -1,0 +1,145 @@
+"""명령줄. `stockdash --help`"""
+
+import argparse
+import sys
+from datetime import date
+
+import psycopg
+
+from . import actions, cal, db, doctor, universe
+from .config import ConfigError, load_settings, setup_logging
+from .http import LimitReached
+from .jobs import FIRST_DAY, Collector, compare_closes
+
+DAILY = {"morning": "06:30 토큰과 달력", "prep": "07:30 거래 제한과 공시",
+         "official": "13:30 어제 공식 시세", "evening": "20:30 당일 시세와 공시"}
+# 묶음마다 성공해야 하는 작업. 휴장일에도 도는 것과 거래일에만 도는 것을 나눈다
+EXPECTED = ["token", "calendar", "master", "disclosures", "prices_evening", "index", "corp_actions"]
+
+
+def main(argv: list[str] | None = None) -> int:
+    p = argparse.ArgumentParser(prog="stockdash", description="국내 주식 자료 수집")
+    sub = p.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("init-db", help="표 만들기 (처음 한 번)")
+    sub.add_parser("doctor", help="키와 접속을 하나씩 실제로 확인")
+    b = sub.add_parser("backfill", help="과거 자료 받기. 끊기면 다시 실행해 이어 간다")
+    b.add_argument("--from", dest="start", type=date.fromisoformat, default=FIRST_DAY)
+    b.add_argument("--max-calls", type=int, default=9000, help="오늘 쓸 공공데이터 호출 수")
+    for name, text in DAILY.items():
+        sub.add_parser(name, help=text)
+    sub.add_parser("status", help="오늘 작업과 남은 문제")
+    v = sub.add_parser("verify", help="1단계를 끝내도 되는지 확인")
+    v.add_argument("--days", type=int, default=10)
+    u = sub.add_parser("universe", help="예측 대상 종목")
+    u.add_argument("day", type=date.fromisoformat, nargs="?", help="이 날까지의 자료로 고른다 (기본: 마지막 자료)")
+    a = sub.add_parser("corp-action", help="권리 변동을 사람이 확인")
+    a.add_argument("symbol")
+    a.add_argument("day", type=date.fromisoformat)
+    a.add_argument("decision", choices=["confirm", "reject"])
+    a.add_argument("--note", required=True, help="확인한 근거 (예: 공시 접수번호)")
+    args = p.parse_args(argv)
+
+    try:
+        settings = load_settings()
+        setup_logging(settings)
+        with db.connect(settings.dsn) as conn:
+            return 0 if _run(args, settings, conn) else 1
+    except LimitReached as e:
+        print(f"{e}. 내일 다시 실행하면 이어서 받습니다", file=sys.stderr)
+        return 1
+    except psycopg.errors.UndefinedTable:
+        print("표가 없습니다. `stockdash init-db`를 먼저 실행하세요", file=sys.stderr)
+        return 2
+    except psycopg.OperationalError:
+        print("DB에 연결하지 못했습니다. DATABASE_URL과 PostgreSQL이 켜져 있는지 확인하세요", file=sys.stderr)
+        return 2
+    except (ConfigError, cal.CalendarGap, RuntimeError, ValueError) as e:
+        print(f"오류: {e}", file=sys.stderr)
+        return 2
+
+
+def _run(args, settings, conn) -> bool:
+    c = Collector(conn, settings)
+    if args.cmd == "init-db":
+        db.init_schema(conn)
+        print("표를 만들었습니다")
+        return True
+    if args.cmd == "doctor":
+        return doctor.run(settings, conn, c.today)
+    if args.cmd in DAILY:
+        return getattr(c, args.cmd)()
+    if args.cmd == "backfill":
+        return c.backfill(args.start, args.max_calls)
+    if args.cmd == "status":
+        return status(conn, c.today)
+    if args.cmd == "verify":
+        return verify(conn, args.days)
+    if args.cmd == "universe":
+        return show_universe(conn, args.day)
+    actions.decide(conn, args.symbol, args.day, "CONFIRMED" if args.decision == "confirm" else "REJECTED", args.note)
+    print(f"{args.symbol} {args.day}: {args.decision}")
+    return True
+
+
+def status(conn, today: date) -> bool:
+    ok = True
+    for job in EXPECTED:
+        r = conn.execute("SELECT status, detail, finished_at FROM job_run WHERE job = %s AND run_date = %s "
+                         "ORDER BY started_at DESC LIMIT 1", (job, today)).fetchone()
+        mark = "·" if r is None else "✓" if r["status"] == "OK" else "✗"
+        when = f"{r['finished_at']:%H:%M}" if r and r["finished_at"] else ""
+        print(f"{mark} {job:16} {when} {(r['detail'] or {}).get('error', '') if r else '아직 안 돌았습니다'}")
+        ok &= r is None or r["status"] == "OK"
+    last = conn.execute("SELECT source, max(trade_date) AS d, count(DISTINCT trade_date) AS n FROM price_raw "
+                        "GROUP BY source ORDER BY source").fetchall()
+    for r in last:
+        print(f"  {r['source']:10} {r['n']}거래일, 마지막 {r['d']}")
+    waiting = conn.execute("SELECT count(*) AS n FROM corp_action_now WHERE status = 'DETECTED'").fetchone()["n"]
+    print(f"  확인할 권리 변동 {waiting}건")
+    for w in cal.warnings(conn, today):
+        print(f"! {w}")
+        ok = False
+    return ok
+
+
+def verify(conn, days: int) -> bool:
+    """1단계가 끝났다는 증거: 권리락 10건과 두 출처 종가 10거래일."""
+    print(f"[1] 두 출처의 종가 (최근 {days}거래일)")
+    dates = [r["trade_date"] for r in conn.execute(
+        "SELECT DISTINCT trade_date FROM price_raw WHERE source = 'KIS' AND trade_date <= "
+        "(SELECT max(trade_date) FROM price_raw WHERE source = 'DATA_GO_KR') ORDER BY 1 DESC LIMIT %s", (days,))]
+    good = 0
+    for d in dates:
+        r = compare_closes(conn, d)
+        good += bool(r["both"]) and not r["diff"]
+        print(f"  {d} {r['both']}종목 비교, 다른 종목 {len(r['diff'])}개 {', '.join(r['diff'][:3])}")
+    print(f"  → {good}/{days}거래일 일치")
+    print("\n[2] 권리 변동 (예탁원 일정으로 확인된 최근 10건)")
+    acts = conn.execute("SELECT * FROM corp_action_now WHERE status = 'CONFIRMED' AND source = 'KSD' "
+                        "ORDER BY ex_date DESC LIMIT 10").fetchall()
+    for r in acts:
+        e = r["payload"]["expected"]
+        print(f"  {r['ex_date']} {r['symbol']} {r['kind']:13} 가격 {float(r['factor']):.4f} / 일정 {e:.4f}"
+              f" / 차이 {abs(e / float(r['factor']) - 1):.2%}")
+    print(f"  → {len(acts)}/10건")
+    left = conn.execute("SELECT count(*) AS n FROM corp_action_now WHERE status = 'DETECTED'").fetchone()["n"]
+    print(f"  아직 확인하지 못한 권리 변동 {left}건 (그 종목은 매수 후보에서 빠집니다)")
+    done = good >= days and len(acts) >= 10
+    print("\n1단계를 끝내도 됩니다." if done else "\n아직 끝나지 않았습니다.")
+    return done
+
+
+def show_universe(conn, day: date | None) -> bool:
+    day = day or conn.execute("SELECT max(trade_date) AS d FROM price_raw").fetchone()["d"]
+    if day is None:
+        raise ValueError("저장한 시세가 없습니다")
+    out = universe.select(conn, day)
+    print(f"{day}까지의 자료: 전체 {len(out)}종목 중 대상 {out['eligible'].sum()}종목")
+    print(out["reasons"].explode().value_counts().to_string())
+    if out.attrs["master_as_of"] is None:
+        print("이 날짜의 종목 파일이 없어 거래정지·관리종목 조건은 빼고 판정했습니다")
+    return True
+
+
+if __name__ == "__main__":
+    sys.exit(main())

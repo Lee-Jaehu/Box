@@ -1,0 +1,87 @@
+"""0단계 점검. 출처마다 실제로 한 번씩 불러 보고 받은 응답을 증거로 저장한다."""
+
+import json
+from dataclasses import replace
+from datetime import date, timedelta
+from pathlib import Path
+
+from . import cal
+from .config import DATA_GO_PRICE_URLS, ConfigError, load_hours, redact
+from .dart import Dart
+from .data_go import DataGo
+from .http import ApiError, NotReady
+from .kis import SCHEDULES, Kis
+
+
+def _latest_weekday(day: date) -> date:
+    while day.weekday() >= 5:
+        day -= timedelta(days=1)
+    return day
+
+
+def run(settings, conn, today: date, http_kw: dict | None = None, out=print) -> bool:
+    kw = http_kw or {}
+    folder = settings.state_dir / "samples" / today.isoformat()
+    folder.mkdir(parents=True, exist_ok=True)
+    recent = _latest_weekday(today - timedelta(days=4))  # 연휴가 아니면 공식 시세가 올라와 있는 날
+    failed = []
+
+    def check(name: str, work, note: str = ""):
+        try:
+            sample = work()
+        except (ApiError, ConfigError, NotReady, cal.CalendarGap, KeyError, RuntimeError) as e:
+            text = redact(f"{type(e).__name__}: {e}", settings.secrets)
+            out(f"✗ {name}: {text}" + (f"\n    → {note}" if note else ""))
+            failed.append(name)
+            return None
+        text = json.dumps(sample, ensure_ascii=False, indent=1, default=str)
+        path = Path(folder) / f"{name.replace(' ', '_')}.json"
+        path.write_text(redact(text, settings.secrets), encoding="utf-8")
+        out(f"✓ {name}")
+        return sample
+
+    check("DB", lambda: conn.execute("SELECT count(*) AS price_rows FROM price_raw").fetchone(),
+          "`stockdash init-db`를 먼저 실행하세요")
+    check("개장 시각 설정", lambda: load_hours(settings.hours_file))
+
+    def data_go():
+        errors = []
+        order = [settings.data_go_version, *(v for v in DATA_GO_PRICE_URLS if v != settings.data_go_version)]
+        for v in order:
+            try:
+                rows = DataGo(replace(settings, data_go_version=v), **kw).prices(recent)
+            except ApiError as e:
+                errors.append(f"{v}: {e}")
+                continue
+            if v != settings.data_go_version:
+                out(f"  ! 키가 {v} 주소에서만 됩니다. DATA_GO_KR_VERSION={v}로 바꾸세요")
+            return {"version": v, "rows": len(rows), "first": rows[0]}
+        raise ApiError("DATA_GO_KR", " / ".join(errors))
+
+    check("공공데이터 주식시세", data_go, "포털에서 '금융위원회_주식시세정보' 활용신청이 승인됐는지 확인하세요")
+    check("OpenDART 공시", lambda: Dart(settings, **kw).disclosures(recent, recent)[:3])
+
+    try:
+        kis = Kis(settings, **kw)
+    except ConfigError as e:
+        out(f"✗ 한국투자증권: {e}")
+        failed.append("한국투자증권")
+    else:
+        if check("한투 토큰", lambda: {"issued": bool(kis.token())}, "앱키와 KIS_ENV(real/demo)가 맞는지 확인하세요"):
+            check("한투 종목 일봉", lambda: _some(kis.daily_bars("005930", recent - timedelta(days=10), today)))
+            check("한투 지수 일봉", lambda: _some(kis.index_bars("KOSPI", recent - timedelta(days=10), today)))
+            check("한투 휴장일", lambda: {str(k): v for k, v in kis.holidays(today).items()},
+                  "모의투자 앱키로는 안 될 수 있습니다. 수집에는 실전 앱키를 쓰세요")
+            for kind in SCHEDULES:
+                check(f"한투 예탁원 {kind}",
+                      lambda kind=kind: kis.schedules(kind, today - timedelta(days=60), today)[:3])
+        check("한투 종목 파일", lambda: kis.master("KOSPI")[:3] + kis.master("KOSDAQ")[:3])
+    out(f"\n받은 응답: {folder}")
+    out("모두 됩니다." if not failed else f"안 되는 것 {len(failed)}개: {', '.join(failed)}")
+    return not failed
+
+
+def _some(rows: list) -> list:
+    if not rows:
+        raise ApiError("EMPTY", "응답은 왔지만 자료가 비었습니다")
+    return rows[:3]

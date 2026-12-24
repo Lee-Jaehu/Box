@@ -1,0 +1,150 @@
+"""가짜 증권사·포털·DART 서버. 응답 모양은 각 공식 예제의 필드 이름을 따른다.
+
+실제 응답으로 만든 것이 아니다. 실제 모양은 `stockdash doctor`가 확인한다.
+"""
+
+import io
+import zipfile
+from datetime import date, timedelta
+from urllib.parse import parse_qs, urlparse
+
+import httpx
+
+KEYS = {"kis_app_key": "APPKEY-SECRET-1", "kis_app_secret": "APPSECRET-SECRET-2",
+        "data_go_kr_key": "DATAGO+SECRET/3==", "dart_key": "DARTSECRET4"}
+HOLIDAYS = {date(2026, 12, 25), date(2026, 12, 31), date(2027, 1, 1)}
+
+
+def ymd(d):
+    return d.strftime("%Y%m%d")
+
+
+def is_open(d):
+    return d.weekday() < 5 and d not in HOLIDAYS
+
+
+def days_between(a, b):
+    return [a + timedelta(i) for i in range((b - a).days + 1)]
+
+
+def master_line(symbol, name, market, group="ST", spac="N", halted="N", delisting="N", managed="N", warn="00",
+                overheat="0", listed="20100101", preferred="0"):
+    size, at = {"KOSPI": (227, [0, 29, 32, 60, 61, 62, 63, 105, 158]),
+                "KOSDAQ": (221, [0, 24, 27, 55, 56, 57, 58, 100, 153])}[market]
+    tail = [" "] * size
+    for pos, v in zip(at, [group, spac, overheat, halted, delisting, managed, warn, listed, preferred], strict=True):
+        tail[pos:pos + len(v)] = v
+    return symbol.ljust(9).encode() + f"KR7{symbol}003".encode() + name.encode("cp949").ljust(40) \
+        + "".join(tail).encode() + b"\n"
+
+
+class FakeServers:
+    """bars[symbol][날짜] = (종가, 전일대비). 시가·고가·저가는 종가와 같게 둔다."""
+
+    def __init__(self):
+        self.bars: dict[str, dict[date, tuple[int, int]]] = {}
+        self.info: dict[str, tuple[str, str]] = {}      # symbol -> (이름, 시장)
+        self.shares: dict[tuple[str, date], int] = {}
+        self.published = date(2100, 1, 1)               # 이 날까지 공식 시세가 올라와 있다
+        self.schedules: dict[str, list[list[dict]]] = {}  # 주소 끝 -> 쪽 목록
+        self.filings: list[dict] = []
+        self.master = {"KOSPI": b"", "KOSDAQ": b""}
+        self.kis_close_override: dict[tuple[str, date], int] = {}
+        self.fail_next: list = []                       # 앞에서부터 하나씩 대신 돌려줄 응답·예외
+        self.log: list[httpx.Request] = []
+        self.tokens = 0
+        self.valid_token = None
+        self.volume = 100_000
+
+    def add(self, symbol, name, market, start, end, price=10_000):
+        self.info[symbol] = (name, market)
+        self.bars[symbol] = {d: (price, 0) for d in days_between(start, end) if is_open(d)}
+
+    def transport(self):
+        return httpx.MockTransport(self.handle)
+
+    def handle(self, req: httpx.Request) -> httpx.Response:
+        self.log.append(req)
+        if self.fail_next:
+            item = self.fail_next.pop(0)
+            if isinstance(item, Exception):
+                raise item
+            if item is not None:
+                return item
+        u = urlparse(str(req.url))
+        q = {k: v[0] for k, v in parse_qs(u.query, keep_blank_values=True).items()}
+        if u.hostname == "apis.data.go.kr":
+            return self.data_go(q)
+        if u.hostname == "opendart.fss.or.kr":
+            return self.dart(q)
+        if u.hostname == "new.real.download.dws.co.kr":
+            market = u.path.split("/")[-1].split("_")[0].upper()
+            buf = io.BytesIO()
+            with zipfile.ZipFile(buf, "w") as z:
+                z.writestr(f"{market.lower()}_code.mst", self.master[market])
+            return httpx.Response(200, content=buf.getvalue())
+        if u.path == "/oauth2/tokenP":
+            self.tokens += 1
+            self.valid_token = f"TOKENSECRET{self.tokens}"
+            return httpx.Response(200, json={"access_token": self.valid_token, "token_type": "Bearer",
+                                             "access_token_token_expired": "2099-01-01 00:00:00"})
+        if req.headers["authorization"] != f"Bearer {self.valid_token}":
+            return httpx.Response(500, json={"rt_cd": "1", "msg_cd": "EGW00123", "msg1": "기간이 만료된 token 입니다."})
+        return self.kis(u.path, q, req)
+
+    def data_go(self, q):
+        if q["serviceKey"] != KEYS["data_go_kr_key"]:
+            return httpx.Response(200, text="<OpenAPI_ServiceResponse><cmmMsgHeader><errMsg>SERVICE ERROR</errMsg>"
+                                            "<returnAuthMsg>SERVICE_KEY_IS_NOT_REGISTERED_ERROR</returnAuthMsg>")
+        day = date.fromisoformat(f"{q['basDt'][:4]}-{q['basDt'][4:6]}-{q['basDt'][6:]}")
+        items = [{"basDt": q["basDt"], "srtnCd": s, "isinCd": f"KR7{s}003", "itmsNm": self.info[s][0],
+                  "mrktCtg": self.info[s][1], "clpr": str(b[day][0]), "vs": str(b[day][1]), "fltRt": "0",
+                  "mkp": str(b[day][0]), "hipr": str(b[day][0]), "lopr": str(b[day][0]), "trqu": str(self.volume),
+                  "trPrc": str(b[day][0] * self.volume), "lstgStCnt": str(self.shares.get((s, day), 1_000_000)),
+                  "mrktTotAmt": "0"} for s, b in self.bars.items() if day in b and day <= self.published]
+        n, p = int(q["numOfRows"]), int(q["pageNo"])
+        page = items[(p - 1) * n:p * n]
+        return httpx.Response(200, json={"response": {
+            "header": {"resultCode": "00", "resultMsg": "NORMAL SERVICE."},
+            "body": {"numOfRows": n, "pageNo": p, "totalCount": len(items), "items": {"item": page} if page else ""}}})
+
+    def dart(self, q):
+        rows = [f for f in self.filings if f["corp_cls"] == q["corp_cls"] and q["bgn_de"] <= f["rcept_dt"] <= q["end_de"]]
+        n, p = int(q["page_count"]), int(q["page_no"])
+        if not rows:
+            return httpx.Response(200, json={"status": "013", "message": "조회된 데이타가 없습니다."})
+        return httpx.Response(200, json={"status": "000", "message": "정상", "page_no": p, "page_count": n,
+                                         "total_count": len(rows), "total_page": -(-len(rows) // n),
+                                         "list": rows[(p - 1) * n:p * n]})
+
+    def kis(self, path, q, req):
+        ok = {"rt_cd": "0", "msg_cd": "MCA00000", "msg1": "정상처리 되었습니다."}
+        name = path.split("/")[-1]
+        a, b = q.get("FID_INPUT_DATE_1", ""), q.get("FID_INPUT_DATE_2", "")
+        if name == "inquire-daily-itemchartprice":
+            s, out = q["FID_INPUT_ISCD"], []
+            flat = {d: (10_000, 0) for d in days_between(date(2026, 12, 1), date(2027, 1, 29)) if is_open(d)}
+            for d, (c, diff) in sorted(self.bars.get(s, flat).items(), reverse=True):
+                if a <= ymd(d) <= b:
+                    c = self.kis_close_override.get((s, d), c)
+                    out.append({"stck_bsop_date": ymd(d), "stck_clpr": str(c), "stck_oprc": str(c), "stck_hgpr": str(c),
+                                "stck_lwpr": str(c), "acml_vol": str(self.volume), "acml_tr_pbmn": str(c * self.volume),
+                                "flng_cls_code": "00", "prtt_rate": "0.00", "mod_yn": "N",
+                                "prdy_vrss_sign": "2" if diff > 0 else "5" if diff < 0 else "3", "prdy_vrss": str(diff)})
+            return httpx.Response(200, json={**ok, "output1": {}, "output2": out[:100] or [{}]})
+        if name == "inquire-daily-indexchartprice":
+            out = [{"stck_bsop_date": ymd(d), "bstp_nmix_prpr": "3000.12", "bstp_nmix_oprc": "2990.00"}
+                   for d in reversed(days_between(date(2026, 1, 1), date(2027, 1, 31))) if is_open(d) and a <= ymd(d) <= b]
+            return httpx.Response(200, json={**ok, "output1": {}, "output2": out[:50]})  # 한도가 더 작아도 돼야 한다
+        if name == "chk-holiday":
+            start = date.fromisoformat(f"{q['BASS_DT'][:4]}-{q['BASS_DT'][4:6]}-{q['BASS_DT'][6:]}")
+            page = int(q["CTX_AREA_NK"] or 0)
+            out = [{"bass_dt": ymd(d), "opnd_yn": "Y" if is_open(d) else "N"}
+                   for d in days_between(start + timedelta(25 * page), start + timedelta(25 * page + 24))]
+            return httpx.Response(200, json={**ok, "output": out, "ctx_area_nk": str(page + 1), "ctx_area_fk": "x"},
+                                  headers={"tr_cont": "M"})
+        pages = self.schedules.get(name, [[]])
+        i = sum(1 for r in self.log if r.url.path == path and dict(r.url.params) == dict(req.url.params)) - 1
+        i = 0 if req.headers["tr_cont"] == "" else min(i, len(pages) - 1)
+        return httpx.Response(200, json={**ok, "output1": pages[i]},
+                              headers={"tr_cont": "M" if i < len(pages) - 1 else "D"})

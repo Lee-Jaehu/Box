@@ -1,0 +1,118 @@
+"""설정과 비밀값. 비밀값은 systemd credentials 파일 또는 환경변수에서만 읽는다."""
+
+import logging
+import os
+import re
+import tomllib
+from dataclasses import dataclass, field
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+KST = ZoneInfo("Asia/Seoul")
+ROOT = Path(__file__).resolve().parents[2]
+
+KIS_BASE = {
+    "real": "https://openapi.koreainvestment.com:9443",
+    "demo": "https://openapivts.koreainvestment.com:29443",
+}
+# 공공데이터포털은 키가 주소 버전별로 등록된다. doctor가 되는 주소를 알려준다.
+DATA_GO_PRICE_URLS = {
+    v: f"https://apis.data.go.kr/1160100/GetStockSecuritiesInfoService_{v}/getStockPriceInfo_{v}"
+    for v in ("V3", "V2")
+}
+
+
+class ConfigError(Exception):
+    pass
+
+
+def _secret(name: str) -> str | None:
+    folder = os.environ.get("CREDENTIALS_DIRECTORY")
+    if folder and (path := Path(folder) / name).is_file():
+        return path.read_text(encoding="utf-8").strip() or None
+    return os.environ.get(name, "").strip() or None
+
+
+@dataclass(frozen=True)
+class Settings:
+    dsn: str = field(repr=False)
+    kis_env: str = "real"
+    data_go_version: str = "V3"
+    state_dir: Path = Path("~/.local/state/stockdash")
+    hours_file: Path = ROOT / "config" / "market_hours.toml"
+    kis_app_key: str | None = field(default=None, repr=False)
+    kis_app_secret: str | None = field(default=None, repr=False)
+    data_go_kr_key: str | None = field(default=None, repr=False)
+    dart_key: str | None = field(default=None, repr=False)
+
+    def __post_init__(self):
+        if self.kis_env not in KIS_BASE:
+            raise ConfigError("KIS_ENV는 real 또는 demo여야 합니다")
+        if self.data_go_version not in DATA_GO_PRICE_URLS:
+            raise ConfigError("DATA_GO_KR_VERSION은 V3 또는 V2여야 합니다")
+
+    def need(self, name: str) -> str:
+        value = getattr(self, name)
+        if not value:
+            raise ConfigError(f"{name.upper()} 설정이 없습니다. README의 '키 넣기'를 봐 주세요")
+        return value
+
+    @property
+    def secrets(self) -> list[str]:
+        return [s for s in (self.kis_app_key, self.kis_app_secret, self.data_go_kr_key, self.dart_key) if s]
+
+
+def load_settings() -> Settings:
+    return Settings(
+        dsn=_secret("DATABASE_URL") or "dbname=stockdash",
+        kis_env=os.environ.get("KIS_ENV", "real"),
+        data_go_version=os.environ.get("DATA_GO_KR_VERSION", "V3"),
+        state_dir=Path(os.environ.get("STOCKDASH_STATE_DIR", "~/.local/state/stockdash")).expanduser(),
+        hours_file=Path(os.environ.get("STOCKDASH_HOURS_FILE", ROOT / "config" / "market_hours.toml")),
+        kis_app_key=_secret("KIS_APP_KEY"),
+        kis_app_secret=_secret("KIS_APP_SECRET"),
+        data_go_kr_key=_secret("DATA_GO_KR_KEY"),
+        dart_key=_secret("DART_KEY"),
+    )
+
+
+def load_hours(path: Path) -> dict:
+    with open(path, "rb") as f:
+        return tomllib.load(f)
+
+
+# ───────────── 로그에서 비밀값 지우기 ─────────────
+_PATTERNS = [
+    (re.compile(r"(?i)((?:service_?key|crtfc_key|app_?key|app_?secret|access_token)[\"']?\s*[=:]\s*[\"']?)[^&\s\"',}]+"),
+     r"\1***"),
+    (re.compile(r"(?i)(bearer\s+)\S+"), r"\1***"),
+    (re.compile(r"\b\d{8}-\d{2}\b"), "********-**"),  # 계좌번호
+]
+
+
+def redact(text: str, secrets: list[str] = ()) -> str:
+    for s in secrets:
+        text = text.replace(s, "***")
+    for pattern, repl in _PATTERNS:
+        text = pattern.sub(repl, text)
+    return text
+
+
+class RedactFilter(logging.Filter):
+    def __init__(self, secrets: list[str]):
+        super().__init__()
+        self.secrets = secrets
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        record.msg, record.args = redact(record.getMessage(), self.secrets), ()
+        return True
+
+
+def setup_logging(settings: Settings) -> None:
+    handler = logging.StreamHandler()
+    handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
+    handler.addFilter(RedactFilter(settings.secrets))
+    logging.basicConfig(level=logging.INFO, handlers=[handler], force=True)
+    # httpx는 INFO에서 키가 든 요청 주소를 통째로 남긴다
+    logging.getLogger("httpx").setLevel(logging.WARNING)
+    logging.getLogger("httpcore").setLevel(logging.WARNING)

@@ -1,0 +1,26 @@
+# 사용: /etc/systemd/system/에 복사. %i는 morning, prep, official, evening 중 하나
+[Unit]
+Description=stockdash %i
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=stockdash
+WorkingDirectory=/opt/stock-dashboard
+ExecStart=/opt/stock-dashboard/.venv/bin/stockdash %i
+Environment=DATABASE_URL=dbname=stockdash KIS_ENV=real STOCKDASH_STATE_DIR=/var/lib/stockdash
+StateDirectory=stockdash
+StateDirectoryMode=0700
+TimeoutStartSec=1200
+
+# 키는 root만 읽는 폴더에 이름별 파일로 둔다. 프로그램에는 실행 중에만 보인다
+LoadCredential=DATA_GO_KR_KEY:/etc/stockdash/DATA_GO_KR_KEY
+LoadCredential=DART_KEY:/etc/stockdash/DART_KEY
+LoadCredential=KIS_APP_KEY:/etc/stockdash/KIS_APP_KEY
+LoadCredential=KIS_APP_SECRET:/etc/stockdash/KIS_APP_SECRET
+
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
