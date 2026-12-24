@@ -293,9 +293,9 @@ def foreign_symbols(settings: Settings, **http_kw) -> list[tuple[str, str, str]]
 # 뒷부분은 한 글자가 1바이트라 바이트로 자른다. 값은 (시작, 길이)이고
 # 한투 저장소 stocks_info의 '종목마스터정보(코스피/코스닥).h' 칸 길이를 더해 구했다.
 _TAIL = {
-    "KOSPI": (227, {"group": (0, 2), "spac": (29, 1), "overheat": (32, 1), "halted": (60, 1), "delisting": (61, 1),
+    "KOSPI": (227, {"group": (0, 2), "big": (3, 4), "mid": (7, 4), "spac": (29, 1), "overheat": (32, 1), "halted": (60, 1), "delisting": (61, 1),
                     "managed": (62, 1), "warn": (63, 2), "listed": (105, 8), "preferred": (158, 1)}),
-    "KOSDAQ": (221, {"group": (0, 2), "spac": (24, 1), "overheat": (27, 1), "halted": (55, 1), "delisting": (56, 1),
+    "KOSDAQ": (221, {"group": (0, 2), "big": (3, 4), "mid": (7, 4), "spac": (24, 1), "overheat": (27, 1), "halted": (55, 1), "delisting": (56, 1),
                      "managed": (57, 1), "warn": (58, 2), "listed": (100, 8), "preferred": (153, 1)}),
 }
 
@@ -314,6 +314,7 @@ def parse_master(raw: bytes, market: str) -> list[dict]:
             "is_spac": v["spac"] == "Y", "is_preferred": v["preferred"] not in ("0", ""),
             "is_halted": v["halted"] == "Y", "is_delisting": v["delisting"] == "Y", "is_managed": v["managed"] == "Y",
             "warn_code": v["warn"], "overheat_code": v["overheat"], "listed_on": to_date(v["listed"]),
+            "sector": next((c for c in (v["mid"], v["big"]) if c.isdigit() and c != "0000"), None),   # 업종. 중분류가 없으면 대분류
         }
         # 칸이 한 자리만 밀려도 잘못된 종목을 사게 된다. 형식이 다르면 파일 전체를 버린다
         flags_ok = all(v[k] in ("Y", "N") for k in ("halted", "delisting", "managed"))

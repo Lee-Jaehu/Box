@@ -55,6 +55,10 @@ class Settings:
     mail_user: str | None = field(default=None, repr=False)
     mail_password: str | None = field(default=None, repr=False)
     mail_to: str | None = field(default=None, repr=False)       # 없으면 mail_user에게 보낸다
+    llm_key: str | None = field(default=None, repr=False)
+    llm_model: str | None = None                                # 영향 요소 검증이 쓰는 AI. 없으면 AI 없이 돈다
+    llm_price_in: float = 0.0                                   # 토큰 100만 개의 값(달러)
+    llm_price_out: float = 0.0
 
     def __post_init__(self):
         if self.kis_env not in KIS_BASE:
@@ -66,6 +70,8 @@ class Settings:
                 raise ConfigError(f"{name.upper()}는 12345678-01 모양이어야 합니다")
         if bool(self.kis_us_app_key) != bool(self.kis_us_app_secret):
             raise ConfigError("KIS_US_APP_KEY와 KIS_US_APP_SECRET은 함께 넣어야 합니다")
+        if self.llm_model and not (self.llm_key and self.llm_price_in > 0 and self.llm_price_out > 0):
+            raise ConfigError("LLM_MODEL을 넣었으면 ANTHROPIC_API_KEY, LLM_PRICE_IN, LLM_PRICE_OUT도 넣어야 합니다. 단가를 모르면 하루 한도를 지킬 수 없습니다")
 
     def need(self, name: str) -> str:
         value = getattr(self, name)
@@ -91,7 +97,7 @@ class Settings:
         account = [t for a in (self.kis_account, self.kis_us_account) if a for t in (a, a.replace("-", ""), a[:8])]
         return [s for s in (self.kis_app_key, self.kis_app_secret, self.data_go_kr_key, self.dart_key, *account,
                             self.kis_us_app_key, self.kis_us_app_secret,
-                            self.mail_password, self.mail_user, self.mail_to) if s]
+                            self.mail_password, self.mail_user, self.mail_to, self.llm_key) if s]
 
 
 def load_settings() -> Settings:
@@ -115,6 +121,10 @@ def load_settings() -> Settings:
         mail_user=_secret("MAIL_USER"),
         mail_password=_secret("MAIL_PASSWORD"),
         mail_to=_secret("MAIL_TO"),
+        llm_key=_secret("ANTHROPIC_API_KEY"),
+        llm_model=os.environ.get("LLM_MODEL", "").strip() or None,
+        llm_price_in=float(os.environ.get("LLM_PRICE_IN") or 0),
+        llm_price_out=float(os.environ.get("LLM_PRICE_OUT") or 0),
     )
 
 

@@ -2,6 +2,7 @@
 
 import os
 import uuid
+from contextlib import contextmanager
 from datetime import datetime
 
 import psycopg
@@ -28,8 +29,8 @@ def http_kw(fake):
     return {"transport": fake.transport(), "sleep": lambda s: None}
 
 
-@pytest.fixture
-def conn():
+@contextmanager
+def fresh_db():
     dsn = os.environ.get("TEST_DATABASE_URL")
     if not dsn:
         pytest.skip("TEST_DATABASE_URL이 없습니다")
@@ -45,6 +46,12 @@ def conn():
         finally:
             c.close()
             admin.execute(f"DROP SCHEMA {name} CASCADE")
+
+
+@pytest.fixture
+def conn():
+    with fresh_db() as c:
+        yield c
 
 
 @pytest.fixture

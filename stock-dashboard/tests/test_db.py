@@ -324,7 +324,7 @@ def test_universe_reasons(conn, collector, fake):
     # 종목 파일이 있으면 거래 제한도 본다. 다음 날 아침 파일은 보지 않는다
     rows = [{"symbol": s, "isin": "K", "name": s, "market": "KOSPI", "group_code": "ST", "is_spac": False,
              "is_preferred": False, "is_halted": s == "000080", "is_delisting": False, "is_managed": False,
-             "warn_code": "00", "overheat_code": "0", "listed_on": None} for s in ("000010", "000080")]
+             "warn_code": "00", "overheat_code": "0", "listed_on": None, "sector": None} for s in ("000010", "000080")]
     db.save_master(conn, date(2026, 12, 24), rows)
     assert universe.select(conn, last).attrs["master_as_of"] is None
     db.save_master(conn, last, rows)

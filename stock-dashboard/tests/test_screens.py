@@ -270,7 +270,7 @@ def test_events_leave_out_insider_filings(conn, days):
 
 def test_search_escapes_and_aliases(conn, days):
     row = {"isin": "", "market": "KOSPI", "group_code": "ST", "is_spac": False, "is_preferred": False, "is_halted": False,
-           "is_delisting": False, "is_managed": False, "warn_code": "00", "overheat_code": "0", "listed_on": D}
+           "is_delisting": False, "is_managed": False, "warn_code": "00", "overheat_code": "0", "listed_on": D, "sector": None}
     db.save_master(conn, D, [{**row, "symbol": s, "name": n} for s, n in
                              (("005930", "삼성전자"), ("005935", "삼성전자우"), ("000010", "100%가상"))])
     assert next(r["symbol"] for r in views.search(conn, "삼전")) == "005930"
@@ -357,7 +357,7 @@ def test_api_explains_a_missing_db(settings):
 def test_demo_fills_only_an_empty_db(conn, settings, client, capsys):
     demo.fill(conn, settings)
     s, a = client.get("/api/state").json(), client.get("/api/summary").json()
-    assert s["demo"] and s["todo"] == [] and s["session"] and s["diff"] == 0
+    assert s["demo"] and [t["title"] for t in s["todo"]] == ["정할 가설이 있어요"] and s["session"] and s["diff"] == 0
     assert a["account"]["total"] == 5_045_000 and a["account"]["today"] == -12_350
     assert a["performance"]["unexplained"] == [] and a["market"]["mood"]
     assert a["signals"]["current"] and 0 < len(a["signals"]["rows"]) <= 3

@@ -91,7 +91,7 @@ def fill(conn, settings: Settings) -> None:
             master.append({"symbol": code(i), "isin": f"KR7{code(i)}000", "name": name, "market": market,
                            "group_code": "ST", "is_spac": False, "is_preferred": False, "is_halted": False,
                            "is_delisting": False, "is_managed": False, "warn_code": "00", "overheat_code": "0",
-                           "listed_on": date(2010, 1, 4)})
+                           "listed_on": date(2010, 1, 4), "sector": None})
         db.save_prices(conn, prices)
         db.save_master(conn, days[-1], master)
         for market, last, drift in (("KOSPI", 3020, 0.0012), ("KOSDAQ", 910, 0.0002)):
@@ -115,6 +115,7 @@ def fill(conn, settings: Settings) -> None:
         _us(conn, random.Random(11))
         _model(conn)
         _forecasts(conn, settings, [d for d in days if d.year == 2027] + [TODAY])
+        _factors(conn, days, [m["symbol"] for m in master])
         for d in days[-60:]:
             db.save_breadth(conn, d, breadth_of(conn, d, days))
 
@@ -318,6 +319,50 @@ def _forecasts(conn, settings: Settings, days: list[date]) -> None:
     # 아침에 새로 걸린 거래 제한. 저장한 예측은 그대로 두고 화면에서만 뺀다
     conn.execute("INSERT INTO restriction (symbol, checked_at, blocked, reasons, payload) VALUES (%s, %s, true, '{투자경고}', '{}')",
                  (buys[4]["symbol"], datetime.combine(TODAY, time(7, 31), KST)))
+
+
+def _factors(conn, days: list[date], symbols: list[str]) -> None:
+    """S10용. 관계를 일부러 심은 가짜 시장을 만들고, 찾는 일은 진짜 시험 코드가 한다. AI의 글은 예시로 적어 둔 것이다."""
+    import numpy as np
+    import pandas as pd
+
+    from .brain import catalog as cat
+    from .brain import data, exam, example, run
+    close = {r["symbol"]: float(r["close"]) for r in conn.execute("SELECT symbol, close FROM price_raw WHERE trade_date = %s", (days[-1],))}
+    d = example.make(days[-1], T=1000, n=len(symbols), fade=110, symbols=np.array(symbols), closes=np.array([close[s] for s in symbols]))
+    for first in (date(2026, 11, 2), date(2027, 2, 1)):        # 달마다 첫 거래일에 한 시험 가운데 둘만 만든다
+        past = data.upto(d, int(d.p.days.searchsorted(pd.Timestamp(first))))
+        run.register(conn)
+        items, info = exam.exam(past, run.hypos(conn))
+        got = run.store(conn, past, items, info)
+    run.check(conn, d, conn.execute("SELECT * FROM factor_run ORDER BY id DESC LIMIT 1").fetchone())
+
+    # 마지막 날의 움직임을 나눠 보려면 그날의 시장 값이 있어야 한다. 늦게 발표되는 값은 마지막 이틀을 비워 둔다
+    use, rows = days[-15:], []
+    for k, v in d.x.items():
+        x = cat.DRIVER[k]
+        if not x.series:
+            continue
+        level = np.cumsum(v[-len(use):])
+        level = 3 + level if x.diff else 100 * np.exp(level)
+        for at, y in list(zip(use, level, strict=True))[:-2 if x.late else None]:
+            seen = (at - timedelta(days=3 if at.weekday() == 0 else 1)) if x.before else at
+            rows.append((x.series[0], seen, round(float(y), 6), x.name))
+    with conn.cursor() as cur:
+        cur.executemany("INSERT INTO macro_raw (series, obs_date, value, name, source, revision, payload_hash) VALUES (%s,%s,%s,%s,'예시',1,'예시')", rows)
+
+    who = conn.execute("INSERT INTO agent_run (kind, tier, prompt_version, reserved_usd, cost_usd, ended_at, status, detail) "
+                       "VALUES ('검증', '분석', '예시', 0.01, 0, now(), '끝', %s) RETURNING id", (Jsonb({"run": got["run"]}),)).fetchone()["id"]
+    conn.execute("INSERT INTO factor_note (run_id, body, agent_run_id) VALUES (%s, %s, %s)", (
+        got["run"], ("외국인 순매수와 5거래일 뒤 수익의 관계가 약해져서 이제 확인된 요소로 세지 않아요. 미국 반도체 지수와 반도체 업종의 관계는 새로 쌓인 자료에서도 이어졌어요. "
+                     "함께 움직였다는 결과이고, 원인은 확인하지 못했어요."), who))
+    for key, channel, why, other in (
+            ("SENS:SOX:반도체:0", "수익성", "미국 반도체 주가에는 전 세계 반도체 주문에 대한 기대가 먼저 담겨서, 다음 날 국내 반도체 회사의 이익 기대도 함께 바뀌어요.",
+             "미국 주식 전체가 오른 날이라 함께 올랐을 수 있어요."),
+            ("SENS:SPX:코스피:0", "위험", "세계 투자자가 위험을 더 지려는 날에는 한국 주식도 함께 사요.", "같은 뉴스에 두 시장이 차례로 반응했을 뿐일 수 있어요.")):
+        conn.execute("UPDATE factor_hypo SET channel = %s, why = %s, other = %s, plausible = '높음' WHERE id = %s AND why IS NULL", (channel, why, other, key))
+    run.add(conn, "SENS", "USDKRW", "자동차", 0, "KRW_WEAK", 1, "원화가 약해지는 흐름이 이어질 때 환율이 이익 전망에 더 크게 반영될 수 있어요.", "AI", "수익성",
+            "원화가 약한 때는 세계 경기가 나쁜 때와 겹쳐요.")
 
 
 def check(conn) -> None:

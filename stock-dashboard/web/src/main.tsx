@@ -1,6 +1,7 @@
 import { StrictMode, useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { usePoll, type Model, type Positions, type Scorecard, type State, type Summary } from './api'
+import { FactorsPage } from './Factors'
 import { hm, md, won } from './format'
 import { Holdings } from './Holdings'
 import { Home } from './Home'
@@ -12,12 +13,14 @@ import './style.css'
 import { DICT, VoiceContext, type Voice } from './terms'
 import { Tooltip } from './ui'
 
-const MENU = [['', '종합 현황'], ['signals', '매수 신호'], [null, '주문·원장'], ['holdings', '보유 종목'], ['stock', '종목·트렌드'], ['model', '예측 모델'], ['scorecard', '성적표']] as const
+const MENU = [['', '종합 현황'], ['signals', '매수 신호'], [null, '주문·원장'], ['holdings', '보유 종목'], ['stock', '종목·트렌드'], ['factors', '영향 요소'], ['model', '예측 모델'], ['scorecard', '성적표']] as const
 
 // 국내는 #/stock/005930, 미국은 #/stock/us/AAPL. 종목 이름의 빗금은 %2F로 적는다
 const read = () => {
   const [page = '', arg = '', sub = ''] = location.hash.replace(/^#\/?/, '').split('/')
-  return { page, arg: /^[0-9A-Z]{6}$/.test(arg) ? arg : null, us: arg === 'us' && /^(?:[0-9A-Z.-]|%2F){1,16}$/.test(sub) ? decodeURIComponent(sub) : null }
+  let hypo = null
+  try { hypo = page === 'factors' && arg ? decodeURIComponent(arg).slice(0, 80) : null } catch { /* 잘린 주소 */ }
+  return { page, hypo, arg: /^[0-9A-Z]{6}$/.test(arg) ? arg : null, us: arg === 'us' && /^(?:[0-9A-Z.-]|%2F){1,16}$/.test(sub) ? decodeURIComponent(sub) : null }
 }
 
 function useSaved<T extends string | number>(key: string, first: T, allowed: readonly T[]): [T, (v: T) => void] {
@@ -66,7 +69,7 @@ function App() {
           <button className="lk" onClick={() => dict.current!.showModal()}>용어 사전</button>
         </div>
         <ul className="legend" aria-label="표시 뜻">
-          <li><i className="up">▲</i>상승, 이익</li><li><i className="down">▼</i>하락, 손실</li><li><i className="dot" />{page === 'model' ? '기준 통과' : '정상, 코스피를 이긴 주'}</li>{page === 'model' && <li><i className="ref" />기준값</li>}
+          <li><i className="up">▲</i>상승, 이익</li><li><i className="down">▼</i>하락, 손실</li><li><i className="dot" />{page === 'model' || page === 'factors' ? '기준 통과' : '정상, 코스피를 이긴 주'}</li>{page === 'model' && <li><i className="ref" />기준값</li>}
         </ul>
       </nav>
       <main>
@@ -78,6 +81,7 @@ function App() {
         {s && page === '' && summary.data && <Home data={summary.data} state={s} />}
         {s && page === 'holdings' && positions.data && <Holdings data={positions.data} state={s} />}
         {page === 'model' && model.data && <ModelPage data={model.data} />}
+        {page === 'factors' && <FactorsPage id={route.hypo} />}
         {s && page === 'signals' && <SignalsPage state={s} />}
         {page === 'scorecard' && card.data && <ScorecardPage data={card.data} pick={setVersion} />}
         {s && page === 'stock' && <Stock symbol={route.arg} us={route.us} days={days} state={s} />}

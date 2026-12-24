@@ -1,6 +1,7 @@
 import { Fragment } from 'react'
-import type { Forecast, Goal } from './api'
+import type { Forecast, Goal, Leaning } from './api'
 import { ticks } from './charts'
+import { factorLink, MarkTag } from './Factors'
 import { md, mdk, won } from './format'
 import { Card, Sized, Table } from './ui'
 
@@ -10,13 +11,22 @@ const pp = (v: number) => `${v > 0 ? '+' : v < 0 ? '−' : ''}${(Math.abs(v) * 1
 
 /** S7 5번: 확률을 평소보다 올리고 내린 정보 */
 export function Reasons({ f }: { f: Forecast }) {
-  const rows = [...f.reasons, { label: '나머지 정보', gain: f.rest! }], lim = Math.max(0.001, ...rows.map(r => Math.abs(r.gain)))
+  const rows = [...f.reasons, { label: '나머지 정보', gain: f.rest!, mark: null, id: null }], lim = Math.max(0.001, ...rows.map(r => Math.abs(r.gain)))
   return <Card title="이렇게 예측한 이유" sub={`평소 ${p1(f.base!)}에서 ${p1(f.prob!)}로`}>
-    <div>{rows.map(r => <div className="inf why" key={r.label}><span>{r.label}</span>
+    <div>{rows.map(r => <div className="inf why" key={r.label}><span>{r.id ? <a href={factorLink(r.id)}>{r.label}</a> : r.label}{r.mark && <MarkTag mark={r.mark} />}</span>
       <div className="trk"><i style={{ left: `${r.gain >= 0 ? 50 : 50 - Math.abs(r.gain) / lim * 50}%`, width: `${Math.abs(r.gain) / lim * 50}%`, background: r.gain >= 0 ? UP : DOWN }} /><u className="mid" /></div>
       <b>{pp(r.gain)}</b></div>)}</div>
-    <p className="note">오른쪽은 확률을 올린 정보, 왼쪽은 내린 정보예요. 모두 더하면 평소와의 차이가 돼요. 주가가 움직인 원인이라는 뜻은 아니에요.</p>
+    <p className="note">오른쪽은 확률을 올린 정보, 왼쪽은 내린 정보예요. 모두 더하면 평소와의 차이가 돼요. 주가가 움직인 원인이라는 뜻은 아니에요.{f.reasons.some(r => r.mark) && ' 이름 옆은 그 정보 하나만 따로 시험한 상태예요.'}</p>
   </Card>
+}
+
+/** 예측이 기대는 정보 가운데 확인된 것과 약해진 것의 몫 */
+export function Lean({ x }: { x: Leaning | null }) {
+  if (!x) return null
+  const p = (v: number) => `${Math.round(v * 100)}%`
+  const text = `예측 모델이 기대는 비중의 ${p(x.confirmed)}는 따로 시험해도 확인된 정보이고, ${p(x.unproven)}는 하나만으로는 근거가 부족해요.`
+  return x.weak >= 0.1 ? <p className="warnbar">예측 모델이 기대는 비중의 {p(x.weak)}가 요즘 힘을 잃었어요: {x.weak_names.join(', ')}. <a href="#/factors">영향 요소 보기</a></p>
+    : <p className="note">{text}{x.weak > 0 && ` 약해진 정보는 ${p(x.weak)}예요.`} <a href="#/factors">영향 요소 보기</a></p>
 }
 
 /** S7 4번: 5거래일 전에 예측한 범위와 실제 종가 */

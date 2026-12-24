@@ -1,4 +1,6 @@
 import type { Check, Model, Shown } from './api'
+import { factorLink, MarkTag } from './Factors'
+import { Lean } from './forecast'
 import { CalibrationChart, FoldChart, NeedChart } from './modelCharts'
 import { Card, Kpi, Table, Tag } from './ui'
 
@@ -96,10 +98,11 @@ function Result({ d, s }: { d: Model; s: Shown }) {
         <Table title="묶음별로 보기" head={['예측', '실제', '오차', '건수']} rows={deciles.map(x => [`${(x.pred * 100).toFixed(1)}%`, `${(x.real * 100).toFixed(1)}%`, `±${(x.se * 196).toFixed(1)}%p`, x.n.toLocaleString('ko-KR')])} />
       </Card>
       <Card title="많이 참고하는 정보" sub="전체 영향에서 차지하는 비율">
-        <div>{[...s.influence, { label: `나머지 ${s.rest.count}개`, how: '', share: s.rest.share }].map((x, i) =>
-          <div className="inf" key={x.label}><span {...(x.how ? { 'data-tip': x.how, tabIndex: 0 } : {})}>{x.label}</span>
+        <div>{[...s.influence, { label: `나머지 ${s.rest.count}개`, how: '', share: s.rest.share, mark: null, id: null }].map((x, i) =>
+          <div className="inf" key={x.label}><span {...(x.how ? { 'data-tip': x.how, tabIndex: 0 } : {})}>{x.label}{x.mark && (x.id ? <a href={factorLink(x.id)}><MarkTag mark={x.mark} /></a> : <MarkTag mark={x.mark} />)}</span>
             <div className="trk"><i style={{ left: 0, width: `${x.share / high * 100}%`, background: i < s.influence.length ? 'var(--me)' : '#B9BACB' }} /></div><b>{Math.round(x.share * 100)}%</b></div>)}</div>
         <p className="note">이름에 올리거나 누르면 계산식이 나와요. 많이 참고한다고 그 정보가 주가를 움직인다는 뜻은 아니에요.</p>
+        <Lean x={s.leaning} />
       </Card>
       <Card title="학습 기록" sub="같은 방법으로 6개월마다">
         {d.models.length ? <Conditions head={['모델', '학습 기간', '쓰는 기간', '기술 점검']} rows={d.models.map(m => ({ key: m.id, name: m.id,

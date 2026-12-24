@@ -4,6 +4,7 @@ import { LineChart, PriceChart, PriceLegend } from './charts'
 import { eok, hm, josa, md, mdk, pct, signed, tone, USD, usd, won, WON, type Money } from './format'
 import { Past, Reasons } from './forecast'
 import { Mood } from './Home'
+import { StockFactors } from './StockFactors'
 import { Term } from './terms'
 import { Card, Kpi, Table, Tag } from './ui'
 import { kind, shares, usLink } from './Us'
@@ -61,6 +62,7 @@ function Detail({ c, days, state }: { c: StockChart; days: number; state: State 
 
     <Trend c={c} days={days} today={today} money={WON}>액면분할과 증자가 있으면 앞의 가격을 지금 기준으로 맞춰서 그려요. 그래서 그때 보던 가격과 다를 수 있어요.</Trend>
     {f.status !== 'NONE' && <div className="g2"><Past f={f} />{ok && <Reasons f={f} />}</div>}
+    <StockFactors symbol={c.symbol} />
   </>
 }
 

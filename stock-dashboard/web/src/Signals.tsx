@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { usePoll, type Signal, type Signals, type State, type StockChart } from './api'
 import { PriceChart, PriceLegend } from './charts'
 import { eok, hm, mdk, pct, tone, won } from './format'
-import { Reasons } from './forecast'
+import { Lean, Reasons } from './forecast'
 import { Term } from './terms'
 import { Card, Row, Tag } from './ui'
 
@@ -33,6 +33,7 @@ export function SignalsPage({ state }: { state: State }) {
           {d.dates.map(x => <option key={x} value={x}>{mdk(x)}</option>)}</select></label></div>
       <p className="note">확률은 그날 시가에 사서 5거래일째 종가에 비용 {COST}를 빼고도 남을 가능성이에요.{d.base !== null && ` 평소에는 ${p0(d.base)}예요.`}{d.stage === 'OBSERVE' && ' 지금은 기록만 하는 단계라 주문하지 않아요.'}</p>
       {!d.current && d.date === d.dates[0] && <p className="warnbar">오늘 예측이 없어요. 마지막으로 저장한 예측이에요.</p>}
+      {d.current && <Lean x={d.leaning} />}
       {d.no_buy && <p className="warnbar">새로 사지 않는 날이에요. 이유: {d.no_buy}</p>}
       {d.on_time === false && <p className="warnbar">07:50이 지나 저장해서 관찰 기록에 넣지 않아요.</p>}
       {d.rows.length ? <div className="scroll"><table className="list">

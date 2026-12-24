@@ -3,6 +3,7 @@
 from datetime import date, datetime, timedelta
 
 from . import cal, scorecard, universe, views
+from .brain import view as factor_view
 from .config import KST
 from .model.features import LABELS
 from .model.rules import COST, FEE, HORIZON, STAGES, VALUE_SHARE
@@ -32,7 +33,7 @@ def is_current(conn, run: dict, now: datetime) -> bool:
 def signals(conn, now: datetime, day: date | None = None) -> dict:
     v = scorecard.versions(conn)
     out = {"version": None, "stage": None, "date": None, "dates": [], "current": False, "saved_at": None, "no_buy": None,
-           "rows": [], "more": 0, "count": 0, "total": 0, "base": None}
+           "rows": [], "more": 0, "count": 0, "total": 0, "base": None, "leaning": factor_view.leaning(conn)}
     if not v:
         return out
     version = v[0]["version"]
@@ -147,13 +148,13 @@ def stock(conn, now: datetime, symbol: str, closes: dict[date, float]) -> dict:
     start = closes.get(run["last_day"])
     ranges = conn.execute("SELECT horizon, q10::float8, q50::float8, q90::float8 FROM price_range_forecast WHERE trade_date = %s "
                           "AND version = %s AND symbol = %s ORDER BY horizon", (d, v, symbol)).fetchall()
-    ahead = _ahead(conn, d)
+    ahead, marks = _ahead(conn, d), factor_view.inputs(conn)
     return out | {
         "status": "OK", "prob": num(r["prob"], 6), "base": num(r["base_prob"], 6), "exp": num(r["exp_net"], 6), "rank": r["rank"],
         "candidate": r["is_candidate"], "cap": num(r["entry_cap"]),
         "path": [{"d": ahead[x["horizon"] - 1] if x["horizon"] <= len(ahead) else None,
                   **{k: num(start * (1 + x[k]), 2) for k in ("q10", "q50", "q90")}} for x in ranges] if start else [],
-        "reasons": [{"label": LABELS[n], "gain": g} for n, g in r["top"] or []], "rest": num(r["rest"], 6)}
+        "reasons": [{"label": LABELS[n], "gain": g, **(marks.get(n) or {"mark": None, "id": None})} for n, g in r["top"] or []], "rest": num(r["rest"], 6)}
 
 
 def _ahead(conn, d: date) -> list[date]:

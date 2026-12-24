@@ -14,7 +14,7 @@ PRICE_COLS = ("source", "trade_date", "symbol", "name", "market", "open", "high"
               "volume", "value", "shares", "ex_code")
 INDEX_COLS = ("source", "trade_date", "index_code", "open", "close")
 MASTER_COLS = ("symbol", "isin", "name", "market", "group_code", "is_spac", "is_preferred", "is_halted",
-               "is_delisting", "is_managed", "warn_code", "overheat_code", "listed_on")
+               "is_delisting", "is_managed", "warn_code", "overheat_code", "listed_on", "sector")
 
 
 def connect(dsn: str) -> psycopg.Connection:
@@ -27,7 +27,7 @@ def connect(dsn: str) -> psycopg.Connection:
 SCHEMAS = [("schema.sql", "price_raw"), ("002_screens.sql", "account_now"),
            ("003_model.sql", "model_check"), ("004_observe.sql", "prediction_run"),
            ("005_us.sql", "us_daily"), ("006_us_bars.sql", "us_bars"),
-           ("007_collect.sql", "collect_state")]
+           ("007_collect.sql", "collect_state"), ("008_factors.sql", "factor_hypo")]
 
 
 def init_schema(conn) -> list[str]:

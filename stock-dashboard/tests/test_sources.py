@@ -139,6 +139,9 @@ def test_master_fields(market):
     assert (a["name"], a["group_code"], a["is_halted"], a["is_preferred"]) == ("가상전자", "ST", False, False)
     assert pref["is_preferred"] and spac["is_spac"] and spac["listed_on"] == date(2026, 3, 1)
     assert halt["is_halted"] and halt["is_managed"] and not halt["is_delisting"]
+    assert a["sector"] == "0009"
+    big, none = parse_master(master_line("005930", "가상", market, sector="00130000") + master_line("005930", "가상", market, sector="00000000"), market)
+    assert (big["sector"], none["sector"]) == ("0013", None)      # 중분류가 없으면 대분류
     assert (halt["warn_code"], halt["overheat_code"]) == ("02", "2")
 
 

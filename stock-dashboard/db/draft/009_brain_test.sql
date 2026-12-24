@@ -1,8 +1,8 @@
 -- 분석엔진 초안의 '막아야 하는 일'이 DB에서 실제로 막히는지 확인한다. stock-dashboard 폴더에서 실행한다.
--- psql -v ON_ERROR_STOP=1 -f db/schema.sql -f db/002_screens.sql -f db/004_observe.sql -f db/draft/008_brain_test.sql
+-- psql -v ON_ERROR_STOP=1 -f db/schema.sql -f db/002_screens.sql -f db/004_observe.sql -f db/008_factors.sql -f db/draft/009_brain_test.sql
 \set QUIET on
 CREATE ROLE stockdash_agent;
-\ir 008_brain.sql
+\ir 009_brain.sql
 CREATE FUNCTION pg_temp.must_fail(label text, q text) RETURNS text LANGUAGE plpgsql AS $$
 BEGIN
   BEGIN EXECUTE q; EXCEPTION WHEN OTHERS THEN RETURN '통과  ' || label || '  [' || left(SQLERRM, 70) || ']'; END;
@@ -30,20 +30,30 @@ SELECT pg_temp.must_fail('조건 없는 조건부 관계', $$INSERT INTO kb_edge
 SELECT pg_temp.must_fail('처음부터 확인된 관계', $$UPDATE kb_edge SET valid_to = current_date WHERE id = 1; INSERT INTO kb_edge (src,dst,sign,channel,lag,lasts,why,basis,origin,status) SELECT src,dst,'+','위험','즉시','일시','설명을 적음','원리','사용자','확인' FROM kb_edge WHERE id = 1$$);
 SELECT e.id AS car FROM kb_edge e JOIN kb_node a ON a.id = e.src JOIN kb_node b ON b.id = e.dst WHERE a.name = '원·달러 환율' AND b.name = '자동차' \gset
 SELECT set_config('t.car', :'car', false) \g /dev/null
-CREATE FUNCTION pg_temp.tested(b numeric, later numeric) RETURNS void LANGUAGE sql AS $$
-  INSERT INTO kb_edge_test (edge_id,family,lag_days,data_from,data_to,n,beta,se,p,q,later_beta,later_n)
-  VALUES (current_setting('t.car')::int,'2027-01',0,'2020-01-02','2025-12-30',1470,b,.1,.0001,.02,later,240) $$;
-SELECT pg_temp.must_fail('중간 단계 관계를 수익률로 시험', $$INSERT INTO kb_edge_test (edge_id,family,lag_days,data_from,data_to,n,beta,se,p,q,later_beta,later_n) VALUES (1,'2027-01',0,'2020-01-02','2025-12-30',1470,.4,.1,.0001,.02,.1,240)$$);
-SELECT pg_temp.must_fail('시험 없이 확인으로', $$UPDATE kb_edge SET status = '확인' WHERE id = current_setting('t.car')::int$$);
-SELECT pg_temp.tested(.4, -.1) \g /dev/null
-SELECT pg_temp.must_fail('뒷기간에 방향이 바뀐 관계를 확인으로', $$UPDATE kb_edge SET status = '확인' WHERE id = current_setting('t.car')::int$$);
-SELECT pg_temp.tested(-.4, -.3) \g /dev/null
-SELECT pg_temp.must_fail('적어 둔 방향과 반대로 나온 관계를 확인으로', $$UPDATE kb_edge SET status = '확인' WHERE id = current_setting('t.car')::int$$);
-SELECT pg_temp.tested(.4, .3) \g /dev/null
-UPDATE kb_edge SET status = '확인' WHERE id = :car;
-SELECT '통과  시험을 통과하면 확인으로, 기록 ' || count(*) || '줄' FROM kb_edge_log;
+INSERT INTO factor_run (as_of, first, split, fit_days, tested, passed, info, code_commit) VALUES ('2027-01-29','2020-01-02','2026-01-22',1470,800,1,'{}','시험');
+INSERT INTO factor_hypo (id, kind, driver, target, horizon, sign, origin, status) VALUES ('SENS:USDKRW:자동차:0','SENS','USDKRW','자동차',0,1,'SEED','가설'), ('SENS:X:자동차:0','SENS','X','자동차',0,1,'SCAN','후보');
+CREATE FUNCTION pg_temp.tested(hypo text, b numeric, later numeric, dir int, ok boolean) RETURNS void LANGUAGE sql AS $$
+  INSERT INTO factor_run (as_of, first, split, fit_days, tested, passed, info, code_commit) VALUES ('2027-01-29','2020-01-02','2026-01-22',1470,800,1,'{}','시험');
+  INSERT INTO factor_exam (run_id,hypo_id,n,effect,se,sxx,p,q,later,later_n,whole,whole_se,direction,passed) VALUES ((SELECT max(id) FROM factor_run),hypo,1470,b,.1,1,.0001,.02,later,250,b,.1,dir,ok) $$;
+SELECT pg_temp.must_fail('처음부터 확인된 가설', $$INSERT INTO factor_hypo (id,kind,driver,target,horizon,origin,status) VALUES ('x','SENS','X','은행',0,'SEED','확인')$$);
+SELECT pg_temp.must_fail('시험 없이 확인으로', $$UPDATE factor_hypo SET status = '확인' WHERE id = 'SENS:USDKRW:자동차:0'$$);
+SELECT pg_temp.must_fail('뒤 기간에 방향이 바뀐 시험을 통과로 적기', $$SELECT pg_temp.tested('SENS:USDKRW:자동차:0', .4, -.1, 1, true)$$);
+SELECT pg_temp.tested('SENS:USDKRW:자동차:0', -.4, -.3, -1, true) \g /dev/null
+SELECT pg_temp.must_fail('적어 둔 방향과 반대로 나온 가설을 확인으로', $$UPDATE factor_hypo SET status = '확인' WHERE id = 'SENS:USDKRW:자동차:0'$$);
+SELECT pg_temp.must_fail('검증이 확인하지 않은 관계를 확인으로', $$UPDATE kb_edge SET status = '확인', hypo_id = 'SENS:USDKRW:자동차:0' WHERE id = current_setting('t.car')::int$$);
+SELECT pg_temp.tested('SENS:USDKRW:자동차:0', .4, .3, 1, true) \g /dev/null
+UPDATE factor_hypo SET status = '확인', reason = '통과' WHERE id = 'SENS:USDKRW:자동차:0';
+UPDATE kb_edge SET status = '확인', hypo_id = 'SENS:USDKRW:자동차:0' WHERE id = :car;
+SELECT '통과  시험을 통과하면 확인으로, 기록 ' || (SELECT count(*) FROM factor_log) || '줄과 ' || (SELECT count(*) FROM kb_edge_log) || '줄';
+SELECT pg_temp.tested('SENS:X:자동차:0', .4, .3, 1, true) \g /dev/null
+UPDATE factor_hypo SET status = '관찰', found_on = '2027-01-29' WHERE id = 'SENS:X:자동차:0';
+SELECT pg_temp.must_fail('나중에 찾은 가설을 새 자료 없이 확인으로', $$UPDATE factor_hypo SET status = '확인' WHERE id = 'SENS:X:자동차:0'$$);
+SELECT pg_temp.must_fail('가설의 방향 고치기', $$UPDATE factor_hypo SET sign = -1 WHERE id = 'SENS:USDKRW:자동차:0'$$);
+SELECT pg_temp.must_fail('길을 적지 않은 AI 제안', $$INSERT INTO factor_hypo (id,kind,driver,target,horizon,origin,status) VALUES ('y','PAIR','a*b','전체 종목',5,'AI','제안')$$);
+INSERT INTO factor_hypo (id,kind,driver,target,horizon,cond,why,origin,status) VALUES ('z','SENS','WTI','항공',0,'KRW_WEAK','연료비와 환율이 함께 오른다','AI','제안');
+SELECT pg_temp.must_fail('AI의 제안을 사람 없이 시험에 올리기', $$UPDATE factor_hypo SET status = '가설' WHERE id = 'z'$$);
 SELECT pg_temp.must_fail('관계의 방향 고치기', $$UPDATE kb_edge SET sign = '+', why = '다른 설명' WHERE id = 3$$);
-SELECT pg_temp.must_fail('떨어진 시험 지우기', $$DELETE FROM kb_edge_test$$);
+SELECT pg_temp.must_fail('떨어진 시험 지우기', $$DELETE FROM factor_exam$$);
 WITH n AS (INSERT INTO kb_node (kind, name) VALUES ('변수','새 변수') RETURNING id)
 INSERT INTO kb_edge (src,dst,sign,channel,lag,lasts,why,basis,origin,status) SELECT id, 1, '+','위험','즉시','일시','에이전트가 찾은 관계','통계','에이전트','제안' FROM n;
 SELECT pg_temp.must_fail('에이전트의 제안을 사람 없이 쓰기', $$UPDATE kb_edge SET status = '가설' WHERE origin = '에이전트'$$);
@@ -53,7 +63,6 @@ INSERT INTO factor_obs (factor_id,period,actual,expected,known_at,as_first,sourc
 SELECT '통과  예상과의 차이 ' || surprise FROM factor_obs;
 SELECT pg_temp.must_fail('발표된 값 고쳐 쓰기', $$UPDATE factor_obs SET actual = 2.0$$);
 
-INSERT INTO agent_budget VALUES (true, 2);
 INSERT INTO agent_run (kind,tier,prompt_version,reserved_usd) VALUES ('이유','분석','v1',1.5);
 SELECT pg_temp.must_fail('하루 비용 한도 넘기', $$INSERT INTO agent_run (kind,tier,prompt_version,reserved_usd) VALUES ('질문','분석','v1',0.6)$$);
 UPDATE agent_run SET status = '끝', ended_at = now(), cost_usd = 0.18;

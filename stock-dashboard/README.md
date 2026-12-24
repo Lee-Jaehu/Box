@@ -4,12 +4,12 @@
 
 | 폴더 | 내용 |
 | --- | --- |
-| `docs/` | [기본설계서](docs/01_기본설계서.md), [상세설계서](docs/02_상세설계서.md), [화면 용어](docs/03_화면용어.md), [분석엔진 설계서](docs/04_분석엔진_설계서.md)(세컨브레인과 에이전트. 자료 쌓기까지 만들었음) |
-| `src/stockdash/` | 수집 프로그램과 화면용 API. `model/`에 특징, 학습, 백테스트, 판정, 매일 예측 |
-| `web/` | 화면 S1 종합 현황, S2 매수 신호, S4 보유 종목, S5 성적표, S7 종목·트렌드, S8 예측 모델 (React) |
+| `docs/` | [기본설계서](docs/01_기본설계서.md), [상세설계서](docs/02_상세설계서.md), [화면 용어](docs/03_화면용어.md), [분석엔진 설계서](docs/04_분석엔진_설계서.md)(세컨브레인과 에이전트. 자료 쌓기까지 만들었음), [영향 요소 검증 설계서](docs/05_영향요소_검증_설계서.md) |
+| `src/stockdash/` | 수집 프로그램과 화면용 API. `model/`에 특징, 학습, 백테스트, 판정, 매일 예측. `brain/`에 영향 요소의 시험, 점검, AI |
+| `web/` | 화면 S1 종합 현황, S2 매수 신호, S4 보유 종목, S5 성적표, S7 종목·트렌드, S8 예측 모델, S10 영향 요소 (React) |
 | `db/` | PostgreSQL 스키마와 제약 시험. `draft/`는 분석엔진의 설계 초안이라 `init-db`가 읽지 않는다 |
 | `screens/` | [화면 설계 그림](screens/대시보드_화면.html) S1·S4·S7·S8, [분석 화면 그림](screens/분석_화면.html) S9, 용어 원본(`terms.json`) |
-| `config/` | 개장·마감 시각(`market_hours.toml`), 수수료와 세금(`costs.toml`), 백테스트용 시기별 세율과 호가 단위(`market_rules.toml`). 코드에는 이 값이 없다. 분석엔진이 매일 받는 환율·지수·금리 목록(`macro.toml`), 설계의 영향 항목(`factors.csv`)과 첫 관계(`edges_seed.csv`) |
+| `config/` | 개장·마감 시각(`market_hours.toml`), 수수료와 세금(`costs.toml`), 백테스트용 시기별 세율과 호가 단위(`market_rules.toml`). 코드에는 이 값이 없다. 분석엔진이 매일 받는 환율·지수·금리 목록(`macro.toml`), 설계의 영향 항목(`factors.csv`)과 첫 관계(`edges_seed.csv`), 영향 요소를 시험할 업종 묶음(`groups.toml`) |
 | `deploy/` | 서버에서 시각에 맞춰 돌리는 systemd 파일 |
 
 ## 1. 설치
@@ -80,6 +80,7 @@ stockdash backfill    # 2020년부터 받기
 | 20:30 | `stockdash evening` | 오늘 시세(종목마다 1건, 약 5분), 지수, 공시, 시장 요약, 마감 잔고 |
 | 21:00 | `stockdash predict` | 다음 거래일 예측 저장. 합격한 모델이 없으면 아무것도 하지 않는다 |
 | 21:10 | `stockdash collect` | 분석엔진 자료 쌓기(7절). 25~30분 |
+| 22:20 | `stockdash factors` | 영향 요소 검증(8절). 달마다 시험하고 거래일마다 점검한다 |
 | 매시 5분 | `stockdash news` | 뉴스와 공시 제목 |
 | 늘 | `stockdash watch` | 장중 10초마다 잔고와 현재가. 미국 주식 잔고와 일봉은 국내 장이 닫힌 동안 10분마다 |
 | 늘 | `stockdash web` | 화면 |
@@ -158,7 +159,7 @@ stockdash train              # 합격한 방법으로 쓸 모델 학습. 합격�
 
 ## 7. 분석엔진 자료 쌓기
 
-[분석엔진](docs/04_분석엔진_설계서.md)의 첫 단계입니다. 화면은 아직 없습니다. **추정 실적, ETF 유통 주수, 국내 금리는 지난 값을 되받을 수 없으므로** 일찍 켤수록 좋습니다.
+[분석엔진](docs/04_분석엔진_설계서.md)의 첫 단계입니다. 쌓은 자료는 8절의 영향 요소 검증이 씁니다. **추정 실적, ETF 유통 주수, 국내 금리는 지난 값을 되받을 수 없으므로** 일찍 켤수록 좋습니다.
 
 ```bash
 stockdash init-db            # 새 표 더하기
@@ -175,7 +176,33 @@ stockdash verify collect     # 최근 10거래일에 빠진 날
 - `verify collect`가 통과하면 A단계가 끝났다는 증거입니다. 10거래일이 지나야 합니다.
 - 뉴스는 제목만 저장하고 본문은 받지 않습니다. 저장한 자료를 저장소에 올리지 마세요.
 
-## 8. 시험
+## 8. 영향 요소 검증
+
+무엇이 주가와 함께 움직이는지 달마다 다시 시험하고, 그 힘이 남아 있는지 거래일마다 점검합니다. 결과는 영향 요소 화면(`#/factors`), 종목 화면, 예측 이유 옆에 나옵니다. 방법과 한계는 [설계서](docs/05_영향요소_검증_설계서.md)에 있습니다.
+
+```bash
+stockdash init-db                 # 새 표 더하기
+stockdash factors                 # 매일 22:20. 이번 달 시험을 안 했으면 시험하고, 점검한다
+stockdash factors list            # 확인된 것, 새로 찾은 것, 정할 가설
+stockdash factors show 'PRED:ret_5:전체 종목:5'
+stockdash factors add SENS WTI 항공 0 --when KRW_WEAK --sign - --why '연료비와 달러 비용이 함께 올라요'
+stockdash factors approve SENS:USDKRW:자동차:0:KRW_WEAK      # 받아들이지 않으려면 reject와 --why
+```
+
+- 첫 시험에는 **2년 넘는 시세**가 필요합니다. `backfill`과 `history --fill`을 먼저 끝내세요. 자료가 없는 요소는 빼고 시험합니다.
+- 전 종목 7년치면 시험 한 번에 3분쯤 걸리고 메모리를 3GB 넘게 씁니다(가짜 자료로 잰 값).
+- **'확인'은 원인이라는 뜻이 아니고, 예측 모델의 입력을 자동으로 바꾸지도 않습니다.** 새로 확인된 정보는 다음 실험의 후보입니다.
+
+**AI는 선택입니다.** 켜면 달마다 한 번, 새로 찾은 관계의 까닭과 다른 설명, 다음에 시험할 가설을 적습니다. 보유 종목, 금액, 종목 이름은 보내지 않습니다. 끄면 시험과 점검만 합니다.
+
+```bash
+pip install -e '.[agent]'
+# ~/.config/stockdash.env 에 네 줄: ANTHROPIC_API_KEY, LLM_MODEL, LLM_PRICE_IN, LLM_PRICE_OUT (단가는 토큰 100만 개의 달러)
+```
+
+하루 비용 한도는 2달러이고 DB가 막습니다. 서버에서는 `deploy/llm.conf`의 설명대로 넣습니다.
+
+## 9. 시험
 
 ```bash
 createdb stockdash_test
@@ -184,7 +211,7 @@ TEST_DATABASE_URL="dbname=stockdash_test" pytest
 
 `TEST_DATABASE_URL`이 없으면 DB 시험은 건너뜁니다. 시험은 가짜 서버로 돌고 외부에 접속하지 않습니다.
 
-## 9. 아직 확인하지 못한 것
+## 10. 아직 확인하지 못한 것
 
 **키가 필요한 API는 아직 한 번도 불러 보지 않았습니다.** 키 없이 받는 한국투자증권 종목 파일과 미국 재무부 금리만 실제로 확인했습니다. 나머지는 개발 환경에 키가 없어, 응답 모양은 [한국투자증권 공식 예제](https://github.com/koreainvestment/open-trading-api)와 공개 문서를 보고 맞췄습니다. `doctor`가 실패하면 그 줄부터 고쳐야 합니다. 특히 다음을 봐 주세요.
 
@@ -203,6 +230,7 @@ TEST_DATABASE_URL="dbname=stockdash_test" pytest
 | 추정 실적 | 행의 뜻이 예제에 없다 | 받은 그대로 저장하고, 아직 계산에 쓰지 않는다 |
 | 원유의 조회 구분 | `config/macro.toml`의 `kind = "N"`. 심볼은 종목 파일에서 확인했다 | `doctor`가 ✗로 표시하고 맞는 구분을 알려준다. `history`는 고칠 때까지 실험 수를 정하지 않는다 |
 | 뉴스 제목 | 종목을 비우면 전체가 오고, 시각을 옮기면 그 앞의 제목이 온다 | `news`가 실패로 남는다 |
+| 영향 요소의 검증 | 가짜 자료로만 돌렸다. AI는 부른 적이 없다 | 업종 표가 상식과 크게 다르면 자료의 날짜 맞춤부터 확인한다 |
 | 합병·분할 | 자동으로 확인하지 않는다 | `corp-action` 명령으로 사람이 확인한다 |
 
 알림은 아직 `alert_log` 표에만 쌓입니다. 휴대폰으로 보내는 기능은 5단계에서 만듭니다. 지금 메일로 나가는 것은 예측 해시뿐이고, 실제 메일 서버로는 아직 보내 보지 않았습니다.

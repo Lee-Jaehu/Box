@@ -26,7 +26,7 @@ def ready(conn, settings, fake):
     """종목 셋, 우선주 하나, ETF 둘이 있는 날 밤"""
     calendar(conn, settings, date(2026, 11, 2), date(2027, 1, 15))
     row = {"is_spac": False, "is_preferred": False, "is_halted": False, "is_delisting": False, "is_managed": False,
-           "warn_code": "00", "overheat_code": "0", "listed_on": date(2010, 1, 1), "market": "KOSPI", "isin": "x"}
+           "warn_code": "00", "overheat_code": "0", "listed_on": date(2010, 1, 1), "market": "KOSPI", "isin": "x", "sector": "0013"}
     db.save_master(conn, DAY, [{**row, "symbol": s, "name": f"가상 {s}", "group_code": "ST"} for s in STOCKS]
                    + [{**row, "symbol": "000015", "name": "가상우", "group_code": "ST", "is_preferred": True}]
                    + [{**row, "symbol": s, "name": "가상 ETF", "group_code": "EF"} for s in ("100010", "100020")])
@@ -383,7 +383,7 @@ def test_series_file_matches_the_design():
     assert {x.id for x in s.values() if x.trial} == {"USDKRW", "WTI", "SOX", "US10Y_REAL"}
     assert all(x.source in ("kis", "treasury") for x in s.values()) and len(s) == len(feeds.load_series())
     probes = {x.id for x in feeds.load_series(probe=True)} - set(s)
-    assert probes == {"KTB3Y", "KTB10Y", "COPPER", "GOLD"}
+    assert probes == {"KTB3Y", "KTB10Y"} and {"COPPER", "GOLD"} <= set(s)
     assert jobs.FIRST_DAY < collect.START_BY
 
 

@@ -19,9 +19,11 @@ FORECAST = {"predict": "21:00 내일 예측 저장", "lock": "07:50 예측 잠�
             "score": "13:50 어제 예측 다시 계산, 5거래일 지난 예측 채점"}
 COLLECT = {"collect": "21:10 분석엔진 자료 쌓기: 수급, 추정 실적, ETF 주수, 환율·금리",
            "news": "매시간 뉴스와 공시 제목"}
+FACTORS = {"exam": "이번 달 시험을 지금 한다. 이미 했으면 --again", "daily": "매일 점검만", "list": "확인, 새로 찾음, 약해짐, 제안 (--all이면 근거가 부족한 가설까지)", "show": "하나 자세히",
+           "add": "새 가설 등록: 종류 요소 대상 기간 [--when 조건] [--sign +|-] --why 까닭", "approve": "AI의 제안을 받아들인다", "reject": "쓰지 않기로 한다 (--why)"}
 # 묶음마다 성공해야 하는 작업. 휴장일에도 도는 것과 거래일에만 도는 것을 나눈다
 EXPECTED = ["token", "calendar", "master", "disclosures", "prices_evening", "index", "corp_actions", "breadth", "lock",
-            "recheck", "score", "predict", "macro", "etf", "estimate", *(f"flow_{k}" for k in feeds.FLOWS), "news"]
+            "recheck", "score", "predict", "factor_watch", "macro", "etf", "estimate", *(f"flow_{k}" for k in feeds.FLOWS), "news"]
 FLOWS = {"입금": "DEPOSIT", "출금": "WITHDRAW", "배당": "DIVIDEND", "이자": "INTEREST"}
 
 
@@ -35,6 +37,15 @@ def main(argv: list[str] | None = None) -> int:
     b.add_argument("--max-calls", type=int, default=9000, help="오늘 쓸 공공데이터 호출 수")
     for name, text in {**DAILY, **FORECAST, **COLLECT}.items():
         sub.add_parser(name, help=text)
+    x = sub.add_parser("factors", help="22:20 영향 요소 검증: 달마다 시험하고 매일 점검한다", formatter_class=argparse.RawDescriptionHelpFormatter,
+                       epilog="\n".join(f"{k:8} {v}" for k, v in FACTORS.items()))
+    x.add_argument("step", choices=[*FACTORS], nargs="?")
+    x.add_argument("what", nargs="*", help="show·approve·reject: 가설 번호. add: 종류 요소 대상 기간")
+    x.add_argument("--when", help="시장 상황 코드. 예: KRW_WEAK")
+    x.add_argument("--sign", choices=["+", "-"], help="시험 전에 정하는 방향")
+    x.add_argument("--why", default="", help="왜 그럴 것 같은지, 또는 쓰지 않는 까닭")
+    x.add_argument("--again", action="store_true", help="이번 달 시험을 한 번 더 한다")
+    x.add_argument("--all", action="store_true", help="기준을 넘지 못한 가설까지")
     sub.add_parser("status", help="오늘 작업과 남은 문제")
     h = sub.add_parser("history", help="자료마다 되받을 수 있는 첫날을 물어보고 실험을 몇 개 할지 정한다")
     h.add_argument("--fill", action="store_true", help="2020년부터의 수급과 환율·금리를 받는다. 끊기면 다시 실행해 이어 간다")
@@ -114,6 +125,9 @@ def _run(args, settings, conn) -> bool:
     if args.cmd in FORECAST:
         from .model import observe
         return getattr(observe, args.cmd)(c)
+    if args.cmd == "factors":
+        from .brain import report
+        return report.main(c, args)
     if args.cmd == "collect":
         return collect.collect(c)
     if args.cmd == "news":

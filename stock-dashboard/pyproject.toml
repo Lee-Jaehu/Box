@@ -17,6 +17,7 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest>=8", "ruff"]
+agent = ["anthropic>=2.25,<3"]
 
 [project.scripts]
 stockdash = "stockdash.cli:main"

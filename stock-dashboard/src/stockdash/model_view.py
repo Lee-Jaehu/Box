@@ -1,6 +1,7 @@
 """S8 예측 모델 화면의 자료. 기록해 둔 결과만 읽고 다시 계산하지 않는다."""
 
 from . import scorecard
+from .brain import view as factor_view
 from .model.features import HOW, KIND_TEXT, LABELS
 
 TOP = 6
@@ -27,13 +28,14 @@ def model(conn) -> dict:
         "range": None, "live": _live(conn), "models": _models(conn), "retrain_failed": _retrain(checks.get("RETRAIN"))}
     if v:
         m = next(r["m"] for r in rows if r["trial_no"] == v["shown"])
-        share = m["influence"]
+        share, marks = m["influence"], factor_view.inputs(conn)
         out |= {"need": v["need"], "curve": v["curve"], "pbo": v["pbo"], "shown": {
             "no": v["shown"], "sharpe": v["trials"][str(v["shown"])]["sharpe"], "checks": v["trials"][str(v["shown"])]["checks"],
             "ic": m["ic"], "ic_t": m["ic_t"], "brier_gain": 1 - m["brier"] / m["brier_base"], "first": m["first"],
             "last": m["last"], "trips": m["trips"], "trip_mean": m["trip_mean"], "win_rate": m["win_rate"],
             "hold_mean": m["hold_mean"], "folds": m["folds"], "months": m["months"], "deciles": m["deciles"],
-            "influence": [{"label": LABELS[x["name"]], "how": HOW[x["name"]], "share": x["share"]} for x in share[:TOP]],
+            "influence": [{"label": LABELS[x["name"]], "how": HOW[x["name"]], "share": x["share"], **(marks.get(x["name"]) or {"mark": None, "id": None})}
+                          for x in share[:TOP]], "leaning": factor_view.leaning(conn),
             "rest": {"count": len(share) - TOP, "share": sum(x["share"] for x in share[TOP:])}}}
         if "RANGE" in checks:
             d = checks["RANGE"]["detail"]

@@ -1,0 +1,12 @@
+[Unit]
+Description=stockdash factors
+
+# 저녁 시세(20:30), 수급(21:10), 예측(21:00~21:40)이 끝난 뒤. 두 번째는 앞의 것이 실패했을 때만 일한다
+[Timer]
+OnCalendar=Mon..Fri *-*-* 22:20:00 Asia/Seoul
+OnCalendar=Mon..Fri *-*-* 23:20:00 Asia/Seoul
+Unit=stockdash@factors.service
+Persistent=true
+
+[Install]
+WantedBy=timers.target

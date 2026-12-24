@@ -1,6 +1,6 @@
 -- 분석엔진(세컨브레인) 표의 설계 초안. docs/04_분석엔진_설계서.md 4절.
 -- 아직 `stockdash init-db`가 읽지 않는다. 구현할 때 db/로 옮기고 db.py의 SCHEMAS에 더한다.
--- schema.sql과 004_observe.sql 다음에 실행한다.
+-- schema.sql, 004_observe.sql, 008_factors.sql 다음에 실행한다. 관계 시험과 AI 비용 한도는 008_factors.sql로 옮겨 이미 쓰고 있다.
 
 -- ───────────── 1. 영향 항목과 관측값 ─────────────
 CREATE TABLE factor (                    -- config/factors.csv를 그대로 옮긴 것
@@ -52,6 +52,7 @@ CREATE TABLE kb_edge (                   -- '무엇이 무엇에 어떤 길로 �
   source_url text,
   origin    text NOT NULL CHECK (origin IN ('처음 목록','사용자','에이전트')),
   status    text NOT NULL DEFAULT '가설' CHECK (status IN ('제안','가설','확인','기각','보류')),
+  hypo_id   text REFERENCES factor_hypo,                     -- 이 관계를 수익률로 재는 가설. 할인율 같은 중간 단계는 잴 수 없어 비어 있다
   approved_by text, valid_from date NOT NULL DEFAULT current_date, valid_to date,
   created_at timestamptz NOT NULL DEFAULT now(),
   CHECK (src <> dst), CHECK (sign <> '?' OR coalesce(condition, '') <> ''),
@@ -59,27 +60,6 @@ CREATE TABLE kb_edge (                   -- '무엇이 무엇에 어떤 길로 �
   CHECK (origin <> '에이전트' OR status = '제안' OR approved_by IS NOT NULL)   -- 에이전트의 제안은 사람이 받아들여야 쓰인다
 );
 CREATE UNIQUE INDEX kb_edge_live ON kb_edge (src, dst) WHERE valid_to IS NULL;
-
-CREATE TABLE kb_edge_test (              -- 관계를 자료로 확인한 기록. 떨어진 것도 남긴다
-  id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-  edge_id bigint NOT NULL REFERENCES kb_edge, symbol text,   -- 빈 값이면 업종 전체를 모아 본 것
-  family text NOT NULL,                  -- 함께 센 시험 묶음. q는 이 묶음 안에서 계산한다
-  lag_days int NOT NULL CHECK (lag_days BETWEEN 0 AND 60),
-  data_from date NOT NULL, data_to date NOT NULL, n int NOT NULL CHECK (n > 0),
-  beta numeric NOT NULL, se numeric NOT NULL CHECK (se > 0), p numeric NOT NULL CHECK (p BETWEEN 0 AND 1), q numeric NOT NULL CHECK (q BETWEEN 0 AND 1),
-  later_beta numeric NOT NULL, later_n int NOT NULL,         -- 계산에 쓰지 않은 뒷기간의 값
-  passed boolean GENERATED ALWAYS AS (q < 0.1 AND sign(beta) = sign(later_beta) AND n >= 250) STORED,
-  at timestamptz NOT NULL DEFAULT now()
-);
-
-CREATE FUNCTION kb_test_guard() RETURNS trigger LANGUAGE plpgsql AS $$
-BEGIN                                    -- 중간 단계(할인율, 이자 비용)는 수익률로 잴 수 없다. 끝이 주가, 업종, 종목인 관계만 시험한다
-  IF NOT EXISTS (SELECT 1 FROM kb_edge e JOIN kb_node n ON n.id = e.dst WHERE e.id = NEW.edge_id AND (n.kind IN ('업종','종목','특성') OR n.name = '주가')) THEN
-    RAISE EXCEPTION '끝이 주가가 아닌 관계는 수익률로 시험할 수 없습니다';
-  END IF;
-  RETURN NEW;
-END $$;
-CREATE TRIGGER priced BEFORE INSERT ON kb_edge_test FOR EACH ROW EXECUTE FUNCTION kb_test_guard();
 
 CREATE TABLE kb_edge_log (               -- 상태가 바뀐 기록
   id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, edge_id bigint NOT NULL REFERENCES kb_edge,
@@ -92,9 +72,9 @@ BEGIN
      IS DISTINCT FROM (OLD.src, OLD.dst, OLD.sign, OLD.channel, OLD.why, OLD.condition, OLD.basis, OLD.origin, OLD.created_at) THEN
     RAISE EXCEPTION '관계의 내용은 고치지 않습니다. 끝내고(valid_to) 새로 적으세요';
   END IF;
-  IF NEW.status = '확인' AND OLD.status <> '확인' AND NOT EXISTS (SELECT 1 FROM kb_edge_test t WHERE t.edge_id = NEW.id AND t.passed
-       AND (NEW.sign = '?' OR sign(t.beta) = (NEW.sign || '1')::int)) THEN
-    RAISE EXCEPTION '적어 둔 방향으로 통과한 시험이 없는 관계는 확인으로 바꿀 수 없습니다';
+  IF NEW.status = '확인' AND OLD.status <> '확인' AND NOT EXISTS (SELECT 1 FROM factor_hypo h WHERE h.id = NEW.hypo_id AND h.status = '확인'
+       AND (NEW.sign = '?' OR h.sign = (NEW.sign || '1')::int)) THEN
+    RAISE EXCEPTION '검증 에이전트가 적어 둔 방향으로 확인하지 않은 관계는 확인으로 바꿀 수 없습니다';
   END IF;
   IF NEW.status <> OLD.status THEN INSERT INTO kb_edge_log (edge_id, was, now, by) VALUES (NEW.id, OLD.status, NEW.status, NEW.approved_by); END IF;
   RETURN NEW;
@@ -107,33 +87,7 @@ BEGIN
 END $$;
 CREATE TRIGGER start_low BEFORE INSERT ON kb_edge FOR EACH ROW EXECUTE FUNCTION kb_edge_new();
 
--- ───────────── 3. 에이전트 실행과 비용 ─────────────
-CREATE TABLE agent_budget (one boolean PRIMARY KEY DEFAULT true CHECK (one), usd_per_day numeric NOT NULL CHECK (usd_per_day >= 0));
-
-CREATE TABLE agent_run (
-  id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-  kind text NOT NULL CHECK (kind IN ('추출','이유','노트','질문')),
-  tier text NOT NULL CHECK (tier IN ('분석','추출')),        -- 실제 모델 이름은 detail에
-  prompt_version text NOT NULL, day date NOT NULL DEFAULT (now() AT TIME ZONE 'Asia/Seoul')::date,
-  started_at timestamptz NOT NULL DEFAULT now(), ended_at timestamptz,
-  reserved_usd numeric NOT NULL CHECK (reserved_usd > 0),    -- 부르기 전에 최대 비용을 잡아 둔다
-  cost_usd numeric CHECK (cost_usd >= 0),
-  status text NOT NULL DEFAULT '실행 중' CHECK (status IN ('실행 중','끝','버림','실패')),
-  detail jsonb NOT NULL DEFAULT '{}',
-  CHECK (status = '실행 중' OR (ended_at IS NOT NULL AND cost_usd IS NOT NULL))
-);
-CREATE INDEX ON agent_run (day);
-CREATE FUNCTION agent_budget_check() RETURNS trigger LANGUAGE plpgsql AS $$
-DECLARE cap numeric; used numeric;
-BEGIN
-  SELECT usd_per_day INTO cap FROM agent_budget FOR UPDATE;  -- 두 실행이 동시에 한도를 넘지 못하게 한 줄을 잡는다
-  SELECT coalesce(sum(coalesce(cost_usd, reserved_usd)), 0) INTO used FROM agent_run WHERE day = NEW.day;
-  IF cap IS NULL OR used + NEW.reserved_usd > cap THEN RAISE EXCEPTION '오늘 쓸 수 있는 비용을 넘습니다 (한도 %, 쓴 것 %)', coalesce(cap, 0), used; END IF;
-  RETURN NEW;
-END $$;
-CREATE TRIGGER budget BEFORE INSERT ON agent_run FOR EACH ROW EXECUTE FUNCTION agent_budget_check();
-
--- ───────────── 4. 사건 ─────────────
+-- ───────────── 3. 사건 ─────────────
 CREATE TABLE event (                     -- 본문은 저장하지 않는다. 제목, 링크, 뽑아낸 사실만 둔다
   id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   type text NOT NULL, factor_id text REFERENCES factor,
@@ -158,7 +112,7 @@ CREATE TABLE event_reaction (            -- 시장과 업종을 뺀 수익률. �
   at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY (event_id, symbol, h), FOREIGN KEY (event_id, symbol) REFERENCES event_symbol
 );
 
--- ───────────── 5. 움직임과 설명 ─────────────
+-- ───────────── 4. 움직임과 설명 ─────────────
 CREATE TABLE move (                      -- 설명되지 않는 움직임이 문턱을 넘은 순간
   id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   symbol text NOT NULL, at timestamptz NOT NULL,
@@ -192,7 +146,7 @@ BEGIN
 END $$;
 CREATE TRIGGER guard BEFORE INSERT ON claim FOR EACH ROW EXECUTE FUNCTION claim_guard();
 
--- ───────────── 6. 종목 노트와 내 생각 ─────────────
+-- ───────────── 5. 종목 노트와 내 생각 ─────────────
 CREATE TABLE stock_note (                -- 저녁에 바뀐 종목만 새 판을 더한다
   symbol text NOT NULL, version int NOT NULL CHECK (version > 0), body jsonb NOT NULL, run_id bigint NOT NULL REFERENCES agent_run,
   at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY (symbol, version)
@@ -205,7 +159,7 @@ CREATE TABLE thesis (                    -- 내가 산 이유와 틀렸다고 �
   CHECK (length(wrong_if) >= 5)
 );
 
--- ───────────── 7. 장중에 갱신한 확률 ─────────────
+-- ───────────── 6. 장중에 갱신한 확률 ─────────────
 CREATE TABLE intraday_forecast (         -- 잠근 아침 예측은 그대로 두고 여기에 따로 더한다. 주문에 쓰지 않는다
   trade_date date NOT NULL, version text NOT NULL, symbol text NOT NULL, at timestamptz NOT NULL,
   method text NOT NULL CHECK (method IN ('계산','모델')),    -- 계산: 지금까지의 움직임만 반영한 산수
@@ -225,18 +179,18 @@ BEGIN
 END $$;
 CREATE TRIGGER needs_lock BEFORE INSERT ON intraday_forecast FOR EACH ROW EXECUTE FUNCTION intraday_guard();
 
--- ───────────── 8. 추가만 되는 표, 에이전트의 권한 ─────────────
+-- ───────────── 7. 추가만 되는 표, 에이전트의 권한 ─────────────
 DO $$ DECLARE t text; BEGIN
-  FOREACH t IN ARRAY ARRAY['factor_obs','kb_edge_test','kb_edge_log','event_symbol','event_reaction','move','explanation','claim','stock_note','intraday_forecast'] LOOP
+  FOREACH t IN ARRAY ARRAY['factor_obs','kb_edge_log','event_symbol','event_reaction','move','explanation','claim','stock_note','intraday_forecast'] LOOP
     EXECUTE format('CREATE TRIGGER no_change BEFORE UPDATE OR DELETE ON %I FOR EACH ROW EXECUTE FUNCTION forbid_change()', t);
     EXECUTE format('CREATE TRIGGER no_truncate BEFORE TRUNCATE ON %I FOR EACH STATEMENT EXECUTE FUNCTION forbid_change()', t);
   END LOOP;
-  FOREACH t IN ARRAY ARRAY['kb_edge','event','agent_run','thesis'] LOOP
+  FOREACH t IN ARRAY ARRAY['kb_edge','event','thesis'] LOOP
     EXECUTE format('CREATE TRIGGER no_delete BEFORE DELETE ON %I FOR EACH ROW EXECUTE FUNCTION forbid_change()', t);
   END LOOP;
   -- 에이전트의 도구가 쓰는 계정. 잔고, 주문, 승인 표는 읽을 수도 없다
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'stockdash_agent') THEN
-    GRANT SELECT ON factor, factor_obs, kb_node, kb_edge, kb_edge_test, event, event_symbol, event_reaction, move, explanation, claim, stock_note, intraday_forecast,
+    GRANT SELECT ON factor, factor_obs, kb_node, kb_edge, factor_hypo, factor_run, factor_exam, factor_stock, factor_watch, event, event_symbol, event_reaction, move, explanation, claim, stock_note, intraday_forecast,
                     price_raw, index_raw, quote_now, disclosure, prediction, price_range_forecast, prediction_reason TO stockdash_agent;
   END IF;
 END $$;

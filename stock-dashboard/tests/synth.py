@@ -87,4 +87,4 @@ def store(conn, p, days=None):
 def master(i, **kw):
     return {"symbol": f"{i:05}0", "isin": f"KR7{i:05}0003", "name": f"가상 {i}", "market": "KOSPI", "group_code": "ST",
             "is_spac": False, "is_preferred": False, "is_halted": False, "is_delisting": False, "is_managed": False,
-            "warn_code": "00", "overheat_code": "0", "listed_on": date(2010, 1, 4)} | kw
+            "warn_code": "00", "overheat_code": "0", "listed_on": date(2010, 1, 4), "sector": "0013"} | kw

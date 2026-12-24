@@ -380,7 +380,8 @@ def state(conn, now: datetime, demo: bool) -> dict:
 JOB_NAMES = {"token": "접속 토큰", "calendar": "거래일 달력", "master": "종목 목록", "disclosures": "공시",
              "prices_official": "공식 시세", "prices_evening": "당일 시세", "index": "지수", "schedules": "권리 일정",
              "corp_actions": "권리 변동", "compare": "종가 비교", "breadth": "시장 요약", "account_close": "마감 잔고"}
-WORK_NAMES = {"predict": "내일 예측", "lock": "예측 잠그기", "recheck": "예측 다시 계산하기", "score": "예측 채점"}
+WORK_NAMES = {"predict": "내일 예측", "lock": "예측 잠그기", "recheck": "예측 다시 계산하기", "score": "예측 채점",
+              "factor_exam": "영향 요소 시험", "factor_watch": "영향 요소 매일 점검", "factor_agent": "영향 요소 AI 해석"}
 
 
 def todo(conn, now: datetime, acct: dict | None, stale: bool) -> list[dict]:
@@ -431,6 +432,8 @@ def todo(conn, now: datetime, acct: dict | None, stale: bool) -> list[dict]:
             what = WORK_NAMES.get(r["job"]) or f"{JOB_NAMES.get(r['job'], r['job'])} 받기"
             add(f"{what}에 실패했어요", (r["detail"] or {}).get("error", "")[:160])
     _forecast_todo(conn, now, add)
+    from .brain import view  # 이 파일을 불러다 쓰는 쪽이라 여기서만 부른다
+    view.todo(conn, add)
     for w in cal.warnings(conn, now.date()):
         add("개장 시각을 확인해 주세요", w)
     return out

@@ -30,11 +30,11 @@ def days_between(a, b):
 
 
 def master_line(symbol, name, market, group="ST", spac="N", halted="N", delisting="N", managed="N", warn="00",
-                overheat="0", listed="20100101", preferred="0"):
-    size, at = {"KOSPI": (227, [0, 29, 32, 60, 61, 62, 63, 105, 158]),
-                "KOSDAQ": (221, [0, 24, 27, 55, 56, 57, 58, 100, 153])}[market]
+                overheat="0", listed="20100101", preferred="0", sector="00130009"):
+    size, at = {"KOSPI": (227, [0, 3, 29, 32, 60, 61, 62, 63, 105, 158]),
+                "KOSDAQ": (221, [0, 3, 24, 27, 55, 56, 57, 58, 100, 153])}[market]
     tail = [" "] * size
-    for pos, v in zip(at, [group, spac, overheat, halted, delisting, managed, warn, listed, preferred], strict=True):
+    for pos, v in zip(at, [group, sector, spac, overheat, halted, delisting, managed, warn, listed, preferred], strict=True):
         tail[pos:pos + len(v)] = v
     return symbol.ljust(9).encode() + f"KR7{symbol}003".encode() + name.encode("cp949").ljust(40) \
         + "".join(tail).encode() + b"\n"

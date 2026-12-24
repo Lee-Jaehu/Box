@@ -14,6 +14,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from . import db, forecast_view, model_view, scorecard, us, views
+from .brain import view as factor_view
 from .config import KST, ROOT, Settings
 from .costs import load_costs
 
@@ -102,6 +103,22 @@ def create_app(settings: Settings, connect=None, dist=DIST) -> FastAPI:
             raise HTTPException(404, "그런 종목이 없어요")
         c.execute(TOUCH, (symbol,))
         return out | {"forecast": forecast_view.stock(c, clock(c)[0], symbol, out.pop("closes"))}
+
+    @app.get("/api/symbols/{symbol}/factors")
+    def stock_factors(c: Conn, symbol: str):
+        if not re.fullmatch(SYMBOL, symbol):
+            raise HTTPException(404, "그런 종목이 없어요")
+        return factor_view.stock(c, symbol)
+
+    @app.get("/api/factors")
+    def factors(c: Conn):
+        return factor_view.overview(c)
+
+    @app.get("/api/factors/one")
+    def factor(c: Conn, hypo: Annotated[str, Query(alias="id", max_length=80)]):
+        if (out := factor_view.detail(c, hypo)) is None:
+            raise HTTPException(404, "아직 시험하지 않은 조합이에요")
+        return out
 
     @app.get("/api/us/chart")
     def us_chart(c: Conn, symbol: Annotated[str, Query(pattern=US_SYMBOL)], days: Days = 60):

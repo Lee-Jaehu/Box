@@ -25,7 +25,7 @@ export type Signal = { symbol: string; name: string; close: number | null; cap: 
   net: number | null; kospi: number | null; news: string[]; ex_dates: string[]
   size: { price: number; rows: { id: 'symbol' | 'total' | 'volume'; amount: number; qty: number }[]; binding: string; qty: number } | null }
 export type Signals = { version: string | null; stage: string | null; date: string | null; dates: string[]; current: boolean
-  saved_at: string | null; on_time?: boolean; no_buy: string | null; rows: Signal[]; more: number; count: number; total: number; base: number | null }
+  saved_at: string | null; on_time?: boolean; no_buy: string | null; rows: Signal[]; more: number; count: number; total: number; base: number | null; leaning: Leaning | null }
 export type Goal = { id: 'days' | 'signals' | 'saved' | 'same'; value: number; need: number; ok: boolean | null }
 export type Brief = { version: string; stage: string; current: boolean; date: string; count: number; rows: Signal[]; base: number | null
   no_buy: string | null; checks: Goal[]; ready: boolean }
@@ -42,7 +42,7 @@ export type Scorecard = { versions: string[]; version: string | null; stage: str
 export type Range = { d: string | null; q10: number; q50: number; q90: number }
 export type Forecast = { status: 'NONE' | 'MISSING' | 'OUT' | 'OK'; why: string | null; date: string | null; last_day: string | null
   prob: number | null; base: number | null; exp: number | null; rank: number | null; total: number | null; candidate: boolean; cap: number | null
-  path: Range[]; range_kind: 'MODEL' | 'SIMPLE' | null; reasons: { label: string; gain: number }[]; rest: number | null
+  path: Range[]; range_kind: 'MODEL' | 'SIMPLE' | null; reasons: { label: string; gain: number; mark: Mark | null; id: string | null }[]; rest: number | null
   past: { d: string; from: string; low: number; high: number; real: number; inside: boolean }[]; past_need: number }
 export type Positions = { account: Account | null; performance: Performance; expected: { [symbol: string]: number }; us: Us | null
   costs: { fee: number; tax: number; slippage: number } }
@@ -63,7 +63,7 @@ export type Shown = { no: number; sharpe: number; checks: Check[]; ic: number; i
   first: string; last: string; trips: number; trip_mean: number | null; win_rate: number | null; hold_mean: number | null
   folds: { name: string; ic: number; days: number }[]; months: { m: string; ic: number }[]
   deciles: Decile[]
-  influence: { label: string; how: string; share: number }[]; rest: { count: number; share: number } }
+  influence: { label: string; how: string; share: number; mark: Mark | null; id: string | null }[]; rest: { count: number; share: number }; leaning: Leaning | null }
 export type Model = { status: 'NONE' | 'RUNNING' | 'FAILED' | 'PASSED'; checks: { id: string; ok: boolean | null }[]
   registered: number; done: number; need: number | null; curve: { n: number; need: number }[]; pbo: number | null
   live: (Live & { odd_date: string; odd: { label: string; psi: number | null }[] }) | null
@@ -71,6 +71,36 @@ export type Model = { status: 'NONE' | 'RUNNING' | 'FAILED' | 'PASSED'; checks: 
   trials: { no: number; name: string; info: string; done: boolean; ic: number | null; sharpe: number | null; passed: boolean | null }[]
   models: { id: string; fit_from: string; fit_to: string; valid_from: string; valid_to: string; checks: { id: string; ok: boolean }[] }[]
   retrain_failed: { id: string; failed: string[] } | null }
+
+/** 영향 요소의 검증 상태. 서버의 brain/view.py가 붙인다 */
+export type Mark = '확인' | '흔들림' | '약해짐' | '새로 찾음' | '근거 부족' | '시장 값' | '제안' | '기각'
+export type Leaning = { confirmed: number; weak: number; unproven: number; market: number; weak_names: string[] }
+export type Est = { b: number; se: number; n: number }
+export type FactorBrief = { id: string; status: string; mark: Mark; grade: string | null; b: number; se: number; passed: boolean; covered: string | null }
+export type Cell = FactorBrief & { d: string; t: string }
+export type FactorDriver = { id: string; name: string; step: number; diff: boolean; bucket: string; sd?: number; max?: number }
+export type Factors = { run: { as_of: string; first: string; split: string; tested: number; passed: number; missing: string[] } | null
+  watch_day: string | null; counts: { [status: string]: number }; note: { body: string; at: string } | null
+  changes: { id: string; name: string; was: Mark; now: Mark; as_of: string; reason: string }[]
+  drivers: FactorDriver[]; targets: { name: string; beta: number | null }[]; cells: Cell[]
+  info: { driver: string; name: string; how: string; used: boolean; share: number | null; h: { [days: string]: FactorBrief | undefined }; drop: Est | null }[]
+  pairs: (FactorBrief & { name: string })[]; special: (FactorBrief & { name: string; origin: string })[]
+  events: { name: string; n: number; h: { [days: string]: FactorBrief | undefined } }[]
+  proposals: { id: string; name: string; sign: number | null; why: string; other: string | null }[]
+  natural: { id: string; name: string; on: string; b: number; p: number }[]; ablation: { ic: number; se: number } | null }
+export type Factor = FactorBrief & { kind: 'SENS' | 'PRED' | 'PAIR' | 'EVENT'; h: number; name: string; kind_name: string; driver_name: string
+  step: number | null; diff: boolean | null; how: string | null; why: string | null; other: string | null; channel: string | null; by_ai: boolean
+  status_help: string; reason: string; n: number; fit: number; later: number | null; score: number | null; path: [string, number][]
+  history: { as_of: string; b: number; later: number | null; passed: boolean; grade: string | null }[]
+  checks: { name: string; ok: boolean | null }[]; answers: { q: string; a: string; good: boolean | null }[]
+  stocks: { symbol: string; name: string; b: number; se: number }[]
+  detail: { years?: (Est & { y: number })[]; regimes?: (Est & { id: string })[]; lags?: (Est & { h: number })[]; bins?: Est[]
+    path?: (Est & { d: number })[]; groups?: (Est & { g: string })[]; stocks?: { n: number } } }
+export type StockFactors = { status: 'NONE' | 'OUT' | 'OK'; as_of: string | null; group: string | null; market: { beta: number } | null
+  day: { d: string; ret: number; market: { name: string; move: number; effect: number }; group: number | null; rest: number; usual: number; odd: boolean
+    parts: { id: string; name: string; move: number; diff: boolean; effect: number }[]; missing: string[] } | null
+  drivers: { id: string; name: string; step: number; diff: boolean; effect: number; err: number; via_market: number; own: number; mark: Mark; hypo: string | null }[]
+  events: { d: string; name: string; id: string; n: number; passed: boolean; day: number | null; after: { b: number; se: number } }[] }
 
 export type Loaded<T> = { data: T | null; error: string | null; path: string | null }
 
