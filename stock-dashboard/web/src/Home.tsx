@@ -23,6 +23,8 @@ export const dayWord = (state: State, at: string) => (state.now.slice(0, 10) ===
 export function Home({ data, state }: { data: Summary; state: State }) {
   const { market: m, account: a, performance: p } = data
   const gap = p.cum !== null && p.kospi !== null ? p.cum - p.kospi : null
+  const movers = (a?.rows ?? []).filter(r => r.today != null && r.today !== 0)
+    .sort((x, y) => Math.abs(y.today!) - Math.abs(x.today!)).slice(0, 3)
   const last = p.equity.at(-1)
   return <>
     <section className="card"><div className="chips">
@@ -38,15 +40,22 @@ export function Home({ data, state }: { data: Summary; state: State }) {
     </div></section>
 
     {a && <section className="card"><div className="kpi">
-      <Kpi label="총평가금액" value={`${won(a.total)}원`}><Today v={a.today} day={dayWord(state, a.at)} /></Kpi>
-      <Kpi label={last ? `누적 수익, ${mdk(last.d)} 종가까지` : '누적 수익'} value={p.cum === null ? '−' : pct(p.cum)} tone={tone(p.cum)}>
+      <Kpi label="국내 계좌 평가액" value={`${won(a.total)}원`}><Today v={a.today} day={dayWord(state, a.at) + " 보유분 변동"} /></Kpi>
+      <Kpi label={last ? `누적 수익률, ${mdk(last.d)} 종가까지` : '누적 수익률'} value={p.cum === null ? '−' : pct(p.cum)} tone={tone(p.cum)}>
         {p.cum === null ? <Tag>{p.unexplained.length ? '입출금을 확인하면 계산해요' : '마감 기록이 이틀 모이면 나와요'}</Tag>
           : gap !== null && <Tag kind={gap >= 0 ? 'r' : 'b'}>코스피보다 {pct(gap).replace('%', '%p')}</Tag>}
       </Kpi>
-      <Kpi label="보유 종목 손익, 비용 뺀 값" value={`${signed(a.net)}원`} tone={tone(a.net)}>
+      <Kpi label="예상 비용 차감 후 평가손익" value={`${signed(a.net)}원`} tone={tone(a.net)}>
         {a.net_pct !== null && <Tag kind={a.net > 0 ? 'r' : a.net < 0 ? 'b' : ''}>{pct(a.net_pct)}</Tag>}</Kpi>
       <Kpi label="현금" value={`${won(a.cash)}원`}><Tag>전체의 {a.total ? (a.cash / a.total * 100).toFixed(1) : 0}%</Tag></Kpi>
-    </div></section>}
+    </div>
+      {movers.length > 0 && <div className="chips">
+        <b>평가액 변동이 큰 보유 종목</b>
+        {movers.map(r => <a key={r.symbol} href={'#/stock/' + r.symbol}>
+          {r.name} <strong className={tone(r.today)}>{signed(r.today!)}원</strong></a>)}
+      </div>}
+      <p className="note">현재 보유 수량 기준의 추정 변동액입니다. 전일 기준가와 비교하며, 전량 당일 매수 시 평균 매입가를 사용합니다. 매도한 수량의 실현손익은 제외됩니다.{a.rows.some(r => r.today === null) && ' 기준가가 없는 종목은 순위에서 제외했습니다.'}</p>
+    </section>}
 
     {data.us && <UsLine us={data.us} total={a?.total ?? null} />}
 
@@ -67,7 +76,7 @@ export function Home({ data, state }: { data: Summary; state: State }) {
         {a?.rows.length ? <HoldingBars account={a} /> : <p className="empty">{a ? '보유한 종목이 없어요.' : '잔고를 받으면 보여드려요.'}</p>}
       </Card>
     </div>
-    <p className="note">{data.signals ? '승인할 주문, 안전 한도, 자동 단계는 주문 기능이 생기면' : '오늘의 신호는 예측 모델이 검증을 통과하면, 승인할 주문과 안전 한도는 주문 기능이 생기면'} 여기에 나와요.</p>
+    {!data.signals && <p className="note">모델 검증을 통과하면 5거래일 예측이 표시됩니다. <a href="#/model">검증 진행 상황 보기</a></p>}
   </>
 }
 
