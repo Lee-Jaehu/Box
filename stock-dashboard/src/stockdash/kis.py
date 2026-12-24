@@ -13,7 +13,7 @@ from .http import ApiError, Http, check_status
 from .parse import to_date, to_int, to_num, ymd
 
 READ_ONLY = ("/uapi/domestic-stock/v1/quotations/", "/uapi/domestic-stock/v1/ksdinfo/",
-             "/uapi/overseas-price/v1/quotations/")
+             "/uapi/overseas-price/v1/quotations/", "/uapi/etfetn/v1/quotations/")
 # trading/ 아래에는 주문도 있다. 잔고 조회 주소 두 개만 글자 그대로 허용한다
 BALANCE = "/uapi/domestic-stock/v1/trading/inquire-balance"
 US_BALANCE = "/uapi/overseas-stock/v1/trading/inquire-present-balance"
@@ -273,6 +273,20 @@ class Kis:
         with zipfile.ZipFile(io.BytesIO(res.content)) as z:
             raw = z.read(f"{market.lower()}_code.mst")
         return parse_master(raw, market)
+
+
+def foreign_symbols(settings: Settings, **http_kw) -> list[tuple[str, str, str]]:
+    """해외지수 종목 파일의 (구분, 심볼, 이름). 심볼이 틀렸을 때 맞는 것을 찾는 데만 쓴다."""
+    http = Http(per_second=1, timeout=30, secrets=settings.secrets, **http_kw)
+    res = http.request("GET", MASTER_URL.format("frgn"), check_status)
+    with zipfile.ZipFile(io.BytesIO(res.content)) as z:
+        raw = z.read("frgn_code.mst")
+
+    def text(b: bytes) -> str:
+        return b.decode("cp949", "replace").strip()
+
+    # 구분 1 + 심볼 10 + 영문명 39 + 한글명 40 (stocks_info의 '해외주식지수정보.h')
+    return [(text(b[:1]), text(b[1:11]), f"{text(b[50:90])} {text(b[11:50])}".strip()) for b in raw.splitlines() if b.strip()]
 
 
 # 종목 파일은 '단축코드 9 + 표준코드 12 + 이름' 뒤에 고정 길이 칸이 붙는다.

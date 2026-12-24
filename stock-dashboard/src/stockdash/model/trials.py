@@ -10,6 +10,7 @@ import numpy as np
 from psycopg.types.json import Jsonb
 
 from .. import cal, db
+from ..collect import decided
 from ..config import ROOT
 from ..parse import payload_hash
 from . import backtest, features, judge, learn, panel
@@ -146,7 +147,7 @@ def last_checks(conn) -> dict[str, dict]:
 
 # ───────────── 2. 등록 ─────────────
 def register(conn, keep_rule: str = "") -> list[int]:
-    """실험 6개의 번호를 받는다. 점검을 통과하지 않았으면 거부한다."""
+    """실험의 번호를 한꺼번에 받는다. 점검을 통과하지 않았거나, 정한 개수와 다르면 거부한다."""
     checks = last_checks(conn)
     for kind, name in (("LEAK", "미래 정보 검사"), ("SHUFFLE", "가짜 정답 검사"), ("REPEAT", "재현 검사")):
         if kind not in checks or not checks[kind]["passed"]:
@@ -155,6 +156,12 @@ def register(conn, keep_rule: str = "") -> list[int]:
         raise RuntimeError(
             f"확률 50% 이상이 하루 평균 {max(checks['RULE']['detail']['per_day'].values()):.1f}개입니다. 초안의 확률 50% 규칙을 "
             "쓸지 다시 정하세요. 지금 규칙(비용 뺀 기대 > 0)을 그대로 쓰려면 --keep-rule '이유'를 붙입니다")
+    # 몇 개를 할지는 결과를 보기 전에 자료 이력만 보고 정한다. 8개로 정했으면 6개만 먼저 돌려 볼 수 없다
+    planned = decided(conn)
+    if planned is None:
+        raise RuntimeError("자료 이력 점검이 실패한 채로 남아 있습니다. `stockdash history`를 다시 실행하세요")
+    if planned != len(TRIALS):
+        raise RuntimeError(f"실험을 {planned}개로 정했습니다. 7·8번의 입력(수급, 환율·금리)을 만든 뒤 {planned}개를 한꺼번에 등록합니다")
     with conn.transaction():
         for kind, info in TRIALS:
             r = recipe(kind, info)

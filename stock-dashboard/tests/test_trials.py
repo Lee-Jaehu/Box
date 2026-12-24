@@ -91,6 +91,7 @@ def small(monkeypatch):
 
 
 def checks(conn, rule=True, leak=True):
+    conn.execute("INSERT INTO history_check (trials, detail) VALUES (6, '{}')")
     for k in ("LEAK", "SHUFFLE", "REPEAT", "RULE"):
         trials.save_check(conn, k, {"LEAK": leak, "RULE": rule}.get(k, True), {"per_day": {"로지스틱 회귀": 9.0}}, "h")
 

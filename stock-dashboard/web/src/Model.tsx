@@ -46,7 +46,7 @@ function Before({ d }: { d: Model }) {
       <Conditions head={['점검', '결과']} rows={d.checks.map(c => ({ key: c.id, name: PRE[c.id]!, cells: [], ok: c.ok }))} />
       <p className="note">stockdash trials check로 점검해요.</p>
     </Card>
-    <Card title="실험 순서" sub="6번만 하고, 결과를 본 뒤 기준을 바꾸지 않아요">
+    <Card title="실험 순서" sub="미리 정한 횟수만 하고, 결과를 본 뒤 기준을 바꾸지 않아요">
       {d.trials.length ? <Trials d={d} /> : <p className="note">로지스틱 회귀, LightGBM, 둘의 평균을 가격 정보만으로 한 번, 시장·공시 정보를 더해 한 번씩 실험해요.</p>}
       <p className="note">검증 구간이 2026년 하반기까지라서, 그 기간의 정답이 모두 나와야 실험이 시작돼요. 일부만 먼저 보면 결과를 미리 보는 셈이에요.</p>
     </Card>

@@ -8,7 +8,7 @@ import psycopg
 import pytest
 from fake import KEYS, days_between, is_open, master_line, ymd
 
-from stockdash import actions, cal, cli, db, doctor, universe
+from stockdash import actions, cal, cli, db, doctor, feeds, universe
 from stockdash.config import KST, load_hours
 from stockdash.jobs import Collector, QualityError, check_prices, compare_closes
 from stockdash.prices import StaleData, load_prices
@@ -366,7 +366,8 @@ def test_doctor_saves_samples_without_keys(conn, settings, market, http_kw, caps
     out = capsys.readouterr().out
     assert "✗" not in out
     files = list((settings.state_dir / "samples").rglob("*.json"))
-    assert len(files) == 16
+    kis_series = sum(s.source == "kis" for s in feeds.load_series())
+    assert len(files) == 16 + len(feeds.FLOWS) + 5 + kis_series + 1   # 수급, 나머지 한투 자료 다섯, 해외 계열, 재무부
     text = out + "".join(f.read_text() for f in files)
     for secret in [*KEYS.values(), "TOKENSECRET"]:
         assert secret not in text

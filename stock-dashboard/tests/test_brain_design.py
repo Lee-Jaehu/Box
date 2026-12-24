@@ -38,6 +38,7 @@ def test_document_counts_match_the_files():
         n = [sum(f["grade"] == g for f in rows) for g in "ABCDEX"]
         cells = " | ".join(str(x) for x in [len(rows), *n, sum(f["first"] == "1" for f in rows)])
         assert f"| {area}. {rows[0]['area_name']} | {cells} |" in DOC, area
+    assert {int(n) for n in re.findall(r"관계 (\d+)개[\],]", DOC)} == {len(EDGES)}
 
 
 def test_screen_never_uses_forbidden_words():

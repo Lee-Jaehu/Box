@@ -7,7 +7,7 @@ from datetime import date
 
 import psycopg
 
-from . import account, actions, cal, db, demo, doctor, universe
+from . import account, actions, cal, collect, db, demo, doctor, feeds, universe
 from .config import KST, ConfigError, load_settings, setup_logging
 from .http import LimitReached
 from .jobs import FIRST_DAY, Collector, compare_closes
@@ -17,9 +17,11 @@ DAILY = {"morning": "06:30 토큰과 달력", "prep": "07:30 거래 제한과 �
          "official": "13:30 어제 공식 시세", "evening": "20:30 당일 시세와 공시"}
 FORECAST = {"predict": "21:00 내일 예측 저장", "lock": "07:50 예측 잠그고 해시를 메일로",
             "score": "13:50 어제 예측 다시 계산, 5거래일 지난 예측 채점"}
+COLLECT = {"collect": "21:10 분석엔진 자료 쌓기: 수급, 추정 실적, ETF 주수, 환율·금리",
+           "news": "매시간 뉴스와 공시 제목"}
 # 묶음마다 성공해야 하는 작업. 휴장일에도 도는 것과 거래일에만 도는 것을 나눈다
 EXPECTED = ["token", "calendar", "master", "disclosures", "prices_evening", "index", "corp_actions", "breadth", "lock",
-            "recheck", "score", "predict"]
+            "recheck", "score", "predict", "macro", "etf", "estimate", *(f"flow_{k}" for k in feeds.FLOWS), "news"]
 FLOWS = {"입금": "DEPOSIT", "출금": "WITHDRAW", "배당": "DIVIDEND", "이자": "INTEREST"}
 
 
@@ -31,10 +33,14 @@ def main(argv: list[str] | None = None) -> int:
     b = sub.add_parser("backfill", help="과거 자료 받기. 끊기면 다시 실행해 이어 간다")
     b.add_argument("--from", dest="start", type=date.fromisoformat, default=FIRST_DAY)
     b.add_argument("--max-calls", type=int, default=9000, help="오늘 쓸 공공데이터 호출 수")
-    for name, text in {**DAILY, **FORECAST}.items():
+    for name, text in {**DAILY, **FORECAST, **COLLECT}.items():
         sub.add_parser(name, help=text)
     sub.add_parser("status", help="오늘 작업과 남은 문제")
-    v = sub.add_parser("verify", help="1단계를 끝내도 되는지 확인")
+    h = sub.add_parser("history", help="자료마다 되받을 수 있는 첫날을 물어보고 실험을 몇 개 할지 정한다")
+    h.add_argument("--fill", action="store_true", help="2020년부터의 수급과 환율·금리를 받는다. 끊기면 다시 실행해 이어 간다")
+    v = sub.add_parser("verify", help="단계를 끝내도 되는지 확인")
+    v.add_argument("what", choices=["prices", "collect"], nargs="?", default="prices",
+                   help="prices: 1단계 (기본), collect: 분석엔진 A단계")
     v.add_argument("--days", type=int, default=10)
     u = sub.add_parser("universe", help="예측 대상 종목")
     u.add_argument("day", type=date.fromisoformat, nargs="?", help="이 날까지의 자료로 고른다 (기본: 마지막 자료)")
@@ -108,12 +114,18 @@ def _run(args, settings, conn) -> bool:
     if args.cmd in FORECAST:
         from .model import observe
         return getattr(observe, args.cmd)(c)
+    if args.cmd == "collect":
+        return collect.collect(c)
+    if args.cmd == "news":
+        return collect.collect_news(c)
+    if args.cmd == "history":
+        return collect.fill(c) if args.fill else collect.history(c)
     if args.cmd == "backfill":
         return c.backfill(args.start, args.max_calls)
     if args.cmd == "status":
         return status(conn, c.today)
     if args.cmd == "verify":
-        return verify(conn, args.days)
+        return collect.verify(conn, c.today, args.days) if args.what == "collect" else verify(conn, args.days)
     if args.cmd == "universe":
         return show_universe(conn, args.day)
     if args.cmd == "trials":

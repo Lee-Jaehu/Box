@@ -1,8 +1,8 @@
 -- 분석엔진 초안의 '막아야 하는 일'이 DB에서 실제로 막히는지 확인한다. stock-dashboard 폴더에서 실행한다.
--- psql -v ON_ERROR_STOP=1 -f db/schema.sql -f db/002_screens.sql -f db/004_observe.sql -f db/draft/007_brain_test.sql
+-- psql -v ON_ERROR_STOP=1 -f db/schema.sql -f db/002_screens.sql -f db/004_observe.sql -f db/draft/008_brain_test.sql
 \set QUIET on
 CREATE ROLE stockdash_agent;
-\ir 007_brain.sql
+\ir 008_brain.sql
 CREATE FUNCTION pg_temp.must_fail(label text, q text) RETURNS text LANGUAGE plpgsql AS $$
 BEGIN
   BEGIN EXECUTE q; EXCEPTION WHEN OTHERS THEN RETURN '통과  ' || label || '  [' || left(SQLERRM, 70) || ']'; END;
@@ -22,9 +22,9 @@ INSERT INTO kb_edge (src, dst, sign, channel, lag, lasts, why, condition, basis,
   SELECT a.id, b.id, sign, channel, lag, lasts, why, condition, '원리', '처음 목록' FROM s JOIN kb_node a ON (a.kind, a.name) = (src_kind, src) JOIN kb_node b ON (b.kind, b.name) = (dst_kind, dst) ORDER BY s.id;
 SELECT '통과  영향 항목 ' || (SELECT count(*) FROM factor) || '개, 관계 ' || (SELECT count(*) FROM kb_edge) || '개를 넣음';
 SELECT '통과  영향 경로: ' || (WITH RECURSIVE p AS (
-    SELECT id, name, ARRAY[id] seen, name AS path FROM kb_node WHERE name = '특정 산업 보조금'
+    SELECT id, name, ARRAY[id] seen, name AS path FROM kb_node WHERE name = '미국 연방준비제도(Fed) 기준금리'
     UNION ALL SELECT n.id, n.name, seen || n.id, path || ' → ' || n.name FROM p JOIN kb_edge e ON e.src = p.id JOIN kb_node n ON n.id = e.dst WHERE NOT n.id = ANY (seen))
-  SELECT path FROM p WHERE name = '주가' AND path LIKE '%고정비%' LIMIT 1);
+  SELECT path FROM p WHERE name = '주가' AND path LIKE '%할인율%' LIMIT 1);
 
 SELECT pg_temp.must_fail('조건 없는 조건부 관계', $$INSERT INTO kb_edge (src,dst,sign,channel,lag,lasts,why,basis,origin) VALUES (1,2,'?','위험','즉시','일시','설명을 적음','원리','사용자')$$);
 SELECT pg_temp.must_fail('처음부터 확인된 관계', $$UPDATE kb_edge SET valid_to = current_date WHERE id = 1; INSERT INTO kb_edge (src,dst,sign,channel,lag,lasts,why,basis,origin,status) SELECT src,dst,'+','위험','즉시','일시','설명을 적음','원리','사용자','확인' FROM kb_edge WHERE id = 1$$);

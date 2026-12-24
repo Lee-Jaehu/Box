@@ -11,6 +11,7 @@ from . import account, actions, cal, db, universe
 from .config import KST, Settings, load_hours, redact
 from .dart import Dart
 from .data_go import DataGo
+from .feeds import Treasury
 from .http import ApiError, LimitReached, NotReady
 from .kis import SCHEDULES, Kis
 from .prices import adjust, load_prices
@@ -47,6 +48,10 @@ class Collector:
     @cached_property
     def dart(self) -> Dart:
         return Dart(self.settings, **self._http_kw)
+
+    @cached_property
+    def treasury(self) -> Treasury:
+        return Treasury(**self._http_kw)
 
     @property
     def today(self) -> date:

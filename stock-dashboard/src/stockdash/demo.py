@@ -206,6 +206,7 @@ def _model(conn) -> None:
     for kind in ("LEAK", "SHUFFLE", "REPEAT", "RULE"):
         trials.save_check(conn, kind, True, {}, "예시")
     trials.save_check(conn, "RANGE", True, {"cover": 0.81, "loss": 0.0101, "loss_simple": 0.0106}, "예시")
+    conn.execute("INSERT INTO history_check (trials, detail) VALUES (6, %s)", (Jsonb({"rows": [], "why": ["예시"]}),))
     trials.register(conn)
     base = [0.052, 0.047, 0.061, -0.012, 0.038, 0.055, 0.049, 0.038]
     halves = [f"{y}H{h}" for y in range(2023, 2027) for h in (1, 2)]

@@ -1,0 +1,93 @@
+# 시장 전체 값. 한 묶음이 한 계열이다. `stockdash collect`가 매일, `stockdash history --fill`이 2020년부터 받는다.
+#   source  kis       한국투자증권 기간별시세. kind: N 해외지수, X 환율. code: 해외지수 종목 파일(frgn_code.mst)의 심볼
+#           treasury  미국 재무부 일별 금리. kind: 자료 이름, code: 그 안의 칸 이름
+#   trial   실험 8번의 입력에 필요하다. 2020년부터 되받지 못하면 실험은 6개로 한다
+#   find    심볼이 틀렸을 때 `stockdash doctor`가 종목 파일에서 찾아 보여 줄 말
+
+[[series]]
+id = "USDKRW"
+name = "원·달러 환율"
+source = "kis"
+kind = "X"
+code = "FX@KRW"
+trial = true
+find = "원"
+
+[[series]]
+id = "USDJPY"
+name = "엔·달러 환율"
+source = "kis"
+kind = "X"
+code = "FX@JPY"
+find = "엔"
+
+[[series]]
+id = "SPX"
+name = "S&P500"
+source = "kis"
+kind = "N"
+code = "SPX"
+find = "S&P"
+
+[[series]]
+id = "NASDAQ"
+name = "나스닥 종합"
+source = "kis"
+kind = "N"
+code = "COMP"
+find = "나스닥"
+
+[[series]]
+id = "SOX"
+name = "미국 반도체 지수"
+source = "kis"
+kind = "N"
+code = "SOX"
+trial = true
+find = "반도체"
+
+[[series]]
+id = "VIX"
+name = "미국 변동성지수"
+source = "kis"
+kind = "N"
+code = "VIX"
+find = "VIX"
+
+[[series]]
+id = "WTI"
+name = "WTI 원유"
+source = "kis"
+kind = "N"
+code = "WTIF"
+trial = true
+find = "WTI"
+
+[[series]]
+id = "US2Y"
+name = "미국 2년물 금리"
+source = "treasury"
+kind = "daily_treasury_yield_curve"
+code = "BC_2YEAR"
+
+[[series]]
+id = "US10Y"
+name = "미국 10년물 금리"
+source = "treasury"
+kind = "daily_treasury_yield_curve"
+code = "BC_10YEAR"
+
+[[series]]
+id = "US30Y"
+name = "미국 30년물 금리"
+source = "treasury"
+kind = "daily_treasury_yield_curve"
+code = "BC_30YEAR"
+
+[[series]]
+id = "US10Y_REAL"
+name = "미국 10년물 실질금리"
+source = "treasury"
+kind = "daily_treasury_real_yield_curve"
+code = "TC_10YEAR"
+trial = true

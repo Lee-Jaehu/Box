@@ -9,6 +9,7 @@ from datetime import date, timedelta
 from urllib.parse import parse_qs, urlparse
 
 import httpx
+from fake_feeds import FakeFeeds
 
 ACCOUNT = "73519264-01"
 KEYS = {"kis_app_key": "APPKEY-SECRET-1", "kis_app_secret": "APPSECRET-SECRET-2",
@@ -63,6 +64,7 @@ class FakeServers:
         self.us: list[dict] = []                        # 미국 주식. hold_us()로 넣는다
         self.us_account = ACCOUNT
         self.us_page = 0
+        self.feeds = FakeFeeds(is_open)
         self.us_bars: dict[tuple[str, str], dict[date, tuple]] = {}  # (거래소, 종목) -> 날짜 -> 시고저종, 거래량
 
     def add(self, symbol, name, market, start, end, price=10_000):
@@ -129,8 +131,10 @@ class FakeServers:
             market = u.path.split("/")[-1].split("_")[0].upper()
             buf = io.BytesIO()
             with zipfile.ZipFile(buf, "w") as z:
-                z.writestr(f"{market.lower()}_code.mst", self.master[market])
+                z.writestr(f"{market.lower()}_code.mst", self.feeds.symbol_file() if market == "FRGN" else self.master[market])
             return httpx.Response(200, content=buf.getvalue())
+        if u.hostname == "home.treasury.gov":
+            return httpx.Response(200, text=self.feeds.treasury(q))
         if u.path == "/oauth2/tokenP":
             self.tokens += 1
             self.valid_token = f"TOKENSECRET{self.tokens}"
@@ -207,6 +211,8 @@ class FakeServers:
                    for d in days_between(start + timedelta(25 * page), start + timedelta(25 * page + 24))]
             return httpx.Response(200, json={**ok, "output": out, "ctx_area_nk": str(page + 1), "ctx_area_fk": "x"},
                                   headers={"tr_cont": "M"})
+        if (body := self.feeds.kis(name, q, req)) is not None:
+            return httpx.Response(200, json={**ok, **body})
         pages = self.schedules.get(name, [[]])
         i = sum(1 for r in self.log if r.url.path == path and dict(r.url.params) == dict(req.url.params)) - 1
         i = 0 if req.headers["tr_cont"] == "" else min(i, len(pages) - 1)

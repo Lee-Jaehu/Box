@@ -1,4 +1,4 @@
-# 사용: /etc/systemd/system/에 복사. %i는 morning, prep, official, evening, predict, lock, score 중 하나
+# 사용: /etc/systemd/system/에 복사. %i는 morning, prep, official, evening, predict, lock, score, collect, news 중 하나
 [Unit]
 Description=stockdash %i
 After=network-online.target postgresql.service
@@ -12,7 +12,8 @@ ExecStart=/opt/stock-dashboard/.venv/bin/stockdash %i
 Environment=DATABASE_URL=dbname=stockdash KIS_ENV=real STOCKDASH_STATE_DIR=/var/lib/stockdash
 StateDirectory=stockdash
 StateDirectoryMode=0700
-TimeoutStartSec=1200
+# 가장 긴 collect가 30분쯤 걸린다
+TimeoutStartSec=3600
 
 # 키는 root만 읽는 폴더에 이름별 파일로 둔다. 프로그램에는 실행 중에만 보인다
 LoadCredential=DATA_GO_KR_KEY:/etc/stockdash/DATA_GO_KR_KEY

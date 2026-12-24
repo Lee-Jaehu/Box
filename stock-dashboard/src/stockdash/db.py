@@ -26,7 +26,8 @@ def connect(dsn: str) -> psycopg.Connection:
 # (파일, 그 파일이 만드는 표). 표가 있으면 이미 적용한 것이다
 SCHEMAS = [("schema.sql", "price_raw"), ("002_screens.sql", "account_now"),
            ("003_model.sql", "model_check"), ("004_observe.sql", "prediction_run"),
-           ("005_us.sql", "us_daily"), ("006_us_bars.sql", "us_bars")]
+           ("005_us.sql", "us_daily"), ("006_us_bars.sql", "us_bars"),
+           ("007_collect.sql", "collect_state")]
 
 
 def init_schema(conn) -> list[str]:
@@ -59,7 +60,7 @@ def lock(conn, name: str):
             conn.execute("SELECT pg_advisory_unlock(hashtext(%s))", (f"stockdash:{name}",))
 
 
-def _save_revisions(conn, table: str, cols: tuple, key: tuple, rows: list[dict]) -> int:
+def save_revisions(conn, table: str, cols: tuple, key: tuple, rows: list[dict]) -> int:
     """마지막 개정과 값이 다른 행만 넣는다. 정정이 원래 값으로 되돌아온 경우도 새 개정으로 남는다."""
     if not rows:
         return 0
@@ -85,11 +86,11 @@ def _save_revisions(conn, table: str, cols: tuple, key: tuple, rows: list[dict])
 
 
 def save_prices(conn, rows: list[dict]) -> int:
-    return _save_revisions(conn, "price_raw", PRICE_COLS, ("source", "trade_date", "symbol"), rows)
+    return save_revisions(conn, "price_raw", PRICE_COLS, ("source", "trade_date", "symbol"), rows)
 
 
 def save_index(conn, rows: list[dict]) -> int:
-    return _save_revisions(conn, "index_raw", INDEX_COLS, ("source", "trade_date", "index_code"), rows)
+    return save_revisions(conn, "index_raw", INDEX_COLS, ("source", "trade_date", "index_code"), rows)
 
 
 def save_master(conn, as_of: date, rows: list[dict]) -> int:

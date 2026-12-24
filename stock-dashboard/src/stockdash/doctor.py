@@ -5,12 +5,12 @@ from dataclasses import replace
 from datetime import date, timedelta
 from pathlib import Path
 
-from . import account, cal, us
+from . import account, cal, feeds, us
 from .config import DATA_GO_PRICE_URLS, ConfigError, load_hours, redact
 from .dart import Dart
 from .data_go import DataGo
 from .http import ApiError, NotReady
-from .kis import SCHEDULES, Kis
+from .kis import SCHEDULES, Kis, foreign_symbols
 
 
 def _latest_weekday(day: date) -> date:
@@ -87,6 +87,19 @@ def run(settings, conn, today: date, http_kw: dict | None = None, out=print) -> 
         else:
             out("· 한투 미국 주식: KIS_US_ACCOUNT가 없어 건너뜁니다")
         check("한투 종목 파일", lambda: kis.master("KOSPI")[:3] + kis.master("KOSDAQ")[:3])
+        for kind, f in feeds.FLOWS.items():
+            check(f"한투 {f.name}", lambda kind=kind: _flow(kis, kind, today))
+        check("한투 추정 실적", lambda: _some([e] if (e := feeds.estimate(kis, "005930")) else []))
+        check("한투 ETF 유통 주수", lambda: feeds.etf(kis, "069500"))
+        check("한투 뉴스 제목", lambda: _news(kis))
+        check("한투 예탁금", lambda: _some(feeds.market_funds(kis, today - timedelta(days=21), today)))
+        check("한투 국내 금리", lambda: _some(feeds.korea_rates(kis)))
+        for s in feeds.load_series():
+            if s.source == "kis" and not check(f"한투 {s.name}", lambda s=s: _some(
+                    feeds.overseas_daily(kis, s, today - timedelta(days=14), today))):
+                _candidates(settings, s, kw, out)
+    us_rates = [s for s in feeds.load_series() if s.source == "treasury"]
+    check("미국 재무부 금리", lambda: _some(feeds.Treasury(**kw).rates(us_rates, f"{recent:%Y%m}")))
     out(f"\n받은 응답: {folder}")
     out("모두 됩니다." if not failed else f"안 되는 것 {len(failed)}개: {', '.join(failed)}")
     return not failed
@@ -112,6 +125,32 @@ def _us_bars(kis: Kis) -> dict:
     """내 종목 대신 누구나 아는 종목으로 본다. 날수와 앞뒤 하루만 적는다."""
     market, rows = kis.us_bars("AAPL")
     return {"market": market, "days": len(rows), "first": rows[0], "last": rows[-1]}
+
+
+def _flow(kis: Kis, kind: str, today: date) -> dict:
+    """한 번에 며칠이 오는지와 마지막 날짜. 되받기에 걸리는 시간과 늦게 올라오는 정도를 알 수 있다."""
+    rows = _some_all(feeds.flow(kis, kind, "005930", today))
+    return {"days": len(rows), "last": rows[0], "first": rows[-1]}
+
+
+def _news(kis: Kis) -> dict:
+    rows = _some_all(feeds.news(kis))
+    older = feeds.news(kis, rows[-1]["at"])
+    return {"rows": len(rows), "last": rows[0], "first": rows[-1], "next_page_first": older[-1] if older else None}
+
+
+def _candidates(settings, s: feeds.Series, kw: dict, out) -> None:
+    try:
+        found = [f"{code}({name})" for _, code, name in foreign_symbols(settings, **kw) if s.find and s.find in name]
+    except (ApiError, KeyError, OSError) as e:
+        out(f"    종목 파일도 받지 못했습니다: {type(e).__name__}")
+        return
+    out(f"    종목 파일에서 '{s.find}'가 들어간 심볼: {', '.join(found[:12]) or '없음'}. config/macro.toml의 {s.id}를 고치세요")
+
+
+def _some_all(rows: list) -> list:
+    _some(rows)
+    return rows
 
 
 def _some(rows: list) -> list:
