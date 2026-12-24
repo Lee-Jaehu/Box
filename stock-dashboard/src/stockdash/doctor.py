@@ -97,7 +97,7 @@ def run(settings, conn, today: date, http_kw: dict | None = None, out=print) -> 
         for s in feeds.load_series():
             if s.source == "kis" and not check(f"한투 {s.name}", lambda s=s: _some(
                     feeds.overseas_daily(kis, s, today - timedelta(days=14), today))):
-                _candidates(settings, s, kw, out)
+                _candidates(kis, settings, s, today, kw, out)
     us_rates = [s for s in feeds.load_series() if s.source == "treasury"]
     check("미국 재무부 금리", lambda: _some(feeds.Treasury(**kw).rates(us_rates, f"{recent:%Y%m}")))
     out(f"\n받은 응답: {folder}")
@@ -139,7 +139,10 @@ def _news(kis: Kis) -> dict:
     return {"rows": len(rows), "last": rows[0], "first": rows[-1], "next_page_first": older[-1] if older else None}
 
 
-def _candidates(settings, s: feeds.Series, kw: dict, out) -> None:
+def _candidates(kis: Kis, settings, s: feeds.Series, today: date, kw: dict, out) -> None:
+    if k := feeds.other_kinds(kis, s, today):
+        out(f"    심볼은 맞고 구분이 다릅니다. config/macro.toml의 {s.id}에서 kind를 {'나 '.join(k)}로 고치세요")
+        return
     try:
         found = [f"{code}({name})" for _, code, name in foreign_symbols(settings, **kw) if s.find and s.find in name]
     except (ApiError, KeyError, OSError) as e:

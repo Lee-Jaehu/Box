@@ -27,7 +27,9 @@ class FakeFeeds:
         self.etfs = {"069500": 100_000_000}          # 종목 → 유통 주수
         self.news = [(datetime(2026, 12, 23, 9, 0), "가상 제목", ["005930"])]  # (시각, 제목, 종목)
         self.news_from: datetime | None = None       # 이보다 앞의 제목은 서버에 없다
-        self.codes = {"FX@KRW": 1450, "FX@JPY": 156, "SPX": 6900, "COMP": 23000, "SOX": 7000, "VIX": 16, "WTIF": 60}
+        self.codes = {"FX@KRW": 1450, "FX@JPY": 156, "SPX": 6900, "COMP": 23000, "SOX": 7000, "VIX": 16, "WTIF": 60,
+                      "Y0101": 3, "Y0106": 4, "LMECOC": 9000, "NYGOLD": 4000}
+        self.kinds = {"FX@KRW": "X", "FX@JPY": "X", "Y0101": "I", "Y0106": "I", "NYGOLD": "S"}  # 없으면 N
         self.macro_first = date(2019, 1, 2)
         self.broken: set[str] = set()                # 실패할 주소 끝
 
@@ -90,7 +92,8 @@ class FakeFeeds:
                                 "data_dt": f"{t:%Y%m%d}", "data_tm": f"{t:%H%M%S}", "hts_pbnt_titl_cntt": title,
                                 "dorg": "가상통신", **{f"iscd{i}": s for i, s in enumerate(syms, 1)}} for t, title, syms in rows]}
         if name == "inquire-daily-chartprice":
-            base = self.codes.get(q["FID_INPUT_ISCD"])
+            code = q["FID_INPUT_ISCD"]
+            base = self.codes.get(code) if q["FID_COND_MRKT_DIV_CODE"] == self.kinds.get(code, "N") else None
             days = [d for d in weekdays(self.macro_first, self.today - timedelta(days=1))
                     if q["FID_INPUT_DATE_1"] <= ymd(d) <= q["FID_INPUT_DATE_2"]] if base else []
             return {"output1": {}, "output2": [{"stck_bsop_date": ymd(d), "ovrs_nmix_prpr": f"{base + d.day / 100:.2f}"}

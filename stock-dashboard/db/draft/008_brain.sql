@@ -73,7 +73,7 @@ CREATE TABLE kb_edge_test (              -- 관계를 자료로 확인한 기록
 );
 
 CREATE FUNCTION kb_test_guard() RETURNS trigger LANGUAGE plpgsql AS $$
-BEGIN                                    -- 중간 단계(할인율, 고정비 부담)는 수익률로 잴 수 없다. 끝이 주가, 업종, 종목인 관계만 시험한다
+BEGIN                                    -- 중간 단계(할인율, 이자 비용)는 수익률로 잴 수 없다. 끝이 주가, 업종, 종목인 관계만 시험한다
   IF NOT EXISTS (SELECT 1 FROM kb_edge e JOIN kb_node n ON n.id = e.dst WHERE e.id = NEW.edge_id AND (n.kind IN ('업종','종목','특성') OR n.name = '주가')) THEN
     RAISE EXCEPTION '끝이 주가가 아닌 관계는 수익률로 시험할 수 없습니다';
   END IF;

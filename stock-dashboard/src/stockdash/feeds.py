@@ -4,7 +4,7 @@ import json
 import tomllib
 import xml.etree.ElementTree as ET
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta
 
 from .config import KST, ROOT
@@ -155,11 +155,25 @@ class Series:
     kind: str                          # 한투: N 해외지수, X 환율, I 국채, S 금선물. 재무부: 자료 이름
     trial: bool = False                # 실험 8번의 입력에 필요한가
     find: str = ""                     # 심볼이 틀렸을 때 해외지수 파일에서 찾을 말
+    probe: bool = False                # 아직 받지 않고, 과거를 되받을 수 있는지만 물어본다
 
 
-def load_series() -> list[Series]:
+def load_series(probe: bool = False) -> list[Series]:
+    """매일 받는 계열. probe면 물어보기만 하는 계열까지"""
     with open(ROOT / "config" / "macro.toml", "rb") as f:
-        return [Series(**s) for s in tomllib.load(f)["series"]]
+        return [x for s in tomllib.load(f)["series"] if (x := Series(**s)).probe <= probe]
+
+
+def other_kinds(kis: Kis, s: Series, today: date) -> str:
+    """적어 둔 구분으로 자료가 안 올 때, 다른 구분 가운데 최근 자료가 오는 것. 원자재의 구분은 공식 예제에 없다."""
+    found = ""
+    for kind in "NXIS".replace(s.kind, ""):
+        try:
+            if overseas_daily(kis, replace(s, kind=kind), today - timedelta(days=14), today):
+                found += kind
+        except ApiError:
+            continue
+    return found
 
 
 def _macro(s_id: str, name: str, source: str, day: date | None, value) -> dict | None:

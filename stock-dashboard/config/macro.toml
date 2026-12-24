@@ -1,7 +1,10 @@
 # 시장 전체 값. 한 묶음이 한 계열이다. `stockdash collect`가 매일, `stockdash history --fill`이 2020년부터 받는다.
-#   source  kis       한국투자증권 기간별시세. kind: N 해외지수, X 환율. code: 해외지수 종목 파일(frgn_code.mst)의 심볼
+# 2026-12-24에 확인한 것: 아래 심볼은 모두 종목 파일에 있고, 재무부의 칸 이름은 2020년과 2026년 12월 자료에서 읽힌다.
+# 확인하지 못한 것: 원유, 구리, 금, 국고채의 kind. 앱키가 있어야 물어볼 수 있다. 틀리면 `stockdash doctor`나 `history`가 맞는 것을 알려 준다.
+#   source  kis       한국투자증권 기간별시세. kind: N 해외지수, X 환율, I 국채, S 금선물. code: 해외지수 종목 파일(frgn_code.mst)의 심볼
 #           treasury  미국 재무부 일별 금리. kind: 자료 이름, code: 그 안의 칸 이름
 #   trial   실험 8번의 입력에 필요하다. 2020년부터 되받지 못하면 실험은 6개로 한다
+#   probe   매일 받지는 않는다. `stockdash history`가 과거를 되받을 수 있는지만 물어본다
 #   find    심볼이 틀렸을 때 `stockdash doctor`가 종목 파일에서 찾아 보여 줄 말
 
 [[series]]
@@ -91,3 +94,35 @@ source = "treasury"
 kind = "daily_treasury_real_yield_curve"
 code = "TC_10YEAR"
 trial = true
+
+[[series]]
+id = "KTB3Y"
+name = "국고채 3년 (과거)"
+source = "kis"
+kind = "I"
+code = "Y0101"
+probe = true
+
+[[series]]
+id = "KTB10Y"
+name = "국고채 10년 (과거)"
+source = "kis"
+kind = "I"
+code = "Y0106"
+probe = true
+
+[[series]]
+id = "COPPER"
+name = "런던 구리 현물"
+source = "kis"
+kind = "N"
+code = "LMECOC"
+probe = true
+
+[[series]]
+id = "GOLD"
+name = "뉴욕 금"
+source = "kis"
+kind = "S"
+code = "NYGOLD"
+probe = true

@@ -288,14 +288,19 @@ def history(c: Collector, out=print) -> bool:
     """자료마다 되받을 수 있는 첫날을 물어보고, 예측 실험을 8개로 할지 6개로 할지 정한다."""
     rows = []
 
-    def ask(kind: str, name: str, group: str, high: date, has: Callable, need: bool = False):
+    def ask(kind: str, name: str, group: str, high: date, has: Callable, need: bool = False,
+            other: Callable | None = None):
         try:
             first, error = first_day(has, START_BY, high), None
         except (ApiError, KeyError) as e:
             first, error = None, f"{type(e).__name__}: {e}"
-        rows.append({"kind": kind, "name": name, "group": group, "first": str(first) if first else None,
-                     "error": error, "need": need})
-        out(f"  {kind:10} {group:8} {name}: {first or error or '없음'}")
+        row = {"kind": kind, "name": name, "group": group, "first": str(first) if first else None,
+               "error": error, "need": need}
+        rows.append(row)
+        if other and first is None and (k := other()):
+            # 조회를 잘못한 것이지 이력이 짧은 것이 아니다. 이대로 실험을 6개로 정하면 안 된다
+            row["error"] = f"config/macro.toml의 {group}에서 kind를 {'나 '.join(k)}로 고치세요"
+        out(f"  {kind:10} {group:8} {name}: {first or row['error'] or '없음'}")
 
     def month(rows, key="obs_date"):
         return min((r[key] for r in rows), default=None)
@@ -308,9 +313,10 @@ def history(c: Collector, out=print) -> bool:
             ask(kind, f"{s['name']}({s['symbol']})", s["group"], min(s["last"], today),
                 lambda d, kind=kind, s=s: month(feeds.flow(c.kis, kind, s["symbol"], d, d - timedelta(days=40)), "trade_date"))
     out("시장 전체 값")
-    for s in feeds.load_series():
+    for s in feeds.load_series(probe=True):
         if s.source == "kis":
-            ask("macro", s.name, s.id, today, lambda d, s=s: month(feeds.overseas_daily(c.kis, s, d.replace(day=1), d)), s.trial)
+            ask("macro", s.name, s.id, today, lambda d, s=s: month(feeds.overseas_daily(c.kis, s, d.replace(day=1), d)),
+                s.trial, lambda s=s: feeds.other_kinds(c.kis, s, today))
         else:
             ask("macro", s.name, s.id, today, lambda d, s=s: month(c.treasury.rates([s], f"{d:%Y%m}")), s.trial)
     ask("macro", "예탁금과 펀드", "FUND", today,
@@ -322,7 +328,7 @@ def history(c: Collector, out=print) -> bool:
     if n := c.conn.execute("SELECT count(*) AS n FROM trial_log").fetchone()["n"]:
         trials, why = n, [f"이미 {n}개를 등록했으므로 바꾸지 않습니다"]
     c.conn.execute("INSERT INTO history_check (trials, detail) VALUES (%s, %s)", (trials, Jsonb({"rows": rows, "why": why})))
-    out("\n지금 값만 주는 것: 추정 실적, ETF 유통 주수, 국내 금리. 저장하기 시작한 날부터 쌓인다")
+    out("\n지금 값만 주는 것: 추정 실적, ETF 유통 주수, 국내 금리(위의 국고채가 나오면 그것은 되받을 수 있다). 저장하기 시작한 날부터 쌓인다")
     for w in why:
         out(f"- {w}")
     out(f"→ 예측 실험 {trials}개로 정합니다" if trials else "→ 아직 정할 수 없습니다")

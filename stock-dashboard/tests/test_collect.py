@@ -260,6 +260,22 @@ def test_history_decides_eight_only_when_everything_reaches_2020(conn, collector
     assert "WTI 원유: 자료 없음부터" in lines[-2]
 
 
+def test_wrong_kind_is_not_a_short_history(conn, collector, settings, market20, http_kw, capsys):
+    """원유의 구분이 틀려 자료가 안 온 것을 '이력이 짧다'로 보고 실험을 6개로 정하면 안 된다"""
+    fake, _ = market20
+    fake.feeds.kinds |= {"WTIF": "S", "LMECOC": "S"}
+    lines = []
+    assert not collect.history(collector(NIGHT), lines.append) and collect.decided(conn) is None
+    assert any("WTI에서 kind를 S로" in x for x in lines) and any("COPPER에서 kind를 S로" in x for x in lines)
+    # 매일 받지 않고 물어보기만 하는 계열은 실험 수에 영향을 주지 않는다
+    fake.feeds.kinds.pop("WTIF")
+    assert collect.history(collector(NIGHT), lines.append) and collect.decided(conn) == 8
+    from stockdash import doctor
+    fake.feeds.kinds["SOX"] = "S"
+    doctor.run(settings, conn, DAY, http_kw)
+    assert "SOX에서 kind를 S로" in capsys.readouterr().out
+
+
 def test_history_does_not_decide_when_a_call_fails(conn, collector, market20):
     fake, _ = market20
     fake.feeds.broken = {"daily-loan-trans"}
@@ -366,6 +382,8 @@ def test_series_file_matches_the_design():
     s = {x.id: x for x in feeds.load_series()}
     assert {x.id for x in s.values() if x.trial} == {"USDKRW", "WTI", "SOX", "US10Y_REAL"}
     assert all(x.source in ("kis", "treasury") for x in s.values()) and len(s) == len(feeds.load_series())
+    probes = {x.id for x in feeds.load_series(probe=True)} - set(s)
+    assert probes == {"KTB3Y", "KTB10Y", "COPPER", "GOLD"}
     assert jobs.FIRST_DAY < collect.START_BY
 
 
