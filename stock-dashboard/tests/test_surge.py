@@ -242,7 +242,7 @@ def enroll(conn, full, after, monkeypatch):
 
 
 def test_candidates_are_written_once_before_the_open(ready, full, collector, web):
-    assert web.get("/api/surge").json()["as_of"] is None and web.get("/api/surge/latest").json() is None
+    assert web.get("/api/surge").json()["as_of"] is None and web.get("/api/surge/latest").json() == {"as_of": None, "n": 0, "spot": None}
     c = collector(NIGHT.replace(tzinfo=None))
     late = replace_now(c, datetime(2027, 2, 25, 9, 0, tzinfo=KST))
     with pytest.raises(NotReady, match="이미 열렸습니다"):

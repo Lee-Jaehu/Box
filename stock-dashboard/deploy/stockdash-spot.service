@@ -1,0 +1,26 @@
+# 장중 1분마다 대상 종목 전체의 현재가를 보고, 조건에 맞는 종목을 그때 적는다. 주문은 하지 않는다. 늘 켜 둔다
+# 기준을 통과한 조건의 건수를 메일로 받으려면 /etc/systemd/system/stockdash-spot.service.d/ 에 mail.conf 를 복사한다
+[Unit]
+Description=stockdash spot
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+User=stockdash
+WorkingDirectory=/opt/stock-dashboard
+ExecStart=/opt/stock-dashboard/.venv/bin/stockdash spot
+Environment=DATABASE_URL=dbname=stockdash KIS_ENV=real STOCKDASH_STATE_DIR=/var/lib/stockdash
+StateDirectory=stockdash
+StateDirectoryMode=0700
+Restart=always
+RestartSec=30
+LoadCredential=KIS_APP_KEY:/etc/stockdash/KIS_APP_KEY
+LoadCredential=KIS_APP_SECRET:/etc/stockdash/KIS_APP_SECRET
+
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

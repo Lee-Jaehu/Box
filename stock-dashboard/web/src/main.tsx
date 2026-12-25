@@ -37,7 +37,7 @@ const read = () => {
   const [page = '', arg = '', sub = ''] = location.hash.replace(/^#\/?/, '').split('/')
   let hypo = null
   try { hypo = page === 'factors' && arg ? decodeURIComponent(arg).slice(0, 80) : null } catch { /* 잘린 주소 */ }
-  return { page, hypo, arg: /^[0-9A-Z]{6}$/.test(arg) ? arg : null, us: arg === 'us' && /^(?:[0-9A-Z.-]|%2F){1,16}$/.test(sub) ? decodeURIComponent(sub) : null }
+  return { page, hypo, spot: page === 'surge' && arg === 'spot', arg: /^[0-9A-Z]{6}$/.test(arg) ? arg : null, us: arg === 'us' && /^(?:[0-9A-Z.-]|%2F){1,16}$/.test(sub) ? decodeURIComponent(sub) : null }
 }
 
 function App() {
@@ -107,7 +107,7 @@ function App() {
       {page === 'factors' && <FactorsPage id={route.hypo} />}
       {page === 'tests' && <FactorTests />}
       {page === 'screen' && <ScreenerPage />}
-      {page === 'surge' && <SurgePageView notice={notify} setNotice={on => setNotice(on ? 'on' : 'off')} />}
+      {page === 'surge' && <SurgePageView spot={route.spot} notice={notify} setNotice={on => setNotice(on ? 'on' : 'off')} />}
       {page === 'surge-study' && <SurgeLabPage />}
       {s && page === 'signals' && <SignalsPage state={s} />}
       {page === 'scorecard' && card.data && <ScorecardPage data={card.data} model={model.data} pick={setVersion} />}

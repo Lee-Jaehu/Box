@@ -56,7 +56,7 @@ class FakeServers:
         for i, code in enumerate(("11013", "11012", "11014", "11011"), 1):
             self.report("00126380", "005930", 2024, code, f"202{4 + i // 4}0{(5, 8, 9, 3)[i - 1]}10000001", 700 * i)
         self.moves = {"0001": 0.01, "1001": 0.005, "0013": 0.02}  # 지수·업종 코드 -> 오늘 움직인 비율
-        self.minutes: dict[tuple[str, date], dict[str, int]] = {}  # (종목, 날) -> 시각(HHMMSS) -> 가격
+        self.minutes: dict[tuple[str, date], dict[str, int | tuple]] = {}  # (종목, 날) -> 시각(HHMMSS) -> 가격 또는 (가격, 고가, 저가, 그 1분의 거래량)
         self.master = {"KOSPI": b"", "KOSDAQ": b""}
         self.kis_close_override: dict[tuple[str, date], int] = {}
         self.fail_next: list = []                       # 앞에서부터 하나씩 대신 돌려줄 응답·예외
@@ -67,7 +67,7 @@ class FakeServers:
         self.held: list[dict] = []                      # 잔고 종목. hold()로 넣는다
         self.cash = 1_000_000
         self.traded = (0, 0)                            # 오늘 산 금액, 판 금액
-        self.quotes: dict[str, tuple[int, int]] = {}    # symbol -> (현재가, 기준가)
+        self.quotes: dict[str, tuple] = {}              # symbol -> (현재가, 기준가) 또는 (현재가, 기준가, 고가, 저가, 거래대금)
         self.us: list[dict] = []                        # 미국 주식. hold_us()로 넣는다
         self.us_account = ACCOUNT
         self.us_page = 0
@@ -213,7 +213,8 @@ class FakeServers:
     def minute_bars(self, q):
         day = date.fromisoformat(f"{q['FID_INPUT_DATE_1'][:4]}-{q['FID_INPUT_DATE_1'][4:6]}-{q['FID_INPUT_DATE_1'][6:]}")
         rows = [(t, p) for t, p in sorted(self.minutes.get((q["FID_INPUT_ISCD"], day), {}).items(), reverse=True) if t <= q["FID_INPUT_HOUR_1"]]
-        return {"output1": {}, "output2": [{"stck_bsop_date": ymd(day), "stck_cntg_hour": t, "stck_prpr": str(p)} for t, p in rows[:120]] or [{}]}
+        return {"output1": {}, "output2": [{"stck_bsop_date": ymd(day), "stck_cntg_hour": t} | (dict(zip(("stck_prpr", "stck_hgpr", "stck_lwpr", "cntg_vol"), map(str, p), strict=True))
+                                                                                                             if isinstance(p, tuple) else {"stck_prpr": str(p)}) for t, p in rows[:120]] or [{}]}
 
     def dart(self, q):
         rows = [f for f in self.filings if f["corp_cls"] == q["corp_cls"] and q["bgn_de"] <= f["rcept_dt"] <= q["end_de"]]
@@ -251,10 +252,11 @@ class FakeServers:
         if name == "intstock-multprice":
             out = []
             for s in [v for k, v in q.items() if k.startswith("FID_INPUT_ISCD_")]:
-                p, b = self.quotes.get(s, (0, 0))  # 없는 종목은 0으로 온다
+                p, b, *more = self.quotes.get(s, (0, 0))  # 없는 종목은 0으로 온다
+                high, low, value = more or (max(p, b), min(p, b), 1000 * p)
                 out.append({"inter_shrn_iscd": s if p else "", "inter2_prpr": str(p), "inter2_sdpr": str(b),
-                            "inter2_oprc": str(b), "inter2_hgpr": str(max(p, b)), "inter2_lwpr": str(min(p, b)),
-                            "acml_vol": "1000", "acml_tr_pbmn": str(1000 * p)})
+                            "inter2_oprc": str(b), "inter2_hgpr": str(high), "inter2_lwpr": str(low),
+                            "acml_vol": "1000", "acml_tr_pbmn": str(value)})
             return httpx.Response(200, json={**ok, "output": out})
         if name == "inquire-index-category-price":
             return httpx.Response(200, json={**ok, **self.sectors(q)})

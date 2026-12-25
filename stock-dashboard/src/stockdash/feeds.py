@@ -290,15 +290,23 @@ def fx_now(kis: Kis, s: Series) -> float:
 
 
 def minute_bars(kis: Kis, symbol: str, day: date, close: datetime) -> dict[datetime, float]:
-    """지난 거래일의 1분 봉 종가. 한 번에 120건까지, 마감부터 거슬러 온다."""
-    found: dict[datetime, float] = {}
+    """지난 거래일의 1분 봉 종가"""
+    return {t: r["price"] for t, r in minute_rows(kis, symbol, day, close).items()}
+
+
+def minute_rows(kis: Kis, symbol: str, day: date, close: datetime) -> dict[datetime, dict]:
+    """지난 거래일의 1분 봉. 한 번에 120건까지, 마감부터 거슬러 온다. 시각은 그 1분이 시작한 때라, 값을 안 것은 1분 뒤다."""
+    found: dict[datetime, dict] = {}
     at = close
     for _ in range(8):
         body, _ = kis.call(Q + "inquire-time-dailychartprice", "FHKST03010230", {
             "FID_COND_MRKT_DIV_CODE": "J", "FID_INPUT_ISCD": symbol, "FID_INPUT_HOUR_1": f"{at.astimezone(KST):%H%M%S}",
             "FID_INPUT_DATE_1": ymd(day), "FID_PW_DATA_INCU_YN": "Y", "FID_FAKE_TICK_INCU_YN": ""})
-        page = {datetime.strptime(r["stck_bsop_date"] + r["stck_cntg_hour"], "%Y%m%d%H%M%S").replace(tzinfo=KST): float(p)
-                for r in body.get("output2") or [] if to_date(r.get("stck_bsop_date")) == day and (p := to_num(r.get("stck_prpr")))}
+        page = {}
+        for r in body.get("output2") or []:
+            if to_date(r.get("stck_bsop_date")) == day and (p := to_num(r.get("stck_prpr"))):
+                page[datetime.strptime(r["stck_bsop_date"] + r["stck_cntg_hour"], "%Y%m%d%H%M%S").replace(tzinfo=KST)] = {
+                    "price": float(p), "high": float(to_num(r.get("stck_hgpr")) or p), "low": float(to_num(r.get("stck_lwpr")) or p), "volume": to_int(r.get("cntg_vol")) or 0}
         if not (fresh := page.keys() - found.keys()):
             break
         found |= page

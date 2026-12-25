@@ -3,7 +3,8 @@ import { get, usePoll, type PaperTrade, type SurgePage, type SurgeRow } from './
 import { DOWN, UP } from './charts'
 import { mdk, pct, pp, tone, won } from './format'
 import { keep, load } from './saved'
-import { Basis, Card, Fail, Help, Icon, Tag, Wait } from './ui'
+import { SpotPageView } from './Spot'
+import { Basis, Card, Fail, Help, Icon, Seg, Tag, Wait } from './ui'
 
 const p1 = (v: number) => `${(v * 100).toFixed(1)}%`
 const STAGE = { none: '급등 확률은 모델 실험 등록과 검증 통과 후 표시', wait: '급등 모델 실험 등록 완료 · 확률은 검증 통과 후 표시', fail: '급등 모델 검증 기준 미달 · 확률 미표시', pass: null } as const
@@ -15,10 +16,17 @@ export function useSurgeNotice(on: boolean) {
     if (!on) return
     const look = async () => {
       try {
-        const d = await get<{ as_of: string; n: number } | null>('/api/surge/latest', AbortSignal.timeout(15_000))
-        if (!d?.n || load('surge.sent') === d.as_of) return
-        new Notification('급등 관찰 후보 갱신', { body: `${mdk(d.as_of)} 장 마감 기준 ${d.n}종목`, tag: 'stockdash-surge' })
-        keep('surge.sent', d.as_of)
+        const d = await get<{ as_of: string | null; n: number; spot: { day: string; n: number } | null }>('/api/surge/latest', AbortSignal.timeout(15_000))
+        if (d.as_of && d.n && load('surge.sent') !== d.as_of) {
+          new Notification('급등 관찰 후보 갱신', { body: `${mdk(d.as_of)} 장 마감 기준 ${d.n}종목`, tag: 'stockdash-surge' })
+          keep('surge.sent', d.as_of)
+        }
+        // 장중 감지는 판정을 통과한 조건이 있을 때만 온다
+        const seen = d.spot && `${d.spot.day} ${d.spot.n}`
+        if (d.spot && load('spot.sent') !== seen) {
+          new Notification('장중 감지', { body: `오늘 ${d.spot.n}건 기록`, tag: 'stockdash-spot' })
+          keep('spot.sent', seen!)
+        }
       } catch { /* 서버가 잠시 멎었거나 브라우저가 막은 것. 5분 뒤에 다시 본다 */ }
     }
     void look()
@@ -31,7 +39,14 @@ export const canNotify = () => 'Notification' in window && Notification.permissi
 
 type Notice = { notice: boolean; setNotice: (on: boolean) => void }
 
-export function SurgePageView(notice: Notice) {
+export function SurgePageView({ spot, ...notice }: Notice & { spot: boolean }) {
+  return <>
+    <Seg label="급등 관찰 종류" items={[['day', '매일 후보'], ['spot', '장중 감지']]} value={spot ? 'spot' : 'day'} pick={v => { location.hash = v === 'spot' ? '#/surge/spot' : '#/surge' }} />
+    {spot ? <SpotPageView /> : <Daily {...notice} />}
+  </>
+}
+
+function Daily(notice: Notice) {
   const got = usePoll<SurgePage>('/api/surge', 60), d = got.data
   if (!d) return <Wait got={got} what="급등 관찰 자료" />
   return <><Fail got={got} what="급등 관찰 자료" /><Candidates d={d} {...notice} />{d.as_of && <Paper d={d} />}<Rules d={d} /></>

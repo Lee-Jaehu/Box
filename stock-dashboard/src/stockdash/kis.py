@@ -62,11 +62,12 @@ def signed(diff: str, sign: str):
 
 
 class Kis:
-    def __init__(self, settings: Settings, *, now=lambda: datetime.now(KST), **http_kw):
+    def __init__(self, settings: Settings, *, now=lambda: datetime.now(KST), share: float = 1, **http_kw):
+        """share: 초당 호출 한도에서 이 프로그램이 쓰는 몫. 한도는 앱키마다 하나라 장중에 함께 도는 것끼리 나눈다."""
         self._s, self._now, self._http_kw = settings, now, http_kw
         self._key, self._secret = settings.need("kis_app_key"), settings.need("kis_app_secret")
         self._token_file = settings.state_dir / f"kis_token_{settings.token_name or settings.kis_env}.json"
-        self.http = Http(KIS_BASE[settings.kis_env], per_second=10 if settings.kis_env == "real" else 2,
+        self.http = Http(KIS_BASE[settings.kis_env], per_second=share * (10 if settings.kis_env == "real" else 2),
                          timeout=5, secrets=settings.secrets, **http_kw)
 
     # ───────────── 토큰 ─────────────

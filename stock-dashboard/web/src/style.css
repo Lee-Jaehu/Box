@@ -81,6 +81,7 @@ footer{max-width:1308px;margin:auto;padding:0 24px 32px;color:var(--mut);font-si
 .icon[aria-pressed=true]{color:var(--me)}
 svg.i{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .seg{display:inline-flex;gap:2px;padding:3px;border-radius:8px;background:var(--track)}
+main>.seg{justify-self:start;align-self:start}
 .seg button{min-height:34px;padding:0 14px;border:0;border-radius:6px;background:none;color:var(--mut);font-size:14px;font-weight:500;white-space:nowrap;cursor:pointer;transition:background .15s,color .15s}
 .seg button:hover{color:var(--ink)}.seg button[aria-pressed=true]{background:var(--bg);color:var(--me);font-weight:700}
 details summary{display:inline-flex;align-items:center;gap:4px;min-height:32px;color:var(--mut);font-size:14px;cursor:pointer;list-style:none}
@@ -121,6 +122,7 @@ td small,th small{font-size:13px;font-weight:400;color:var(--mut)}
 th button{padding:0;border:0;background:none;font-weight:inherit;cursor:pointer}
 tbody th button{min-height:32px;text-align:left;text-decoration:underline var(--edge) 1px;text-underline-offset:4px}
 .list tbody tr:hover{background:var(--soft)}.list .on{background:var(--me-soft)}.list .dim{color:var(--mut)}
+.list .grp th{padding-top:16px;font-size:13px;color:var(--mut);background:none}.list .grp:hover{background:none}
 .text th,.text td{text-align:left;vertical-align:top}.text td{white-space:normal;min-width:130px}
 .cond th{white-space:normal;min-width:112px}.no{color:var(--mut)}
 .res{display:inline-flex;align-items:center;gap:6px;font-weight:600;vertical-align:bottom}.res svg{width:16px;height:16px;color:var(--me)}.res.no{font-weight:500}.res.no svg{color:var(--mut)}

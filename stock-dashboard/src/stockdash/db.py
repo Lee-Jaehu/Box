@@ -28,7 +28,7 @@ SCHEMAS = [("schema.sql", "price_raw"), ("002_screens.sql", "account_now"),
            ("003_model.sql", "model_check"), ("004_observe.sql", "prediction_run"),
            ("005_us.sql", "us_daily"), ("006_us_bars.sql", "us_bars"),
            ("007_collect.sql", "collect_state"), ("008_factors.sql", "factor_hypo"), ("009_brief.sql", "brief"), ("010_moves.sql", "move"),
-           ("011_screen.sql", "screen_test"), ("012_surge.sql", "surge_scan")]
+           ("011_screen.sql", "screen_test"), ("012_surge.sql", "surge_scan"), ("013_spot.sql", "spot_day")]
 
 
 def init_schema(conn) -> list[str]:

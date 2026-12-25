@@ -159,6 +159,16 @@ export type SurgeStage = 'none' | 'wait' | 'fail' | 'pass'
 export type SurgePage = { stage: SurgeStage; ready: boolean; cost: number; hold: number; gap: number; alike: number; goals: { [id: string]: string }; rules: { id: string; name: string; how: string }[]
   as_of: string | null; since: string | null; rows: SurgeRow[]; scans: { rule: string; scanned: number; found: number; at: string }[]; trades: PaperTrade[]; sums: { [rule: string]: PaperSum }
   target?: string; n?: number; upcoming?: boolean; names?: { [rule: string]: string }; days?: number; least?: number }
+/** 장중 감지. ret은 감지했을 때의 등락률, since는 감지한 가격부터 지금까지 */
+export type SpotHit = { rule: string; at: string; price: number; ret: number; times: number; burst: number; push: number; market: number
+  score: { state: string; net?: number; edge?: number; high?: number; low?: number; lead?: number | null } | null }
+export type SpotRow = { symbol: string; name: string; early: boolean; hits: SpotHit[]; price: number; change: number; since: number; path: (number | null)[] }
+export type SpotState = 'none' | 'few' | 'wait' | 'pass' | 'stop'
+export type SpotSum = { n: number; days: number; skipped: number; next?: number | null; net?: number; edge?: number; se?: number | null; win?: number; high?: number; low?: number; up?: number; up_usual?: number
+  down?: number; down_usual?: number; lead?: number | null }
+export type SpotPage = { day: string | null; open: boolean; today: boolean; stopped: boolean; at: string | null; targets: number; checked: number; opened?: string; closed?: string; times: string[]; rows: SpotRow[]
+  cost: number; least: number; look: number; left: number; days: number; since: string | null; past: { n: number; since: string; until: string } | null
+  rules: { id: string; name: string; how: string; early: boolean; state: SpotState; judged: { days: number; n: number; edge: number | null; level: number } | null }[]; sums: { live: { [rule: string]: SpotSum }; past?: { [rule: string]: SpotSum } } }
 export type Lit = { n: number; net?: number; b?: number; se?: number | null; p?: number | null; U5?: { rate: number; usual: number; p: number | null }; D5?: { rate: number; usual: number; p: number | null } }
 export type Part = 'open' | 'seal'
 export type Gap = { n: number; b: number | null; se: number | null; p: number }

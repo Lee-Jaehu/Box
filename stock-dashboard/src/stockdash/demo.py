@@ -129,6 +129,7 @@ def fill(conn, settings: Settings) -> None:
         _moves(conn, settings, days[-1])
         _screen(conn, days)
         _surge(conn, days)
+        _spot(conn, days)
         for d in days[-60:]:
             db.save_breadth(conn, d, breadth_of(conn, d, days))
 
@@ -441,6 +442,10 @@ MOVED = {4: ("0021", 0.9, 0.7, 0.014), 2: ("0021", 0.7, 0.9, 0.013), 3: ("1012",
 JUMP = {6: ("11:22", 0.047, 0.0612), 5: ("10:38", -0.036, -0.0287)}      # 갑자기 움직인 시각과 폭, 지금까지 움직인 폭
 
 
+# 오늘 거래가 몰린 것으로 지어낸 종목 → (개장 뒤 몇 분, 몇 배, 그 뒤 마감까지 오르는 폭)
+TODAY_BURST = {17: (38, 26, 0.02), 29: (61, 22, 0.16), 46: (22, 30, 0.22), 58: (95, 24, 0.0), 73: (118, 20, 0.06), 90: (70, 28, 0.19)}
+
+
 def _moves(conn, settings: Settings, last: date) -> None:
     """S9와 S1 '주요 변동 종목'용. 1분마다의 가격은 지어내지만, 나누고 문턱을 넘었는지 보고 답을 검사하는 일은 진짜 코드가 한다."""
     from .brain import split, why
@@ -595,6 +600,32 @@ def _surge(conn, days: list[date]) -> None:
             watch.record(conn, c, rule, t, date.fromisoformat(c.day(t + 1)), rows[c.parts["t"][rows] == t], evening(date.fromisoformat(c.day(t))))
     with tempfile.TemporaryDirectory() as folder:
         watch.scan(conn, c, evening(days[-1]), watch.Alike(c, o), model.predict(conn, d, Path(folder)))
+
+
+def _spot(conn, days: list[date]) -> None:
+    """S14 '장중 감지'용. 1분마다의 값은 지어내지만 그날의 종가와 거래대금에 맞추고, 감지와 채점과 판정은 진짜 코드가 한다."""
+    import numpy as np
+
+    from .surge import example, spot, spotter
+    q, g = spotter.cube(conn), np.random.default_rng(5)
+    price = {(r["symbol"], r["trade_date"]): r for r in conn.execute(
+        "SELECT DISTINCT ON (symbol, trade_date) symbol, trade_date, (close - diff)::float8 AS base, close::float8 AS close, value::float8 AS value FROM price_raw "
+        "WHERE trade_date >= %s ORDER BY symbol, trade_date, source, revision DESC", (days[-66],))}
+    back = days[-65:-45]                                        # 앞의 20거래일은 지난 분봉으로 되돌린 것으로 둔다
+    for d in [*days[-65:], TODAY]:
+        t = q.T if d == TODAY else q.info["days"].index(str(d))
+        b, day = spot.basis(q, t - 1), cal.get(conn, d)
+        if d == TODAY:
+            base = np.array([price[s, days[-1]]["close"] for s in b.symbols])
+            where = {n: i for i, n in enumerate(b.names)}
+            minutes, v = example.day(g, b, day["open_at"], day["close_at"], base, burst={where[f"가상종목 {n}"]: x for n, x in TODAY_BURST.items() if f"가상종목 {n}" in where})
+            keep = sum(m <= NOW for m in minutes)
+            minutes, v = minutes[:keep], {k: x[:keep] for k, x in v.items()}
+        else:
+            own = [price[s, d] for s in b.symbols]
+            minutes, v = example.day(g, b, day["open_at"], day["close_at"], *(np.array([r[k] for r in own]) for k in ("base", "close", "value")))
+        at = datetime.combine(days[-45], time(23, 30), KST) if d in back else day["open_at"] - timedelta(minutes=20)
+        spotter.store(conn, b, day, date.fromisoformat(q.day(t - 1)), d not in back, at, minutes, v, at if d in back else day["close_at"] + timedelta(minutes=2))
 
 
 def check(conn) -> None:

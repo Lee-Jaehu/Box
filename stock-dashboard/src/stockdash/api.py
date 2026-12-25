@@ -24,6 +24,7 @@ from .config import KST, ROOT, Settings
 from .costs import load_costs
 from .screen import fields as screen_fields
 from .screen import store as screen
+from .surge import spot_view
 from .surge import view as surge
 
 log = logging.getLogger("stockdash")
@@ -251,7 +252,11 @@ def create_app(settings: Settings, connect=None, dist=DIST) -> FastAPI:
 
     @app.get("/api/surge/latest")
     def surge_latest(c: Conn):
-        return surge.latest(c)
+        return (surge.latest(c) or {"as_of": None, "n": 0}) | {"spot": spot_view.told(c, clock(c)[0])}
+
+    @app.get("/api/surge/spot")
+    def surge_spot(c: Conn):
+        return spot_view.overview(c, shelf, clock(c)[0])
 
     @app.get("/api/surge/study")
     def surge_study(c: Conn):

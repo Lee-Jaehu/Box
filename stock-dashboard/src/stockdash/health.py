@@ -5,6 +5,7 @@ from datetime import date, datetime, timedelta
 from . import account, brief, cal, forecast_view, us, views
 from .brain import live
 from .config import KST
+from .surge import spot_view
 
 
 def sources(conn, now: datetime) -> dict:
@@ -59,6 +60,9 @@ def _live(conn, now: datetime) -> list[dict]:
     at = live.beat(conn)
     out.append(_row("AI 원인 분석", "주요 변동 종목의 원인", at, "none" if at is None else "late" if session and not live.alive(conn, now) else "ok",
                     "" if at else "AI 미사용 · 수치와 공시는 정상 표시", "stockdash why"))
+    at = spot_view.last_seen(conn)
+    out.append(_row("장중 감지", "거래 급증, 고점 돌파, 급등 진행", at, "none" if at is None else "late" if spot_view.is_late(conn, now) else "ok",
+                    "장중 1분마다 조회, 5분마다 저장", "stockdash spot"))
     if at := us.last_at(conn):
         out.append(_row("미국 주식 잔고", "미국 주식 평가액과 손익", at, "late" if now - at > us.STALE_AFTER else "ok",
                         "국내 정규장 중에는 수신 안 함", "stockdash doctor"))

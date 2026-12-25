@@ -24,9 +24,10 @@ FACTORS = {"exam": "이번 달 시험을 지금 한다. 이미 했으면 --again
 # 묶음마다 성공해야 하는 작업. 휴장일에도 도는 것과 거래일에만 도는 것을 나눈다
 EXPECTED = ["token", "calendar", "overseas", "brief", "master", "disclosures", "prices_evening", "index", "corp_actions", "breadth", "lock",
             "recheck", "score", "predict", "factor_watch", "macro", "etf", "estimate", *(f"flow_{k}" for k in feeds.FLOWS), "news",
-            "sector_daily", "day_path", "move_shape", "fin", "screen", "surge"]
+            "sector_daily", "day_path", "move_shape", "fin", "screen", "surge", "spot", "spot_score"]
 SURGE = {"register": "급등·급락 모델의 실험 네 개를 등록한다. 결과를 보기 전에 한 번", "run": "등록한 실험을 실행한다. 한 번뿐이다",
          "study": "급등 사례를 거꾸로 살펴 급등 전의 특징을 찾는다. 다음은 120거래일 뒤", "show": "마지막 후보, 연구, 실험의 결과"}
+SPOT = {"past": "지난 거래일의 분봉을 받아 장중과 똑같이 돌려 본다. 하루에 종목마다 4번을 부르므로 장이 끝난 뒤에만", "show": "오늘 감지한 종목과 조건마다의 성적"}
 FLOWS = {"입금": "DEPOSIT", "출금": "WITHDRAW", "배당": "DIVIDEND", "이자": "INTEREST"}
 
 
@@ -59,16 +60,20 @@ def main(argv: list[str] | None = None) -> int:
     n = sub.add_parser("surge", help="22:50 급등 관찰: 오늘의 후보를 적고 건수를 메일로 알린다", formatter_class=argparse.RawDescriptionHelpFormatter,
                        epilog="\n".join(f"{k:8} {v}" for k, v in SURGE.items()))
     n.add_argument("step", choices=[*SURGE], nargs="?")
+    o = sub.add_parser("spot", help="장중 감지: 1분마다 대상 종목 전체를 보고 기록만 한다 (계속 켜 둔다)", formatter_class=argparse.RawDescriptionHelpFormatter,
+                       epilog="\n".join(f"{k:8} {v}" for k, v in SPOT.items()))
+    o.add_argument("step", choices=[*SPOT], nargs="?")
+    o.add_argument("--days", type=int, default=20, help="past에서 되돌릴 거래일. 최근 것부터 하고, 끊기면 다시 실행해 이어 간다")
     y = sub.add_parser("why", help="크게 움직인 이유 찾기 (계속 켜 둔다)")
     y.add_argument("--once", action="store_true", help="남은 것만 하고 끝낸다")
     sub.add_parser("status", help="오늘 작업과 남은 문제")
     h = sub.add_parser("history", help="자료마다 되받을 수 있는 첫날을 물어보고 실험을 몇 개 할지 정한다")
     h.add_argument("--fill", action="store_true", help="2020년부터의 수급과 환율·금리, 2018년 사업보고서부터의 재무 자료를 받는다. 끊기면 다시 실행해 이어 간다")
     v = sub.add_parser("verify", help="단계를 끝내도 되는지 확인")
-    v.add_argument("what", choices=["prices", "collect", "brief", "moves", "screen", "surge"], nargs="?", default="prices",
+    v.add_argument("what", choices=["prices", "collect", "brief", "moves", "screen", "surge", "spot"], nargs="?", default="prices",
                    help="prices: 1단계 (기본), collect: 분석엔진 A단계, brief: 아침 요약 20거래일, moves: 변동 원인 20거래일, "
-                        "screen: 조건 검색 20거래일, surge: 급등 관찰 20거래일")
-    v.add_argument("--days", type=int, help="기본 10거래일. brief, moves, screen, surge는 20거래일")
+                        "screen: 조건 검색 20거래일, surge: 급등 관찰 20거래일, spot: 장중 감지 20거래일")
+    v.add_argument("--days", type=int, help="기본 10거래일. brief, moves, screen, surge, spot은 20거래일")
     u = sub.add_parser("universe", help="예측 대상 종목")
     u.add_argument("day", type=date.fromisoformat, nargs="?", help="이 날까지의 자료로 고른다 (기본: 마지막 자료)")
     a = sub.add_parser("corp-action", help="권리 변동을 사람이 확인")
@@ -170,6 +175,14 @@ def _run(args, settings, conn) -> bool:
     if args.cmd == "surge":
         from .surge import report
         return report.main(c, args.step)
+    if args.cmd == "spot":
+        from .surge import spotter
+        if args.step == "past":
+            return spotter.past(c, args.days)
+        if args.step == "show":
+            spotter.show(conn)
+            return True
+        spotter.Spotter(c).run()
     if args.cmd == "why":
         from .brain import why
         return why.run(c, once=args.once)
@@ -187,6 +200,9 @@ def _run(args, settings, conn) -> bool:
         if args.what == "surge":
             from .surge import report
             return report.verify(conn, c.today, args.days or 20)
+        if args.what == "spot":
+            from .surge import spotter
+            return spotter.verify(conn, c.now(), args.days or 20)
         return collect.verify(conn, c.today, args.days or 10) if args.what == "collect" else verify(conn, args.days or 10)
     if args.cmd == "universe":
         return show_universe(conn, args.day)
