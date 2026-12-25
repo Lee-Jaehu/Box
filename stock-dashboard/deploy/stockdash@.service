@@ -1,4 +1,4 @@
-# 사용: /etc/systemd/system/에 복사. %i는 morning, brief, prep, official, evening, predict, lock, score, collect, moves, news, factors, screen 중 하나
+# 사용: /etc/systemd/system/에 복사. %i는 morning, brief, prep, official, evening, predict, lock, score, collect, moves, news, factors, screen, surge 중 하나
 [Unit]
 Description=stockdash %i
 After=network-online.target postgresql.service

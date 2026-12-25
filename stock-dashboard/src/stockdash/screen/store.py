@@ -37,10 +37,10 @@ class Shelf:
             self._parts.clear()
         return now and self._set
 
-    def cube(self, conn, conds: list[dict]) -> Cube:
+    def cube(self, conn, conds: list[dict], more: tuple[str, ...] = ()) -> Cube:
         with self._lock:
             head, out = self._head(conn), {}
-            for k in dict.fromkeys([*BASE, *(f"f:{c['f']}" for c in conds)]):
+            for k in dict.fromkeys([*BASE, *more, *(f"f:{c['f']}" for c in conds)]):
                 if k not in self._parts:
                     if k not in head["info"]["parts"]:
                         raise fields.BadCondition(f"{fields.FIELD[k[2:]].name}: 수집한 자료 없음")

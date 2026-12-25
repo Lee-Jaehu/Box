@@ -24,6 +24,7 @@ from .config import KST, ROOT, Settings
 from .costs import load_costs
 from .screen import fields as screen_fields
 from .screen import store as screen
+from .surge import view as surge
 
 log = logging.getLogger("stockdash")
 DIST = ROOT / "web" / "dist"
@@ -241,6 +242,20 @@ def create_app(settings: Settings, connect=None, dist=DIST) -> FastAPI:
         if not screen.edit(c, id_, None if body.name is None else named(body.name), body.hidden):
             raise HTTPException(404, "저장한 조건 없음")
         return {"id": id_}
+
+    @app.get("/api/surge")
+    def surges(c: Conn):
+        out = surge.overview(c, shelf, clock(c)[0])
+        now = views.changes(c, [r["symbol"] for r in out["rows"]])
+        return out | {"rows": [r | {"change": now.get(r["symbol"])} for r in out["rows"]]}
+
+    @app.get("/api/surge/latest")
+    def surge_latest(c: Conn):
+        return surge.latest(c)
+
+    @app.get("/api/surge/study")
+    def surge_study(c: Conn):
+        return surge.research(c)
 
     @app.get("/api/us/chart")
     def us_chart(c: Conn, symbol: Annotated[str, Query(pattern=US_SYMBOL)], days: Days = 60):

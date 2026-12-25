@@ -89,6 +89,7 @@ def _made(conn, now: datetime, before: date | None) -> list[dict]:
     run = forecast_view.latest(conn)
     watched = _one(conn, "SELECT max(as_of) FROM factor_watch")
     made = _one(conn, "SELECT max(as_of) FROM screen_set")
+    seen = _one(conn, "SELECT max(as_of) FROM surge_scan")
     asked = _one(conn, "SELECT max(run_date) FROM job_run WHERE job = 'fin' AND status = 'OK'")
     note = conn.execute("SELECT day, version, at FROM brief ORDER BY day DESC, version DESC LIMIT 1").fetchone()
     return [
@@ -102,6 +103,7 @@ def _made(conn, now: datetime, before: date | None) -> list[dict]:
         _row("영향 요인 점검", "변동 요인 분해, 예측 근거의 상태", watched,
              "none" if not watched else "ok" if before and watched >= before else "late", "", "stockdash factors"),
         _row("조건 검색 자료", "종목 검색 조건, 과거 성적", made, "none" if not made else "ok" if before and made >= before else "late", "", "stockdash screen"),
+        _row("급등 관찰 후보", "급등 관찰, 모의 매매", seen, "none" if not seen else "ok" if before and seen >= before else "late", "", "stockdash surge"),
         # 보고서는 석 달에 한 번 몰려 나온다. 받은 날이 아니라 확인한 날을 본다
         _row("재무 자료", "실적·재무 조건", asked, "none" if not asked else "ok" if before and asked >= before else "late", "새 보고서가 없는 날도 확인일에 포함" if asked else "",
              "stockdash screen")]

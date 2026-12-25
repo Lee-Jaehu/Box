@@ -1,0 +1,12 @@
+[Unit]
+Description=stockdash surge
+
+# 조건 검색 자료(22:40)가 끝난 뒤. 두 번째는 앞의 것이 실패했을 때만 일한다
+[Timer]
+OnCalendar=Mon..Fri *-*-* 22:50:00 Asia/Seoul
+OnCalendar=Mon..Fri *-*-* 23:50:00 Asia/Seoul
+Unit=stockdash@surge.service
+Persistent=true
+
+[Install]
+WantedBy=timers.target

@@ -47,12 +47,20 @@ FIELDS = [
     Field("dist_high52", "시세", "52주 최고가 대비", "종가 ÷ 250일 최고가 − 1", -5), Field("dist_low52", "시세", "52주 최저가 대비", "종가 ÷ 250일 최저가 − 1", 10, op="<="),
     Field("rsi_14", "시세", "RSI (14일)", "14일 상승폭 합 ÷ (상승폭 합 + 하락폭 합) × 100", 30, "", op="<="),
     Field("up_days", "시세", "연속 상승", "종가가 이어서 오른 거래일 수", 3, "거래일", 1), Field("down_days", "시세", "연속 하락", "종가가 이어서 내린 거래일 수", 3, "거래일", 1),
-    Field("value_surge", "거래", "거래대금 배수", "당일 거래대금 ÷ 20일 평균", 3, "배", 1), _won("adv20", "20일 평균 거래대금", "거래대금의 20일 평균", 100),
+    Field("pos_20", "시세", "20일 가격 범위 위치", "(종가 − 20일 최저) ÷ (20일 최고 − 최저)", 80), Field("low_up", "시세", "저점 상승폭", "최근 10일 최저가 ÷ 그 앞 20일 최저가 − 1", 0),
+    Field("ma_near", "시세", "이동평균 간격", "5·20·60일 평균의 최고와 최저 차이 ÷ 종가", 3, op="<="),
+    Field("band", "시세", "볼린저밴드 폭", "20일 표준편차 × 4 ÷ 20일 평균", 10, op="<="), Field("band_low", "시세", "볼린저밴드 폭 위치", "최근 120일의 폭 가운데 지금의 위치. 0이면 가장 좁음", 20, op="<="),
+    Field("value_surge", "거래", "거래대금 배수", "당일 거래대금 ÷ 20일 평균", 3, "배", 1), Field("adv_ratio", "거래", "거래대금 추세", "5일 평균 거래대금 ÷ 60일 평균", 1.5, "배", 1),
+    Field("dry", "거래", "장기 대비 거래대금", "20일 평균 거래대금 ÷ 120일 평균", 0.7, "배", 1, op="<="), _won("adv20", "20일 평균 거래대금", "거래대금의 20일 평균", 100),
     Field("turn_20", "거래", "20일 회전율", "거래량 ÷ 상장주식수의 20일 평균", 2), Field("vol_20", "거래", "20일 변동성", "하루 수익률의 20일 표준편차", 2, op="<="),
+    Field("vol_ratio", "거래", "변동성 추세", "5일 변동성 ÷ 60일 변동성", 0.7, "배", 1, op="<="), Field("atr_pct", "거래", "하루 변동폭", "20일 평균 실질 변동폭(ATR) ÷ 종가", 5, op="<="),
     _won("mcap", "시가총액", "종가 × 상장주식수", 5000),
     Field("market", "규모·시장", "시장", "거래소 구분", "코스피", "", 1, "pick", "in", ("코스피", "코스닥")),
     Field("group", "규모·시장", "업종", "거래소 업종을 묶은 분류. 지금의 분류를 과거에도 사용", "", "", 1, "pick", "in"),
     Field("rel_ret_20", "규모·시장", "20일 시장 대비 수익률", "20일 수익률 − 소속 시장 지수의 20일 수익률", 5, "%p"),
+    Field("rel_group_20", "규모·시장", "20일 업종 대비 수익률", "20일 수익률 − 같은 업종 대상 종목의 평균", 5, "%p"),
+    Field("group_5", "규모·시장", "업종 5일 수익률", "같은 업종 다른 대상 종목의 5일 수익률 평균", 3),
+    Field("hold_up", "규모·시장", "하락일 방어력", "최근 60거래일 가운데 소속 지수가 내린 날의 지수 대비 평균", 0.2, "%p"),
     Field("beta_60", "규모·시장", "시장 민감도", "소속 시장 지수에 대한 60일 회귀 기울기", 1, "", 1),
     *(Field(k, "수급", name, how, 1, "%p" if k.startswith("credit") else "%", 1 if k.startswith("credit") else 100) for k, (name, how) in cat.FLOW_LABELS.items()),
     Field("sales_g", "재무", "매출 증가율", "사업연도 누적 매출의 전년 같은 기간 대비", 10), Field("op_g", "재무", "영업이익 증가율", "사업연도 누적 영업이익의 전년 같은 기간 대비. 전년 적자면 값 없음", 20),
@@ -144,15 +152,30 @@ def run_length(flag: np.ndarray) -> np.ndarray:
     return out
 
 
+def _group_mean(v: np.ndarray, ok: np.ndarray, group: np.ndarray, itself: bool) -> np.ndarray:
+    """같은 업종 대상 종목의 평균. itself가 거짓이면 자기는 빼고 낸다. 다섯 종목이 안 되면 빈 값"""
+    out, use = np.full(v.shape, np.nan), ok & np.isfinite(v)
+    for g in sorted(set(group) - {""}):
+        at = np.flatnonzero(group == g)
+        own = np.where(use[:, at], v[:, at], 0.0)
+        n, total = use[:, at].sum(axis=1, keepdims=True), own.sum(axis=1, keepdims=True)
+        if not itself:
+            n, total = n - use[:, at], total - own
+        out[:, at] = np.where(n >= 5, total / np.maximum(n, 1), np.nan)
+    return out
+
+
 def values(p: Panel, ok: np.ndarray, group: np.ndarray, flows: dict, events: pd.DataFrame, fin: dict):
     """(이름, 거래일 × 종목 표)를 하나씩 내놓는다. 한꺼번에 들고 있으면 메모리를 많이 쓴다."""
     f = p.f
     x = features.raw_features(p, ok)
-    for k in ("ret_1", "ret_5", "ret_20", "ret_60", "dist_ma20", "dist_ma60", "value_surge", "turn_20", "vol_20", "rel_ret_20", "beta_60"):
+    for k in ("ret_1", "ret_5", "ret_20", "ret_60", "dist_ma20", "dist_ma60", "value_surge", "turn_20", "vol_20", "rel_ret_20", "beta_60",
+              "pos_20", "adv_ratio", "vol_ratio", "atr_pct"):
         yield k, x[k]
     yield "adv20", np.exp(x["ln_adv20"])
     mcap = np.exp(x["ln_mcap"])
     yield "mcap", mcap
+    ret_5, ret_20 = x["ret_5"], x["ret_20"]
     del x
     c = f["close"] / f["cum"]
     hi, lo = (np.where(np.isnan(f[k]), f["close"], f[k]) / f["cum"] for k in ("high", "low"))
@@ -163,6 +186,17 @@ def values(p: Panel, ok: np.ndarray, group: np.ndarray, flows: dict, events: pd.
     with np.errstate(invalid="ignore"):
         gap = _roll(c, 20, "mean") / _roll(c, 60, "mean") - 1
         yield "ma_gap", gap
+        lines = np.stack([_roll(c, n, "mean") for n in (5, 20, 60)])
+        yield "ma_near", (lines.max(axis=0) - lines.min(axis=0)) / c
+        band = 4 * _roll(c, 20, "std") / lines[1]
+        yield "band", band
+        low = _roll(band, 120, "min", 60)
+        yield "band_low", _div(band - low, _roll(band, 120, "max", 60) - low)
+        yield "low_up", _roll(lo, 10, "min") / _lag(_roll(lo, 20, "min"), 10) - 1
+        yield "dry", _div(_roll(f["value"], 20, "mean"), _roll(f["value"], 120, "mean", 60))
+        m = np.where(f["kosdaq"] == 1, *(p.index[k][:, None] / _lag(p.index[k][:, None]) - 1 for k in ("KOSDAQ", "KOSPI")))
+        fell = np.where(m < 0, c / _lag(c) - 1 - m, np.nan)
+        yield "hold_up", _roll(fell, 60, "mean", 10)
         was = _lag(gap)
         yield "golden", since((gap > 0) & (was <= 0))
         yield "dead", since((gap < 0) & (was >= 0))
@@ -173,6 +207,8 @@ def values(p: Panel, ok: np.ndarray, group: np.ndarray, flows: dict, events: pd.
         yield "down_days", run_length(step < 0)
     yield "market", f["kosdaq"]
     names = sorted(set(group) - {""})
+    yield "rel_group_20", ret_20 - _group_mean(ret_20, ok, group, itself=True)
+    yield "group_5", _group_mean(ret_5, ok, group, itself=False)
     yield "group", np.broadcast_to(np.array([names.index(g) if g else np.nan for g in group], dtype=np.float32), c.shape)
     yield from flows.items()
     for k, v in fin.items():
@@ -205,7 +241,8 @@ def build(p: Panel, names: list[str], group: np.ndarray, flows: dict, events: pd
     with np.errstate(invalid="ignore"):
         shut = f["open"] >= f["base"] * 1.297         # 상한가로 시작하면 살 수 없다. 호가 단위로 내린 폭까지 넉넉히 본다
     kospi = p.index["KOSPI"]
-    parts |= {"close": held.astype(np.float32), "low": np.where(np.isnan(low), held, low).astype(np.float32),
+    high = np.where(np.isnan(f["high"]), f["close"], f["high"]) / f["cum"]
+    parts |= {"close": held.astype(np.float32), "high": np.where(np.isnan(high), held, high).astype(np.float32), "low": np.where(np.isnan(low), held, low).astype(np.float32),
               "open": opens.astype(np.float32), "shut": shut.astype(np.int8),
               "kospi": kospi.astype(np.float64), "kospi_open": np.where(np.isfinite(index_open), index_open, _lag(kospi)).astype(np.float64)
               if index_open is not None else _lag(kospi).astype(np.float64)}

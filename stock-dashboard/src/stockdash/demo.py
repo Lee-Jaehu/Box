@@ -3,6 +3,7 @@
 import math
 import random
 from datetime import date, datetime, time, timedelta
+from pathlib import Path
 
 from psycopg.types.json import Jsonb
 
@@ -127,6 +128,7 @@ def fill(conn, settings: Settings) -> None:
         _morning(conn, days)
         _moves(conn, settings, days[-1])
         _screen(conn, days)
+        _surge(conn, days)
         for d in days[-60:]:
             db.save_breadth(conn, d, breadth_of(conn, d, days))
 
@@ -571,6 +573,28 @@ def _screen(conn, days: list[date]) -> None:
         if name:
             store.save(conn, shelf, name, conds)
     nightly.put(conn, days[-1], fields.build(**full))
+
+
+def _surge(conn, days: list[date]) -> None:
+    """S14용. 후보, 연구, 실험, 모의 거래를 모두 진짜 코드로 만든다. 빨리 끝나게 검증 구간을 두 반기로, 모델을 하나로 줄인다."""
+    import tempfile
+
+    from .model import learn
+    from .surge import model, study, watch
+    from .surge.cases import load, outcomes
+    c = load(conn)
+    o = outcomes(c)
+    d = model.Data(c, o)
+    model.register(conn, d, ("2026H1", "2026H2"), learn.SEEDS[:1])
+    model.run(conn, d, None)
+    study.save(conn, c)
+    evening = lambda day: datetime.combine(day, time(22, 50), KST)
+    for rule in watch.RULES:
+        rows = watch.rows_of(c, rule)
+        for t in range(c.T - 60, c.T - 1):
+            watch.record(conn, c, rule, t, date.fromisoformat(c.day(t + 1)), rows[c.parts["t"][rows] == t], evening(date.fromisoformat(c.day(t))))
+    with tempfile.TemporaryDirectory() as folder:
+        watch.scan(conn, c, evening(days[-1]), watch.Alike(c, o), model.predict(conn, d, Path(folder)))
 
 
 def check(conn) -> None:

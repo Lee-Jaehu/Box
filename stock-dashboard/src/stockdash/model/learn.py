@@ -2,7 +2,7 @@
 
 import json
 import os
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 
 import lightgbm as lgb
 import numpy as np
@@ -25,6 +25,11 @@ def sigmoid(x):
     return 1 / (1 + np.exp(-np.clip(x, -35, 35)))
 
 
+def at(columns: list) -> list[int]:
+    """정보의 이름이 X의 몇 번째 칸인지. 급등 모델처럼 칸 순서가 다른 입력은 번호로 준다."""
+    return [c if isinstance(c, int) else NAMES.index(c) for c in columns]
+
+
 def logit(p):
     p = np.clip(p, 1e-6, 1 - 1e-6)
     return np.log(p / (1 - p))
@@ -38,7 +43,7 @@ class Logistic:
     intercept: float
 
     def _design(self, X: np.ndarray) -> np.ndarray:
-        x = X[:, [NAMES.index(c) for c in self.columns]].astype(np.float64)
+        x = X[:, at(self.columns)].astype(np.float64)
         miss = np.isnan(x)
         return np.hstack([np.where(miss, 0.0, x), miss])
 
@@ -87,7 +92,7 @@ class Trees:
     boosters: list[lgb.Booster]
 
     def _x(self, X):
-        return X[:, [NAMES.index(c) for c in self.columns]]
+        return X[:, at(self.columns)]
 
     def predict(self, X: np.ndarray) -> np.ndarray:
         x = self._x(X)
@@ -103,8 +108,8 @@ class Trees:
 
 
 def _boost(params: dict, columns, fit, stop, seeds) -> list[lgb.Booster]:
-    idx = [NAMES.index(c) for c in columns]
-    train = lgb.Dataset(fit[0][:, idx], fit[1], weight=fit[2], feature_name=list(columns), free_raw_data=False,
+    idx = at(columns)
+    train = lgb.Dataset(fit[0][:, idx], fit[1], weight=fit[2], feature_name=list(map(str, columns)), free_raw_data=False,
                         params={**_ENGINE, "min_data_in_leaf": params["min_data_in_leaf"]})
     valid = lgb.Dataset(stop[0][:, idx], stop[1], weight=stop[2], reference=train, free_raw_data=False)
     out = []
@@ -228,21 +233,27 @@ def input_ref(columns: list[str], X: np.ndarray, t: np.ndarray) -> InputRef:
     return InputRef(edges, share, limits)
 
 
-def calibrate(raw_fit, y_fit, r_fit, w_fit, raw_cal, y_cal, r_cal, w_cal) -> Calibration:
-    """평소 확률, m, c0는 학습 구간에서, b와 c는 보정 구간에서 구한다. r은 5일 변동성으로 나눈 수익률이다."""
+def calibrate_prob(raw_fit, y_fit, w_fit, raw_cal, y_cal, w_cal) -> Calibration:
+    """확률만 맞춘다. 평소 확률과 m은 학습 구간에서, b는 보정 구간에서 구한다."""
     base, m = np.average(y_fit, weights=w_fit), np.average(logit(raw_fit), weights=w_fit)
-    ok = np.isfinite(r_fit)
-    c0 = np.average(r_fit[ok], weights=w_fit[ok])
-    z, at, b = logit(raw_cal) - m, logit(base), 0.0
+    z, start, b = logit(raw_cal) - m, logit(base), 0.0
     for _ in range(100):
-        p = sigmoid(at + b * z)
+        p = sigmoid(start + b * z)
         step = np.sum(w_cal * z * (p - y_cal)) / max(np.sum(w_cal * z * z * p * (1 - p)), 1e-12)
         b -= np.clip(step, -1, 1)
         if abs(step) < 1e-10:
             break
-    ok = np.isfinite(r_cal)
+    return Calibration(float(base), float(m), max(float(b), 0.0), 0.0, 0.0)
+
+
+def calibrate(raw_fit, y_fit, r_fit, w_fit, raw_cal, y_cal, r_cal, w_cal) -> Calibration:
+    """확률에 이어 기대 수익의 c0는 학습 구간에서, c는 보정 구간에서 구한다. r은 5일 변동성으로 나눈 수익률이다."""
+    p = calibrate_prob(raw_fit, y_fit, w_fit, raw_cal, y_cal, w_cal)
+    ok = np.isfinite(r_fit)
+    c0 = np.average(r_fit[ok], weights=w_fit[ok])
+    ok, z = np.isfinite(r_cal), logit(raw_cal) - p.m
     c = np.sum(w_cal[ok] * z[ok] * (r_cal[ok] - c0)) / max(np.sum(w_cal[ok] * z[ok] ** 2), 1e-12)
-    return Calibration(float(base), float(m), max(float(b), 0.0), float(c0), max(float(c), 0.0))
+    return replace(p, c0=float(c0), c=max(float(c), 0.0))
 
 
 def part(fold: Fold, name: str, r: Rows, lab: Labels, y=None) -> tuple:
