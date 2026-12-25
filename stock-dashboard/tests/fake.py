@@ -51,6 +51,10 @@ class FakeServers:
         self.schedules: dict[str, list[list[dict]]] = {}  # 주소 끝 -> 쪽 목록
         self.filings: list[dict] = []
         self.documents: dict[str, str] = {}             # 접수번호 -> 원문 XML
+        self.reports: list[dict] = []                   # 재무 자료. report()로 넣는다
+        self.companies = {"00126380": "005930", "00000001": ""}         # 회사 고유번호 -> 종목 코드. 상장하지 않은 회사는 빈칸이다
+        for i, code in enumerate(("11013", "11012", "11014", "11011"), 1):
+            self.report("00126380", "005930", 2024, code, f"202{4 + i // 4}0{(5, 8, 9, 3)[i - 1]}10000001", 700 * i)
         self.moves = {"0001": 0.01, "1001": 0.005, "0013": 0.02}  # 지수·업종 코드 -> 오늘 움직인 비율
         self.minutes: dict[tuple[str, date], dict[str, int]] = {}  # (종목, 날) -> 시각(HHMMSS) -> 가격
         self.master = {"KOSPI": b"", "KOSDAQ": b""}
@@ -129,7 +133,7 @@ class FakeServers:
         if u.hostname == "apis.data.go.kr":
             return self.data_go(q)
         if u.hostname == "opendart.fss.or.kr":
-            return self.document(q) if u.path.endswith("document.xml") else self.dart(q)
+            return {"document.xml": self.document, "corpCode.xml": self.corps, "fnlttMultiAcnt.json": self.accounts, "list.json": self.dart}[u.path.split("/")[-1]](q)
         if u.hostname == "new.real.download.dws.co.kr":
             market = u.path.split("/")[-1].split("_")[0].upper()
             buf = io.BytesIO()
@@ -169,6 +173,32 @@ class FakeServers:
         buf = io.BytesIO()
         with zipfile.ZipFile(buf, "w") as z:
             z.writestr(f"{q['rcept_no']}.xml", text)
+        return httpx.Response(200, content=buf.getvalue())
+
+    def report(self, corp, symbol, year, code, no, sales, op=None, net=None, assets=1000, debt=400, was=(0.8, 0.5, 0.5), fs="CFS", part=None):
+        """사업연도 처음부터의 누적으로 넣는다. 반기와 3분기에는 석 달 치(part)가 amount 칸에, 누적이 add 칸에 온다."""
+        op, net = sales // 10 if op is None else op, sales // 20 if net is None else net
+        half = code in ("11012", "11014")
+        self.reports = [r for r in self.reports if (r["corp_code"], r["bsns_year"], r["reprt_code"], r["fs_div"]) != (corp, str(year), code, fs)]
+        head = {"rcept_no": no, "corp_code": corp, "stock_code": symbol, "bsns_year": str(year), "reprt_code": code, "fs_div": fs, "currency": "KRW"}
+        for name, v, w in (("매출액", sales, was[0]), ("영업이익", op, was[1]), ("당기순이익(손실)", net, was[2])):
+            three = lambda x: f"{round(x * (part or 1 / {'11012': 2, '11014': 3}[code])):,}" if half else f"{round(x):,}"
+            self.reports.append(head | {"sj_div": "IS", "account_nm": name, "thstrm_amount": three(v), "frmtrm_amount": three(v * w)}
+                                | ({"thstrm_add_amount": f"{v:,}", "frmtrm_add_amount": f"{round(v * w):,}"} if half else {}))
+        for name, v in (("자산총계", assets), ("부채총계", debt), ("자본총계", assets - debt)):
+            self.reports.append(head | {"sj_div": "BS", "account_nm": name, "thstrm_amount": f"{v:,}", "frmtrm_amount": f"{v:,}"})
+
+    def accounts(self, q):
+        corps = q["corp_code"].split(",")
+        assert len(corps) <= 100
+        rows = [r for r in self.reports if r["corp_code"] in corps and r["bsns_year"] == q["bsns_year"] and r["reprt_code"] == q["reprt_code"]]
+        return httpx.Response(200, json={"status": "000", "message": "정상", "list": rows} if rows else {"status": "013", "message": "조회된 데이타가 없습니다."})
+
+    def corps(self, q):
+        text = "".join(f"<list><corp_code>{c}</corp_code><corp_name>가상</corp_name><stock_code>{s or ' '}</stock_code></list>" for c, s in self.companies.items())
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as z:
+            z.writestr("CORPCODE.xml", f'<?xml version="1.0" encoding="UTF-8"?><result>{text}</result>')
         return httpx.Response(200, content=buf.getvalue())
 
     def sectors(self, q):

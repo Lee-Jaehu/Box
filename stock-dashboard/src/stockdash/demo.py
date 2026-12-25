@@ -117,6 +117,7 @@ def fill(conn, settings: Settings) -> None:
                                         "report_nm": title, "rcept_dt": day, "usable_from": cal.next_open(conn, day)}])
         conn.cursor().executemany("INSERT INTO job_run (job, run_date, status, started_at, finished_at, detail) VALUES (%s, %s, 'OK', %s, %s, %s)", [
             ("disclosures", TODAY, NOW.replace(hour=7, minute=31), NOW.replace(hour=7, minute=32), Jsonb({})),
+            ("fin", days[-1], NOW - timedelta(hours=13), NOW - timedelta(hours=13), Jsonb({"asked": 0, "saved": 0})),
             ("compare", days[-2], NOW - timedelta(hours=22), NOW - timedelta(hours=22), Jsonb({"both": len(master), "diff": []}))])
         _account(conn, rng, days)
         _us(conn, random.Random(11))
@@ -125,6 +126,7 @@ def fill(conn, settings: Settings) -> None:
         _factors(conn, days, [m["symbol"] for m in master])
         _morning(conn, days)
         _moves(conn, settings, days[-1])
+        _screen(conn, days)
         for d in days[-60:]:
             db.save_breadth(conn, d, breadth_of(conn, d, days))
 
@@ -511,6 +513,64 @@ def _moves(conn, settings: Settings, last: date) -> None:
         why.save(conn, m["id"], who, verdict, out, case, [], at)
     for key, ago in (("heard_filings", 22), ("heard_news", 134), ("why_alive", 9)):
         conn.execute("INSERT INTO app_meta VALUES (%s, %s)", (key, (NOW - timedelta(seconds=ago)).isoformat()))
+
+
+def _screen(conn, days: list[date]) -> None:
+    """S13용. 예시 시세 앞에 지어낸 4년을 붙인 뒤, 묶음·시험·저장·채점은 모두 진짜 코드가 한다.
+
+    '외국인 5일 순매수'만 뒤따르는 수익률과 이어 두었다. 지어낸 4년에는 많이 내린 종목이 되돌아오는 힘이 있지만 예시 시세에는 없다.
+    그래서 앞의 것은 가린 기간에서도 맞고, 뒤의 것은 열린 기간에서만 맞는다.
+    """
+    import numpy as np
+    import pandas as pd
+
+    from . import fin
+    from .brain import data, example
+    from .model.panel import Panel
+    from .screen import fields, nightly, store
+    got = nightly.inputs(conn, days[-1])
+    p, rng = got["p"], np.random.default_rng(5)
+    old = example.make(days[0] - timedelta(days=1), T=960, n=len(p.symbols), seed=8, symbols=p.symbols, closes=p.f["close"][0])
+    q, T, n = old.p, 960 + len(p.days), len(p.symbols)
+    fixed = {k: np.broadcast_to(p.f[k][0], (960, n)) for k in ("cum", "shares", "kosdaq", "common")}
+    fixed |= {k: q.f[k] * np.nanmean(p.f[k], axis=0) / q.f[k].mean(axis=0) for k in ("volume", "value")}
+    f = {k: np.vstack([fixed[k] if k in fixed else q.f.get(k, np.full((960, n), np.nan)), v]) for k, v in p.f.items()}
+    joined = Panel(q.days.append(p.days), p.next_day, p.symbols, f, {k: np.concatenate([q.index[k] * v[0] / q.index[k][-1], v]) for k, v in p.index.items()},
+                   pd.concat([q.disclosures, p.disclosures.assign(day=p.disclosures["day"] + 960)], ignore_index=True))
+
+    close = f["close"] / f["cum"]
+    ahead = np.zeros((T, n))
+    ahead[:-6] = close[6:] / close[1:-5] - 1                         # 그날 저녁에는 알 수 없는 값이다. 지어낸 관계를 심는 데만 쓴다
+    ahead = (ahead - ahead.mean(axis=1, keepdims=True)) / 0.05
+    noise = lambda size, keep=0.8: size * pd.DataFrame(rng.normal(0, 1, (T, n))).ewm(alpha=1 - keep).mean().to_numpy() * np.sqrt((1 + keep) / (1 - keep))
+    flows = {"frgn_5": noise(0.05) + 0.008 * ahead, "orgn_5": noise(0.05), "prsn_5": noise(0.06), "short_5": np.abs(noise(0.04)), "credit": 0.3 + np.abs(noise(1.2, 0.99))}
+
+    ends = pd.date_range(q.days[0] - pd.Timedelta(days=200), days[-1], freq="QE")
+    size, margin, grow = 1.1 * close[-1] * 1e7, rng.uniform(-0.04, 0.16, n), rng.normal(0.06, 0.15, (len(ends) + 1, n))
+    reports = [{"id": k * n + i, "symbol": str(s), "corp_code": f"{i:08}", "year": e.year, "code": list(fin.MONTHS)[e.quarter - 1], "fs": "CFS", "rcept_no": f"{k}-{i}",
+                "on": (e + pd.Timedelta(days=45 if e.quarter < 4 else 80)).date(), "sales": size[i] * e.quarter / 4, "sales_was": size[i] * e.quarter / 4 / (1 + max(grow[k, i], -0.6)),
+                "op": size[i] * e.quarter / 4 * (margin[i] + grow[k, i] / 5), "op_was": size[i] * e.quarter / 4 * (margin[i] + grow[k - 1, i] / 5),
+                "net": size[i] * e.quarter / 4 * margin[i] * 0.8, "net_was": size[i] * e.quarter / 4 * margin[i] * 0.8, "assets": 3 * size[i], "debt": size[i] * (0.6 + i % 9 / 5),
+                "equity": size[i] * (2.4 - i % 9 / 5)} for k, e in enumerate(ends) for i, s in enumerate(p.symbols)]
+    reports = [r for r in reports if r["on"] <= days[-1]]
+    group = np.array([list(example.PLANTED)[i % 12] for i in range(n)], dtype=object)
+    events = pd.concat([old.events, data.events(conn, p.days, p.symbols).assign(day=lambda e: e["day"] + 960)], ignore_index=True)
+    full = {"p": joined, "names": got["names"], "group": group, "flows": flows, "events": events, "fin": fin.as_of(reports, joined.days, p.symbols),
+            "index_open": np.concatenate([np.full(960, np.nan), got["index_open"]])}
+
+    nightly.put(conn, days[-61], fields.build(**nightly.shorter(full, T - 61)))
+    c = lambda f, op, v: {"f": f, "op": op, "v": v}
+    shelf = store.Shelf()
+    for name, conds in (
+            (None, [c("golden", "<=", 5)]), (None, [c("rsi_14", "<=", 30)]), (None, [c("rsi_14", "<=", 25)]), ("5일 급락", [c("ret_5", "<=", -10)]),
+            (None, [c("high52", "<=", 0)]), (None, [c("high52", "<=", 0), c("value_surge", ">=", 2)]), (None, [c("per", "<=", 8), c("roe", ">=", 10)]),
+            ("외국인 집중 매수", [c("frgn_5", ">=", 10)]), (None, [c("ev_CONTRACT", "<=", 1)]), ("흑자 전환 뒤 상승", [c("op_state", "in", ["흑자 전환"]), c("ret_20", ">=", 15)]),
+            (None, [c("up_days", ">=", 5)]), (None, [c("ret_5", "<=", -12), c("market", "in", ["코스닥"])])):
+        conds = fields.clean(conds, {})
+        store.test(conn, shelf, conds)
+        if name:
+            store.save(conn, shelf, name, conds)
+    nightly.put(conn, days[-1], fields.build(**full))
 
 
 def check(conn) -> None:

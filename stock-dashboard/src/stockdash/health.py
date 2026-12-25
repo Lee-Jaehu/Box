@@ -88,6 +88,8 @@ def _daily(conn, today: date, want: date | None, before: date | None) -> list[di
 def _made(conn, now: datetime, before: date | None) -> list[dict]:
     run = forecast_view.latest(conn)
     watched = _one(conn, "SELECT max(as_of) FROM factor_watch")
+    made = _one(conn, "SELECT max(as_of) FROM screen_set")
+    asked = _one(conn, "SELECT max(run_date) FROM job_run WHERE job = 'fin' AND status = 'OK'")
     note = conn.execute("SELECT day, version, at FROM brief ORDER BY day DESC, version DESC LIMIT 1").fetchone()
     return [
         _row("5거래일 예측", "예측 범위와 수익 확률", run["saved_at"] if run else None,
@@ -98,7 +100,11 @@ def _made(conn, now: datetime, before: date | None) -> list[dict]:
              "none" if not note else "late" if brief.view(conn, now)["late"] or before and note["day"] < before else "ok",
              f"{note['version']}차 갱신" if note and note["version"] > 1 else "", "stockdash brief"),
         _row("영향 요인 점검", "변동 요인 분해, 예측 근거의 상태", watched,
-             "none" if not watched else "ok" if before and watched >= before else "late", "", "stockdash factors")]
+             "none" if not watched else "ok" if before and watched >= before else "late", "", "stockdash factors"),
+        _row("조건 검색 자료", "종목 검색 조건, 과거 성적", made, "none" if not made else "ok" if before and made >= before else "late", "", "stockdash screen"),
+        # 보고서는 석 달에 한 번 몰려 나온다. 받은 날이 아니라 확인한 날을 본다
+        _row("재무 자료", "실적·재무 조건", asked, "none" if not asked else "ok" if before and asked >= before else "late", "새 보고서가 없는 날도 확인일에 포함" if asked else "",
+             "stockdash screen")]
 
 
 def _collected(conn, today: date) -> list[dict]:

@@ -5,7 +5,7 @@ from dataclasses import replace
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
 
-from . import account, cal, feeds, us
+from . import account, cal, feeds, fin, us
 from .config import DATA_GO_PRICE_URLS, KST, ConfigError, load_hours, redact
 from .dart import Dart
 from .data_go import DataGo
@@ -60,6 +60,8 @@ def run(settings, conn, today: date, http_kw: dict | None = None, out=print) -> 
 
     check("공공데이터 주식시세", data_go, "포털에서 '금융위원회_주식시세정보' 활용신청이 승인됐는지 확인하세요")
     check("OpenDART 공시", lambda: Dart(settings, **kw).disclosures(recent, recent)[:3])
+    check("OpenDART 재무 자료", lambda: fin.probe(Dart(settings, **kw), today.year - 2),
+          "응답의 모양이 우리가 아는 것과 다릅니다. 저장한 재무 자료는 없습니다")
 
     try:
         kis = Kis(settings, **kw)

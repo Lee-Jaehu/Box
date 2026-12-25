@@ -369,7 +369,7 @@ def test_doctor_saves_samples_without_keys(conn, settings, market, http_kw, caps
     assert "✗" not in out
     files = list((settings.state_dir / "samples").rglob("*.json"))
     kis_series = sum(s.source == "kis" for s in feeds.load_series())
-    assert len(files) == 16 + len(feeds.FLOWS) + 5 + kis_series + 6 + 1   # 수급, 나머지 한투 자료 다섯, 해외 계열, 장중 값 여섯, 재무부
+    assert len(files) == 17 + len(feeds.FLOWS) + 5 + kis_series + 6 + 1   # 수급, 나머지 한투 자료 다섯, 해외 계열, 장중 값 여섯, 재무부
     text = out + "".join(f.read_text() for f in files)
     for secret in [*KEYS.values(), "TOKENSECRET"]:
         assert secret not in text

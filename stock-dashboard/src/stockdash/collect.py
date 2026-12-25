@@ -7,7 +7,7 @@ from datetime import date, datetime, time, timedelta
 
 from psycopg.types.json import Jsonb
 
-from . import cal, db, feeds
+from . import cal, db, feeds, fin
 from .config import KST
 from .feeds import FLOWS
 from .http import ApiError, NotReady
@@ -386,12 +386,13 @@ def decided(conn) -> int | None:
 
 # ───────────── 3. 과거 받기 ─────────────
 def fill(c: Collector) -> bool:
-    """과거 수급과 시장 전체 값을 2020년부터 받는다. 상장폐지된 종목도 함께 받는다. 끊기면 이어서 한다."""
+    """과거 수급과 시장 전체 값을 2020년부터, 재무 자료를 2018년 사업보고서부터 받는다. 상장폐지된 종목도 함께 받는다. 끊기면 이어서 한다."""
     decided(c.conn)
     ok = [c.run("history_macro", c.today, lambda: macro(c, FIRST_DAY), once=True)]
     day = last_finished(c)
     for kind in FLOWS:
         ok.append(c.run(f"history_{kind}", c.today, lambda kind=kind: fill_flow(c, kind, day)))
+    ok.append(fin.fill(c))
     return all(ok)
 
 

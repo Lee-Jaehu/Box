@@ -6,6 +6,7 @@ import re
 import pytest
 
 from stockdash.config import ROOT
+from stockdash.screen.fields import FIELDS
 
 # '필요', '주요'처럼 '요'로 끝나는 낱말은 걸리지 않게 어미만 고른다
 TALK = re.compile(r"[가-힣](?:어|아|해|여|예|에|돼|려|져|줘|와|워|봐|켜|써|네|게|까|죠)요(?![가-힣])|죠(?![가-힣])")
@@ -34,6 +35,13 @@ def test_screens_use_short_financial_wording(path):
     assert not bad(text)
     if path.name not in ADMIN and path.suffix == ".tsx":
         assert "stockdash " not in re.sub(r"^\s*(?://|/?\*).*$", "", text, flags=re.MULTILINE), "명령은 분석 엔진 화면에만 적는다"
+
+
+def test_condition_names_use_plain_words():
+    """조건 검색에는 말투 바꾸기가 없으므로 정보 이름에 기본 말만 쓴다."""
+    talk = [t["talk"] for t in json.loads((ROOT / "screens" / "terms.json").read_text(encoding="utf-8"))["terms"] if t["talk"] != t["plain"]]
+    for f in FIELDS:
+        assert not bad(f"{f.name} {f.how}") and not [w for w in talk if len(w) > 1 and w in f"{f.name} {f.how}"], f.name
 
 
 def test_the_rule_itself():

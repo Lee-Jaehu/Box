@@ -1,6 +1,6 @@
 """화면이 부르는 API. 이 프로그램은 증권사 키를 읽지 않고 증권사에 접속하지 않는다.
 
-화면이 바꿀 수 있는 것은 관심종목(pin) 하나다. DB 계정도 그만큼만 쓸 수 있게 나눈다(deploy/web_role.sql).
+화면이 바꿀 수 있는 것은 관심종목(pin)과 조건 검색의 기록뿐이다. DB 계정도 그만큼만 쓸 수 있게 나눈다(deploy/web_role.sql).
 """
 
 import logging
@@ -22,6 +22,8 @@ from .brain import live
 from .brain import view as factor_view
 from .config import KST, ROOT, Settings
 from .costs import load_costs
+from .screen import fields as screen_fields
+from .screen import store as screen
 
 log = logging.getLogger("stockdash")
 DIST = ROOT / "web" / "dist"
@@ -38,6 +40,25 @@ class Pin(BaseModel):
     us: bool = False
 
 
+class Cond(BaseModel):
+    f: str
+    op: str
+    v: float | str | list[str]
+
+
+class Conds(BaseModel):
+    conds: list[Cond]
+
+
+class Named(Conds):
+    name: str
+
+
+class Edit(BaseModel):
+    name: str | None = None
+    hidden: bool | None = None
+
+
 def by_screen(x_stockdash: Annotated[str | None, Header()] = None) -> None:
     """다른 사이트가 내 브라우저를 시켜 목록을 바꾸지 못하게 한다. 이 머리글을 붙이려면 브라우저가 먼저 허락을 묻는데, 우리는 답하지 않는다."""
     if x_stockdash != "1":
@@ -50,7 +71,7 @@ def create_app(settings: Settings, connect=None, dist=DIST) -> FastAPI:
     # 다른 사이트가 내 브라우저를 통해 이 주소를 읽지 못하게 접속 이름을 제한한다. CORS도 열지 않는다
     hosts = [h.strip() for h in os.environ.get("STOCKDASH_HOSTS", "").split(",") if h.strip()]
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost", *hosts])
-    costs = load_costs(settings.costs_file)
+    costs, shelf = load_costs(settings.costs_file), screen.Shelf()
 
     def conn() -> Iterator[psycopg.Connection]:
         with connect() as c:
@@ -66,6 +87,14 @@ def create_app(settings: Settings, connect=None, dist=DIST) -> FastAPI:
     def no_db(_: Request, e: Exception):
         log.error("DB 연결 실패: %s", type(e).__name__)
         return JSONResponse({"detail": "데이터베이스 연결 실패"}, 503)
+
+    @app.exception_handler(screen_fields.BadCondition)
+    def bad_condition(_: Request, e: Exception):
+        return JSONResponse({"detail": str(e)}, 422)
+
+    @app.exception_handler(screen.Locked)
+    def not_yet(_: Request, __: Exception):
+        return JSONResponse({"detail": "예측 모델 실험 등록 후 공개"}, 409)
 
     @app.exception_handler(psycopg.errors.UndefinedTable)
     def no_table(_: Request, __: Exception):
@@ -178,6 +207,40 @@ def create_app(settings: Settings, connect=None, dist=DIST) -> FastAPI:
         if (out := factor_view.detail(c, hypo)) is None:
             raise HTTPException(404, "검증 결과 없음")
         return out
+
+    def conditions(c, body: Conds) -> list[dict]:
+        if (head := shelf.head(c)) is None:
+            raise HTTPException(409, "조건 검색 자료 없음")
+        return screen_fields.clean([x.model_dump() for x in body.conds], head["info"]["options"])
+
+    def named(text: str) -> str:
+        if not 1 <= len(text := " ".join(text.split())) <= 40:
+            raise HTTPException(422, "이름은 1~40자")
+        return text
+
+    @app.get("/api/screen")
+    def screens(c: Conn):
+        return screen.overview(c, shelf)
+
+    @app.post("/api/screen/match", dependencies=[Depends(by_screen)])
+    def match(c: Conn, body: Conds):
+        out = screen.match(c, shelf, conditions(c, body))
+        now = views.changes(c, [r["symbol"] for r in out["rows"]])
+        return out | {"rows": [r | {"change": now.get(r["symbol"])} for r in out["rows"]]}
+
+    @app.post("/api/screen/test", dependencies=[Depends(by_screen)])
+    def test_condition(c: Conn, body: Conds):
+        return screen.test(c, shelf, conditions(c, body))
+
+    @app.post("/api/screen/saved", dependencies=[Depends(by_screen)])
+    def save_condition(c: Conn, body: Named):
+        return {"id": screen.save(c, shelf, named(body.name), conditions(c, body))}
+
+    @app.post("/api/screen/saved/{id_}", dependencies=[Depends(by_screen)])
+    def edit_condition(c: Conn, id_: int, body: Edit):
+        if not screen.edit(c, id_, None if body.name is None else named(body.name), body.hidden):
+            raise HTTPException(404, "저장한 조건 없음")
+        return {"id": id_}
 
     @app.get("/api/us/chart")
     def us_chart(c: Conn, symbol: Annotated[str, Query(pattern=US_SYMBOL)], days: Days = 60):

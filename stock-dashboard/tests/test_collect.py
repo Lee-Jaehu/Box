@@ -312,6 +312,8 @@ def test_trials_follow_the_decision(conn, collector, market20):
 def test_fill_reaches_the_first_day_and_continues(conn, collector, market20, monkeypatch):
     fake, gone = market20
     keep = {"000010", gone[0]}
+    fake.companies = {f"{i:08}": f"0{i + 1:04d}0" for i in range(15)} | {"00000099": gone[0]}
+    fake.report("00000099", gone[0], 2019, "11011", "20200330000001", 5000)
     monkeypatch.setattr(collect, "is_common_by_rule", lambda s, name: s in keep)
     c = collector(NIGHT)
     conn.execute("INSERT INTO history_check (trials, detail) VALUES (8, '{}')")
@@ -336,6 +338,7 @@ def test_fill_reaches_the_first_day_and_continues(conn, collector, market20, mon
         last = conn.execute(f"SELECT max(trade_date) AS d FROM flow_{kind} WHERE symbol = %s", (gone[0],)).fetchone()["d"]
         assert date(2021, 6, 28) <= last <= date(2021, 6, 30)
     assert n(conn, "macro_latest", "series = 'USDKRW' AND obs_date < '2020-02-01'") > 15
+    assert n(conn, "fin_report", f"symbol = '{gone[0]}' AND year = 2019") == 1          # 상장폐지된 회사의 재무 자료도 받는다
     calls = len(fake.log)
     assert collect.fill(c) and len(fake.log) == calls          # 다 받았으면 다시 부르지 않는다
 

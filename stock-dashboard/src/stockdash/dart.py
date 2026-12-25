@@ -1,4 +1,4 @@
-"""OpenDART 공시검색과 원문."""
+"""OpenDART 공시검색, 원문, 정기보고서의 주요 계정."""
 
 import html
 import io
@@ -13,6 +13,7 @@ from .http import ApiError, Http, LimitReached, check_status
 from .parse import to_date, ymd
 
 MAX_DOCUMENT = 20_000_000              # 바이트. 압축을 풀기 전에 본다
+ACCOUNT_FIELDS = ("rcept_no", "corp_code", "stock_code", "bsns_year", "reprt_code", "fs_div", "account_nm", "thstrm_amount", "frmtrm_amount")
 
 
 def _check(res: httpx.Response) -> None:
@@ -74,6 +75,33 @@ class Dart:
                 page += 1
         return found
 
+    def accounts(self, corp_codes: list[str], year: int, code: str) -> list[dict]:
+        """여러 회사의 정기보고서 주요 계정. 은행·보험·증권사는 주지 않는다.
+
+        응답의 칸 이름은 공식 문서로 확인하지 못했다. 하나라도 없으면 짐작하지 않고 멈춘다.
+        """
+        body = self.http.request("GET", "/api/fnlttMultiAcnt.json", _check, params={
+            "crtfc_key": self._key, "corp_code": ",".join(corp_codes), "bsns_year": str(year), "reprt_code": code}).json()
+        rows = body.get("list", []) if body["status"] == "000" else []
+        for r in rows:
+            if missing := [k for k in ACCOUNT_FIELDS if k not in r]:
+                raise ApiError("FIELDS", f"주요 계정 응답에 없는 칸이 있습니다: {', '.join(missing)}")
+        return rows
+
+    def corp_codes(self) -> dict[str, str]:
+        """종목 코드 → 회사 고유번호. 상장폐지된 회사도 종목 코드가 남아 있는 것은 들어 있다."""
+        res = self.http.request("GET", "/api/corpCode.xml", _check_file, params={"crtfc_key": self._key})
+        with zipfile.ZipFile(io.BytesIO(res.content)) as z:
+            text = z.read(z.namelist()[0]).decode("utf-8")
+        found = {}
+        for item in re.findall(r"<list>(.*?)</list>", text, re.DOTALL):
+            cell = {k: v.strip() for k, v in re.findall(r"<(corp_code|stock_code)>(.*?)</\1>", item, re.DOTALL)}
+            if cell.get("stock_code"):
+                found[cell["stock_code"]] = cell["corp_code"]
+        if not found:
+            raise ApiError("EMPTY", "회사 고유번호 파일에 종목 코드가 없습니다")
+        return found
+
     def document(self, rcept_no: str) -> str:
         """공시 원문의 글. 표와 글에서 꾸밈을 뺀다. 저장하지 않고 이유를 찾을 때만 읽는다."""
         res = self.http.request("GET", "/api/document.xml", _check_file, params={"crtfc_key": self._key, "rcept_no": rcept_no})
@@ -107,4 +135,4 @@ def _check_file(res: httpx.Response) -> None:
         code = re.search(r"<status>(\d+)</status>", res.text)
         if code and code[1] == "020":
             raise LimitReached("020", "OpenDART 호출 한도를 넘었습니다")
-        raise ApiError(code[1] if code else "NOT_ZIP", "공시 원문을 받지 못했습니다", retry=bool(code) and code[1] in ("800", "900"))
+        raise ApiError(code[1] if code else "NOT_ZIP", "파일을 받지 못했습니다", retry=bool(code) and code[1] in ("800", "900"))
