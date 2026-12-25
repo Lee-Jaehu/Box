@@ -1,5 +1,6 @@
 """화면이 부르는 조회 API. 이 프로그램은 증권사 키를 읽지 않고 증권사에 접속하지 않는다."""
 
+import json
 import logging
 import os
 import re
@@ -68,6 +69,19 @@ def create_app(settings: Settings, connect=None, dist=DIST) -> FastAPI:
     def state(c: Conn):
         now, demo = clock(c)
         return views.state(c, now, demo)
+
+    @app.get("/api/radar")
+    def radar(c: Conn):
+        now, demo = clock(c)
+        path = settings.state_dir.expanduser() / 'radar-v1.json'
+        if demo or not path.exists():
+            return {"ready": False}
+        data = json.loads(path.read_text())
+        data["ready"] = True
+        data["history"] = data["history"][-30:][::-1]
+        data["upcoming"] = now.date().isoformat() < data["target"] or (
+            now.date().isoformat() == data["target"] and now.hour < 9)
+        return data
 
     @app.get("/api/summary")
     def summary(c: Conn):

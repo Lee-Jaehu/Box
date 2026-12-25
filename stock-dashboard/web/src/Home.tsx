@@ -1,3 +1,4 @@
+import { Radar } from './Radar'
 import type { Market, State, Summary } from './api'
 import { useState } from 'react'
 import { LineChart, HoldingBars, WeeklyChart } from './charts'
@@ -77,6 +78,7 @@ export function Home({ data, state }: { data: Summary; state: State }) {
       <small>{mdk(m.as_of)} 종가</small></div>}
     {data.us && <UsLine us={data.us} total={a?.total ?? null} />}
 
+    {!state.demo && <Radar />}
     {data.signals && <Brief b={data.signals} />}
 
     <div className="g2">
