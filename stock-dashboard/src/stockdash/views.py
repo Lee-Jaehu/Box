@@ -463,6 +463,9 @@ def todo(conn, now: datetime, acct: dict | None, stale: bool, prices: dict) -> l
     _forecast_todo(conn, now, add)
     from .brain import view  # 이 파일을 불러다 쓰는 쪽이라 여기서만 부른다
     view.todo(conn, add)
+    from .trade import view as paper
+    if found := paper.trouble(conn, now):
+        add(*found, "paper")
     for w in cal.warnings(conn, now.date()):
         add("개장 시각 확인 필요", w)
     return out

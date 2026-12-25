@@ -397,7 +397,7 @@ def test_pins_change_only_from_our_screen(conn, settings, ready, tmp_path):
 
 
 def test_web_account_can_write_only_pins_and_screens(conn, settings, ready, tmp_path):
-    """deploy/web_role.sql 그대로 만든 계정으로 모든 화면이 열리고, 관심종목과 조건 검색의 기록 말고는 쓰지 못한다."""
+    """deploy/web_role.sql 그대로 만든 계정으로 모든 화면이 열리고, 관심종목과 조건 검색의 기록, 모의투자 요청 말고는 쓰지 못한다."""
     schema = conn.execute("SELECT current_schema() AS s").fetchone()["s"]
     role = f"{schema}_web"
     script = (ROOT / "deploy" / "web_role.sql").read_text(encoding="utf-8")
@@ -414,7 +414,7 @@ def test_web_account_can_write_only_pins_and_screens(conn, settings, ready, tmp_
             assert len(got) > 15 and {p for p, s in got.items() if s != 200} == {"/api/factors/one"}      # 시험한 적이 없는 가설이라 404
             assert c.post("/api/pins", json={"symbol": SMALL}, headers={"X-Stockdash": "1"}).status_code == 200
             assert c.delete(f"/api/pins?symbol={SMALL}", headers={"X-Stockdash": "1"}).status_code == 200
-        adds = {"INSERT INTO screen_test", "INSERT INTO screen_saved"}              # 더할 수만 있고 지우거나 성적을 고칠 수 없다
+        adds = {"INSERT INTO screen_test", "INSERT INTO screen_saved", "INSERT INTO paper_ask"}      # 더할 수만 있고 지우거나 성적을 고칠 수 없다. 모의투자 요청의 권한은 test_paper가 따로 본다
         writes = [f"{verb} {t['tablename']}{rest}" for t in conn.execute("SELECT tablename FROM pg_tables WHERE schemaname = %s", (schema,)).fetchall()
                   if t["tablename"] not in ("pin", "quote_watch") for verb, rest in (("INSERT INTO", " DEFAULT VALUES"), ("DELETE FROM", "")) if f"{verb} {t['tablename']}" not in adds]
         writes += ["UPDATE screen_saved SET seal_p = 0", "UPDATE screen_saved SET conds = '[]'", "UPDATE screen_test SET p = 0"]

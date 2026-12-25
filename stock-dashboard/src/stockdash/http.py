@@ -26,6 +26,7 @@ class Http:
     def __init__(self, base_url: str = "", *, per_second: float, timeout: float, secrets: list[str],
                  transport: httpx.BaseTransport | None = None, sleep: Callable[[float], None] = time.sleep,
                  clock: Callable[[], float] = time.monotonic, attempts: int = 4):
+        self.base = base_url
         self._client = httpx.Client(base_url=base_url, timeout=timeout, transport=transport)
         self._interval = 1 / per_second
         self._secrets, self._sleep, self._clock = secrets, sleep, clock
@@ -40,9 +41,10 @@ class Http:
             now = self._next_at
         self._next_at = now + self._interval
 
-    def request(self, method: str, url: str, check: Callable[[httpx.Response], None], **kw) -> httpx.Response:
-        """check는 응답이 틀렸을 때 ApiError를 던진다. retry가 참일 때만 다시 부른다."""
-        for attempt in range(1, self._attempts + 1):
+    def request(self, method: str, url: str, check: Callable[[httpx.Response], None], attempts: int | None = None, **kw) -> httpx.Response:
+        """check는 응답이 틀렸을 때 ApiError를 던진다. retry가 참일 때만 다시 부른다. 두 번 보내면 안 되는 요청은 attempts=1로 부른다."""
+        most = attempts or self._attempts
+        for attempt in range(1, most + 1):
             self._wait_turn()
             self.calls += 1
             try:
@@ -54,7 +56,7 @@ class Http:
                 error = ApiError("NETWORK", type(e).__name__, retry=True)
             except ApiError as e:
                 error = type(e)(e.code, redact(str(e).split("] ", 1)[-1], self._secrets), e.retry)
-            if not error.retry or attempt == self._attempts:
+            if not error.retry or attempt == most:
                 raise error from None
             self._sleep(2 ** (attempt - 1))
         raise AssertionError("도달하지 않는다")

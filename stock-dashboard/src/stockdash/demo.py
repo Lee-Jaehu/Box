@@ -130,6 +130,7 @@ def fill(conn, settings: Settings) -> None:
         _screen(conn, days)
         _surge(conn, days)
         _spot(conn, days)
+        _paper(conn, days, master)
         for d in days[-60:]:
             db.save_breadth(conn, d, breadth_of(conn, d, days))
 
@@ -626,6 +627,51 @@ def _spot(conn, days: list[date]) -> None:
             minutes, v = example.day(g, b, day["open_at"], day["close_at"], *(np.array([r[k] for r in own]) for k in ("base", "close", "value")))
         at = datetime.combine(days[-45], time(23, 30), KST) if d in back else day["open_at"] - timedelta(minutes=20)
         spotter.store(conn, b, day, date.fromisoformat(q.day(t - 1)), d not in back, at, minutes, v, at if d in back else day["close_at"] + timedelta(minutes=2))
+
+
+class _Quotes(dict):
+    """하루 동안 시가에서 종가로 움직이는 예시 호가. (매도 1호가, 매수 1호가)"""
+
+    def __init__(self, clock, rows: dict):
+        super().__init__()
+        self.clock, self.rows = clock, rows
+
+    def __missing__(self, symbol: str) -> tuple[int, int]:
+        day = self.clock.now().date()
+        r = self.rows.get((symbol, day)) or self.rows[symbol, max(d for s, d in self.rows if s == symbol and d < day)]
+        t = min(1.0, max(0.0, (self.clock.now() - datetime.combine(day, time(9), KST)) / timedelta(hours=6.5)))
+        bid = _tick(r["open"] + (r["close"] - r["open"]) * t)
+        return _tick(bid * 1.0008) if _tick(bid * 1.0008) > bid else bid + max(1, _tick(bid * 1.006) - bid), bid
+
+
+def _paper(conn, days: list[date], master: list[dict]) -> None:
+    """모의투자용. 가짜 증권사에 진짜 주문 프로그램을 물려 28거래일을 돌린다. 값은 모두 지어낸 것이다."""
+    import tempfile
+
+    from .trade import drill, plan
+    from .trade.broker import PaperBroker
+    from .trade.sim import Clock, Sim
+    from .trade.trader import Trader
+    first = days[-28]
+    db.save_master(conn, first, master)
+    told = ("끊긴 뒤 전체 정지, 다시 이어진 뒤 해제", "답 없는 주문은 내역에서 찾아 연결, 닿지 않은 주문은 확인 뒤 정리", "24주 가운데 18주 체결, 6주 취소. 보유 18주 일치",
+            "거절된 주문은 다시 보내지 않고 토큰만 갱신", "거절된 주문은 다시 보내지 않고 다음 차례에 처리", "두 번 꺼졌다 켜짐. 다시 보낸 주문 없음")
+    for name, text in zip(drill.DRILLS, told, strict=True):
+        conn.execute("INSERT INTO paper_drill (name, code, ok, detail, at) VALUES (%s, %s, true, %s, %s)", (name, drill.code(), text, datetime.combine(first, time(8, 2), KST)))
+    rows = {(r["symbol"], r["trade_date"]): r for r in conn.execute(
+        "SELECT DISTINCT ON (symbol, trade_date) symbol, trade_date, name, open::float8 AS open, close::float8 AS close FROM price_raw WHERE trade_date >= %s ORDER BY symbol, trade_date, source, revision DESC", (days[-30],))}
+    clock = Clock(datetime.combine(first, time(8, 5), KST))
+    sim = Sim(clock, price=_Quotes(clock, rows), names={s: r["name"] for (s, _), r in rows.items()})
+    with tempfile.TemporaryDirectory() as folder:
+        t = Trader(conn, PaperBroker(Settings(dsn="", state_dir=Path(folder), **drill.KEYS), now=clock.now, **sim.http_kw()), now=clock.now, sleep=clock.sleep,
+                   planner=lambda *a: plan.make(*a, check=lambda *_: None))
+        conn.execute("INSERT INTO paper_ask (kind, body, at) VALUES ('START', '{\"strategy\": \"surge:volume\"}', %s)", (clock.now(),))
+        for n, d in enumerate([*days[-28:], TODAY]):
+            clock.at = datetime.combine(d, time(8, 5), KST)
+            picks = [r["symbol"] for r in conn.execute("SELECT symbol FROM surge_watch w JOIN surge_scan s USING (rule, as_of) WHERE rule = 'volume' AND target = %s ORDER BY rank", (d,))]
+            sim.depth = {s: 7 for s in picks[n % 3:n % 3 + 1]} if n % 4 == 1 or d == TODAY else {}         # 가끔 일부만 체결된다
+            sim.faults = [("order-cash", "답 없음")] if n == 9 else []                                      # 한 번은 답을 못 받아 주문 내역에서 찾는다
+            drill.play(t, clock, NOW if d == TODAY else datetime.combine(d, time(15, 42), KST), 60 if d == TODAY else 3600)
 
 
 def check(conn) -> None:

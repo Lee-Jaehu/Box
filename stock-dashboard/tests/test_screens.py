@@ -405,7 +405,7 @@ def client(conn, settings, tmp_path):
     return TestClient(create_app(settings, connect, tmp_path), base_url="http://localhost")
 
 
-def test_api_changes_only_pins_and_screens_and_is_local(client, conn, days):
+def test_api_changes_only_what_is_listed_and_is_local(client, conn, days):
     fill(conn, days, [1000] * 25)
     for path in ("/api/state", "/api/summary", "/api/positions", "/api/market", "/api/symbols", "/api/model", "/api/sources"):
         r = client.get(path)
@@ -418,9 +418,9 @@ def test_api_changes_only_pins_and_screens_and_is_local(client, conn, days):
     assert client.get("/api/symbols/000010/chart?days=9999").status_code == 422
     assert client.get("/api/state", headers={"host": "evil.example"}).status_code == 400
     assert "npm run build" in client.get("/").text
-    # 바꿀 수 있는 길은 관심종목과 조건 검색뿐이다. 주문과 이어지는 길은 없다
+    # 바꿀 수 있는 길은 관심종목과 조건 검색, 모의투자 요청뿐이다. 요청은 주문 프로그램이 읽는 한 줄이고 증권사로 바로 가지 않는다
     assert {(m, r.path) for r in client.app.routes for m in getattr(r, "methods", None) or () if m not in ("GET", "HEAD")} == {
-        ("POST", "/api/pins"), ("DELETE", "/api/pins"), ("POST", "/api/screen/match"), ("POST", "/api/screen/test"), ("POST", "/api/screen/saved"), ("POST", "/api/screen/saved/{id_}")}
+        ("POST", "/api/pins"), ("DELETE", "/api/pins"), ("POST", "/api/screen/match"), ("POST", "/api/screen/test"), ("POST", "/api/screen/saved"), ("POST", "/api/screen/saved/{id_}"), ("POST", "/api/paper/asks")}
     for path in ("match", "test", "saved", "saved/1"):
         assert client.post(f"/api/screen/{path}", json={"conds": [], "name": "x"}).status_code == 403            # 다른 사이트가 보낸 요청은 받지 않는다
 

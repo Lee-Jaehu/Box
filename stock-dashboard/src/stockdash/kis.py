@@ -62,6 +62,8 @@ def signed(diff: str, sign: str):
 
 
 class Kis:
+    TRADE: tuple[str, ...] = ()            # trading/ 아래에서 더 허용하는 조회 주소. 모의투자 주문(trade/broker.py)만 쓴다
+
     def __init__(self, settings: Settings, *, now=lambda: datetime.now(KST), share: float = 1, **http_kw):
         """share: 초당 호출 한도에서 이 프로그램이 쓰는 몫. 한도는 앱키마다 하나라 장중에 함께 도는 것끼리 나눈다."""
         self._s, self._now, self._http_kw = settings, now, http_kw
@@ -90,7 +92,7 @@ class Kis:
 
     # ───────────── 공통 호출 ─────────────
     def call(self, path: str, tr_id: str, params: dict, tr_cont: str = "") -> tuple[dict, str]:
-        if not path.startswith(READ_ONLY) and path not in (BALANCE, US_BALANCE):
+        if not path.startswith(READ_ONLY) and path not in (BALANCE, US_BALANCE, *self.TRADE):
             raise ApiError("FORBIDDEN", f"조회 주소가 아닙니다: {path}")
         for renewed in (False, True):
             headers = {"authorization": f"Bearer {self.token(renew=renewed)}", "appkey": self._key,

@@ -1,6 +1,6 @@
 """화면이 부르는 API. 이 프로그램은 증권사 키를 읽지 않고 증권사에 접속하지 않는다.
 
-화면이 바꿀 수 있는 것은 관심종목(pin)과 조건 검색의 기록뿐이다. DB 계정도 그만큼만 쓸 수 있게 나눈다(deploy/web_role.sql).
+화면이 바꿀 수 있는 것은 관심종목(pin), 조건 검색의 기록, 모의투자 요청 줄(paper_ask)뿐이다. 주문은 요청을 읽은 주문 프로그램이 모의 계좌에만 낸다. DB 계정도 그만큼만 쓸 수 있게 나눈다(deploy/web_role.sql).
 """
 
 import logging
@@ -26,6 +26,7 @@ from .screen import fields as screen_fields
 from .screen import store as screen
 from .surge import spot_view
 from .surge import view as surge
+from .trade import view as paper
 
 log = logging.getLogger("stockdash")
 DIST = ROOT / "web" / "dist"
@@ -54,6 +55,12 @@ class Conds(BaseModel):
 
 class Named(Conds):
     name: str
+
+
+class Ask(BaseModel):
+    kind: str
+    body: dict = {}
+    note: str | None = None
 
 
 class Edit(BaseModel):
@@ -243,6 +250,17 @@ def create_app(settings: Settings, connect=None, dist=DIST) -> FastAPI:
         if not screen.edit(c, id_, None if body.name is None else named(body.name), body.hidden):
             raise HTTPException(404, "저장한 조건 없음")
         return {"id": id_}
+
+    @app.get("/api/paper")
+    def paper_page(c: Conn):
+        return paper.page(c, clock(c)[0])
+
+    @app.post("/api/paper/asks", dependencies=[Depends(by_screen)])
+    def paper_ask(c: Conn, a: Ask):
+        try:
+            return {"id": paper.request(c, a.kind, a.body, a.note)}
+        except paper.Refused as e:
+            raise HTTPException(400, str(e)) from None
 
     @app.get("/api/surge")
     def surges(c: Conn):

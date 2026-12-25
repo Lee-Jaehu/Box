@@ -48,6 +48,9 @@ class Settings:
     kis_us_account: str | None = field(default=None, repr=False)      # 미국 주식(미니스탁) 계좌. 없으면 읽지 않는다
     kis_us_app_key: str | None = field(default=None, repr=False)      # 미국 주식 계좌의 앱키가 따로 있을 때만
     kis_us_app_secret: str | None = field(default=None, repr=False)
+    kis_paper_app_key: str | None = field(default=None, repr=False)   # 모의투자 전용. 실전 앱키와 따로 받는다
+    kis_paper_app_secret: str | None = field(default=None, repr=False)
+    kis_paper_account: str | None = field(default=None, repr=False)
     token_name: str = ""
     costs_file: Path = ROOT / "config" / "costs.toml"
     mail_host: str | None = None
@@ -65,13 +68,21 @@ class Settings:
             raise ConfigError("KIS_ENV는 real 또는 demo여야 합니다")
         if self.data_go_version not in DATA_GO_PRICE_URLS:
             raise ConfigError("DATA_GO_KR_VERSION은 V3 또는 V2여야 합니다")
-        for name in ("kis_account", "kis_us_account"):
+        for name in ("kis_account", "kis_us_account", "kis_paper_account"):
             if (v := getattr(self, name)) and not re.fullmatch(r"\d{8}-?\d{2}", v):
                 raise ConfigError(f"{name.upper()}는 12345678-01 모양이어야 합니다")
         if bool(self.kis_us_app_key) != bool(self.kis_us_app_secret):
             raise ConfigError("KIS_US_APP_KEY와 KIS_US_APP_SECRET은 함께 넣어야 합니다")
+        if (n := sum(map(bool, (self.kis_paper_app_key, self.kis_paper_app_secret, self.kis_paper_account)))) not in (0, 3):
+            raise ConfigError(f"모의투자는 KIS_PAPER_APP_KEY, KIS_PAPER_APP_SECRET, KIS_PAPER_ACCOUNT를 모두 넣어야 합니다 (지금 {n}개)")
+        if self.kis_paper_app_key and self.kis_env == "real" and (self.kis_paper_app_key == self.kis_app_key or self._digits(self.kis_paper_account) == self._digits(self.kis_account)):
+            raise ConfigError("모의투자의 앱키와 계좌가 실전과 같습니다. 모의투자용으로 따로 받은 것을 넣으세요")
         if self.llm_model and not (self.llm_key and self.llm_price_in > 0 and self.llm_price_out > 0):
             raise ConfigError("LLM_MODEL을 넣었으면 ANTHROPIC_API_KEY, LLM_PRICE_IN, LLM_PRICE_OUT도 넣어야 합니다. 단가를 모르면 하루 한도를 지킬 수 없습니다")
+
+    @staticmethod
+    def _digits(account: str | None) -> str:
+        return (account or "").replace("-", "")
 
     def need(self, name: str) -> str:
         value = getattr(self, name)
@@ -88,15 +99,21 @@ class Settings:
             raise ConfigError("미국 주식은 실전 앱키로만 읽습니다. KIS_US_APP_KEY와 KIS_US_APP_SECRET을 넣으세요")
         return replace(self, kis_account=self.kis_us_account)
 
+    def for_paper(self) -> "Settings":
+        """모의투자 주문에 쓰는 설정. 주소는 언제나 모의투자 서버이고, 실전 앱키와 계좌는 가져오지 않는다."""
+        return replace(self, kis_env="demo", kis_account=self.need("kis_paper_account"), kis_app_key=self.need("kis_paper_app_key"),
+                       kis_app_secret=self.need("kis_paper_app_secret"), kis_paper_account=None, kis_paper_app_key=None,
+                       kis_paper_app_secret=None, token_name="paper")
+
     @property
     def mail_ready(self) -> bool:
         return bool(self.mail_host and self.mail_user and self.mail_password)
 
     @property
     def secrets(self) -> list[str]:
-        account = [t for a in (self.kis_account, self.kis_us_account) if a for t in (a, a.replace("-", ""), a[:8])]
+        account = [t for a in (self.kis_account, self.kis_us_account, self.kis_paper_account) if a for t in (a, a.replace("-", ""), a[:8])]
         return [s for s in (self.kis_app_key, self.kis_app_secret, self.data_go_kr_key, self.dart_key, *account,
-                            self.kis_us_app_key, self.kis_us_app_secret,
+                            self.kis_us_app_key, self.kis_us_app_secret, self.kis_paper_app_key, self.kis_paper_app_secret,
                             self.mail_password, self.mail_user, self.mail_to, self.llm_key) if s]
 
 
@@ -115,6 +132,9 @@ def load_settings() -> Settings:
         kis_us_account=_secret("KIS_US_ACCOUNT"),
         kis_us_app_key=_secret("KIS_US_APP_KEY"),
         kis_us_app_secret=_secret("KIS_US_APP_SECRET"),
+        kis_paper_app_key=_secret("KIS_PAPER_APP_KEY"),
+        kis_paper_app_secret=_secret("KIS_PAPER_APP_SECRET"),
+        kis_paper_account=_secret("KIS_PAPER_ACCOUNT"),
         costs_file=Path(os.environ.get("STOCKDASH_COSTS_FILE", ROOT / "config" / "costs.toml")),
         mail_host=os.environ.get("MAIL_HOST", "").strip() or None,
         mail_port=int(os.environ.get("MAIL_PORT", "465")),

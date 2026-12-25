@@ -28,6 +28,9 @@ EXPECTED = ["token", "calendar", "overseas", "brief", "master", "disclosures", "
 SURGE = {"register": "급등·급락 모델의 실험 네 개를 등록한다. 결과를 보기 전에 한 번", "run": "등록한 실험을 실행한다. 한 번뿐이다",
          "study": "급등 사례를 거꾸로 살펴 급등 전의 특징을 찾는다. 다음은 120거래일 뒤", "show": "마지막 후보, 연구, 실험의 결과"}
 SPOT = {"past": "지난 거래일의 분봉을 받아 장중과 똑같이 돌려 본다. 하루에 종목마다 4번을 부르므로 장이 끝난 뒤에만", "show": "오늘 감지한 종목과 조건마다의 성적"}
+PAPER = {"check": "주문 없이 접속만 확인한다", "drill": "고장 훈련 여섯 가지. 모두 통과해야 시작할 수 있고, 주문 코드가 바뀌면 다시 한다", "start": "전략을 정해 시작한다. 전략을 빼면 고를 수 있는 것을 보인다",
+         "end": "매수를 멈추고 다음 매도 시각에 모두 판 뒤 끝낸다. --now면 팔지 않고 바로 끝낸다", "halt": "긴급 정지. 새 주문을 막고 미체결 주문을 모두 취소한다",
+         "release": "정지를 푼다. --why에 사유를 5자 이상 적는다", "show": "상태, 오늘의 계획, 심사 조건"}
 FLOWS = {"입금": "DEPOSIT", "출금": "WITHDRAW", "배당": "DIVIDEND", "이자": "INTEREST"}
 
 
@@ -64,16 +67,24 @@ def main(argv: list[str] | None = None) -> int:
                        epilog="\n".join(f"{k:8} {v}" for k, v in SPOT.items()))
     o.add_argument("step", choices=[*SPOT], nargs="?")
     o.add_argument("--days", type=int, default=20, help="past에서 되돌릴 거래일. 최근 것부터 하고, 끊기면 다시 실행해 이어 간다")
+    t = sub.add_parser("paper", help="모의투자 자동매매: 정한 시각에 모의 계좌로 사고판다 (계속 켜 둔다)", formatter_class=argparse.RawDescriptionHelpFormatter,
+                       epilog="\n".join(f"{k:8} {v}" for k, v in PAPER.items()))
+    t.add_argument("step", choices=[*PAPER], nargs="?")
+    t.add_argument("what", nargs="?", help="start: 전략. 예: surge:volume")
+    t.add_argument("--why", default="", help="release: 해제 사유")
+    t.add_argument("--now", action="store_true", help="end: 보유 종목을 팔지 않고 바로 끝낸다. 남은 종목은 성적에서 뺀다")
+    t.add_argument("--adopt", action="store_true", help="release: 다른 수량을 모의 계좌에 맞춘다 (무상증자와 분할)")
     y = sub.add_parser("why", help="크게 움직인 이유 찾기 (계속 켜 둔다)")
     y.add_argument("--once", action="store_true", help="남은 것만 하고 끝낸다")
     sub.add_parser("status", help="오늘 작업과 남은 문제")
     h = sub.add_parser("history", help="자료마다 되받을 수 있는 첫날을 물어보고 실험을 몇 개 할지 정한다")
     h.add_argument("--fill", action="store_true", help="2020년부터의 수급과 환율·금리, 2018년 사업보고서부터의 재무 자료를 받는다. 끊기면 다시 실행해 이어 간다")
     v = sub.add_parser("verify", help="단계를 끝내도 되는지 확인")
-    v.add_argument("what", choices=["prices", "collect", "brief", "moves", "screen", "surge", "spot"], nargs="?", default="prices",
+    v.add_argument("what", choices=["prices", "collect", "brief", "moves", "screen", "surge", "spot", "paper"], nargs="?", default="prices",
                    help="prices: 1단계 (기본), collect: 분석엔진 A단계, brief: 아침 요약 20거래일, moves: 변동 원인 20거래일, "
-                        "screen: 조건 검색 20거래일, surge: 급등 관찰 20거래일, spot: 장중 감지 20거래일")
-    v.add_argument("--days", type=int, help="기본 10거래일. brief, moves, screen, surge, spot은 20거래일")
+                        "screen: 조건 검색 20거래일, surge: 급등 관찰 20거래일, spot: 장중 감지 20거래일, "
+                        "paper: 모의투자 20거래일")
+    v.add_argument("--days", type=int, help="기본 10거래일. brief, moves, screen, surge, spot, paper는 20거래일")
     u = sub.add_parser("universe", help="예측 대상 종목")
     u.add_argument("day", type=date.fromisoformat, nargs="?", help="이 날까지의 자료로 고른다 (기본: 마지막 자료)")
     a = sub.add_parser("corp-action", help="권리 변동을 사람이 확인")
@@ -183,6 +194,9 @@ def _run(args, settings, conn) -> bool:
             spotter.show(conn)
             return True
         spotter.Spotter(c).run()
+    if args.cmd == "paper":
+        from .trade import report
+        return report.main(c, args)
     if args.cmd == "why":
         from .brain import why
         return why.run(c, once=args.once)
@@ -203,6 +217,9 @@ def _run(args, settings, conn) -> bool:
         if args.what == "spot":
             from .surge import spotter
             return spotter.verify(conn, c.now(), args.days or 20)
+        if args.what == "paper":
+            from .trade import report
+            return report.verify(conn, c.now(), args.days or 20)
         return collect.verify(conn, c.today, args.days or 10) if args.what == "collect" else verify(conn, args.days or 10)
     if args.cmd == "universe":
         return show_universe(conn, args.day)

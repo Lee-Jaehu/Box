@@ -186,6 +186,28 @@ export type SurgeTrial = { trial_no: number; target: 'U5' | 'D5'; kind: string; 
 export type SurgeLab = { stage: SurgeStage; ready: boolean; goals: { [id: string]: string }; cost: number; trials: SurgeTrial[]
   study: { as_of: string; seal_from: string; body: SurgeStudy; rules: { [id: string]: string }; basis: { back: number[]; peers: number; q: number; gap: number; flag: number; top: number; exit_level: number } } | null }
 
+export type OrderStatus = 'SAVED' | 'SENT' | 'ACCEPTED' | 'PARTIAL' | 'CANCELING' | 'UNKNOWN' | 'NEEDS_USER' | 'FILLED' | 'CANCELED' | 'REJECTED' | 'NOT_SENT'
+export type PaperOrder = { id: number; attempt: number; qty: number; price: number; filled: number; canceled: number; rejected: number; status: OrderStatus; note: string | null; sent_at: string | null
+  binding: string; limits: { [id: string]: number }; paid: number | null }
+export type PaperPlan = { symbol: string; name: string; side: 'BUY' | 'SELL'; part: 'OPEN' | 'CLOSE'; reasons: string[]; close: number | null; cap: number | null; low: number | null; result: string | null; orders: PaperOrder[] }
+export type PaperHeld = { symbol: string; name: string; qty: number; avg: number; opened_on: string; days: number; price: number | null; value: number | null; net: number | null; ret: number | null; stop: number | null; limit: number | null }
+export type PaperTrip = { symbol: string; name: string; opened_on: string; closed_on: string; days: number; buy: number; net: number; ret: number }
+export type PaperKind = 'START' | 'END' | 'HALT' | 'RELEASE' | 'SKIP' | 'NOT_SENT'
+export type PaperAsk = { id: number; kind: PaperKind; note: string | null; at: string; done_at: string | null; ok: boolean | null; result: string | null }
+export type PaperLog = { at: string; what: 'ORDER' | 'STATE' | 'ASK'; kind: string; name: string | null; side: 'BUY' | 'SELL' | null; note: string | null
+  body: { filled?: number; canceled?: number; rejected?: number; why?: string; text?: string; reasons?: string[]; ok?: boolean; result?: string } }
+export type PaperRun = { id: number; strategy: string; name: string; kind: 'PRACTICE' | 'PAPER'; capital: number; per_symbol: number; started_on: string; slots: number; closing: boolean; why: Goal[] }
+export type PaperPage = { at: string; beat: { at: string; alive: boolean; ready: boolean; note: string | null } | null; state: { state: 'OK' | 'BUY_HALT' | 'FULL_HALT'; reasons: string[]; note: string | null; at: string | null }
+  drills: { name: string; ok: boolean | null; detail: string; at: string | null }[]; limit: { total: number; symbol: number; slots: number; loss: number }; asks: PaperAsk[]
+  choices: { id: string; name: string; checks: Goal[]; ready: boolean }[]; past: { id: number; name: string; kind: PaperRun['kind']; from: string; to: string; days: number; trips: number; cum: number | null }[] }
+  & ({ run: null } | PaperOn)
+export type PaperOn = { run: PaperRun; times: { open: string; close: string; first: string; second: string; last: string; sell: string[] } | null
+  day: { day: string; planned_at: string; no_buy: string | null; checked_at: string | null; done_at: string | null; today: boolean } | null; plan: PaperPlan[]; held: PaperHeld[]
+  kpi: { worth: number | null; cash: number; stock: number | null; cum: number | null; today: number | null; today_won: number | null; slots: number; priced_at: string | null }
+  recon: { last: { why: string; items: { symbol: string; name: string; mine: number; broker: number }[]; count: number; strangers: number; ok: boolean; at: string } | null; n: number; bad: number; cash: { day: string; cash: number; broker_cash: number | null } | null }
+  trades: { n: number; wins: number; mean: number | null; net: number; rows: PaperTrip[] }; curve: { d: string; v: number }[]
+  checks: { rows: { id: 'days' | 'trips' | 'wrong' | 'twice' | 'drills'; value: number; need: number; ok: boolean }[]; counts: boolean; ready: boolean }; log: PaperLog[] }
+
 export type Loaded<T> = { data: T | null; error: string | null; retry: () => void }
 
 /** 서버가 거절했을 때의 까닭. status로 무엇을 할지 고른다 */

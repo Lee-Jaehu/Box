@@ -1,0 +1,27 @@
+# 모의투자 자동매매. 정한 시각에 한국투자증권 모의투자 계좌로만 주문한다. 실전 앱키와 계좌는 주지 않는다. 늘 켜 둔다
+# 전체 정지를 메일로 받으려면 /etc/systemd/system/stockdash-paper.service.d/ 에 mail.conf 를 복사한다
+[Unit]
+Description=stockdash paper
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+User=stockdash
+WorkingDirectory=/opt/stock-dashboard
+ExecStart=/opt/stock-dashboard/.venv/bin/stockdash paper
+Environment=DATABASE_URL=dbname=stockdash STOCKDASH_STATE_DIR=/var/lib/stockdash
+StateDirectory=stockdash
+StateDirectoryMode=0700
+Restart=always
+RestartSec=10
+LoadCredential=KIS_PAPER_APP_KEY:/etc/stockdash/KIS_PAPER_APP_KEY
+LoadCredential=KIS_PAPER_APP_SECRET:/etc/stockdash/KIS_PAPER_APP_SECRET
+LoadCredential=KIS_PAPER_ACCOUNT:/etc/stockdash/KIS_PAPER_ACCOUNT
+
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target
