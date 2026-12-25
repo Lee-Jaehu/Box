@@ -393,7 +393,7 @@ def client(conn, settings, tmp_path):
     return TestClient(create_app(settings, connect, tmp_path), base_url="http://localhost")
 
 
-def test_api_is_read_only_and_local(client, conn, days):
+def test_api_changes_only_pins_and_is_local(client, conn, days):
     fill(conn, days, [1000] * 25)
     for path in ("/api/state", "/api/summary", "/api/positions", "/api/market", "/api/symbols", "/api/model", "/api/sources"):
         r = client.get(path)
@@ -406,7 +406,8 @@ def test_api_is_read_only_and_local(client, conn, days):
     assert client.get("/api/symbols/000010/chart?days=9999").status_code == 422
     assert client.get("/api/state", headers={"host": "evil.example"}).status_code == 400
     assert "npm run build" in client.get("/").text
-    assert {m for r in client.app.routes for m in getattr(r, "methods", None) or ()} <= {"GET", "HEAD"}
+    # 바꿀 수 있는 길은 관심종목 하나뿐이다. 주문과 이어지는 길은 없다
+    assert {(m, r.path) for r in client.app.routes for m in getattr(r, "methods", None) or () if m not in ("GET", "HEAD")} == {("POST", "/api/pins"), ("DELETE", "/api/pins")}
 
 
 def test_api_explains_a_missing_db(settings):

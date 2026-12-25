@@ -171,8 +171,8 @@ def etf(c: Collector, day: date) -> dict:
                  lambda s: [{**feeds.etf(c.kis, s), "trade_date": day}], save)
 
 
-def macro(c: Collector, start: date | None = None) -> dict:
-    """환율, 해외 지수, 금리, 예탁금. 출처 하나가 막혀도 나머지는 저장하고, 막힌 것은 실패로 남긴다."""
+def macro(c: Collector, start: date | None = None, overseas: bool = False) -> dict:
+    """환율, 해외 지수, 금리, 예탁금. 출처 하나가 막혀도 나머지는 저장하고, 막힌 것은 실패로 남긴다. overseas면 해외 값만 받는다."""
     end, start = c.today, start or c.today - RECENT
     series = feeds.load_series()
     us = [s for s in series if s.source == "treasury"]
@@ -181,8 +181,9 @@ def macro(c: Collector, start: date | None = None) -> dict:
         else [str(y) for y in range(start.year, end.year + 1)]
     parts = {s.name: (lambda s=s: feeds.overseas_daily(c.kis, s, start, end)) for s in series if s.source == "kis"}
     parts["미국 국채금리"] = lambda: [r for m in months for r in c.treasury.rates(us, m)]
-    parts["예탁금과 펀드"] = lambda: feeds.market_funds(c.kis, start, end)
-    parts["국내 금리"] = lambda: feeds.korea_rates(c.kis)
+    if not overseas:
+        parts["예탁금과 펀드"] = lambda: feeds.market_funds(c.kis, start, end)
+        parts["국내 금리"] = lambda: feeds.korea_rates(c.kis)
     saved, bad = {}, []
     for name, work in parts.items():
         try:

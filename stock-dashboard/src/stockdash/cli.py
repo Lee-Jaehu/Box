@@ -7,7 +7,7 @@ from datetime import date
 
 import psycopg
 
-from . import account, actions, cal, collect, db, demo, doctor, feeds, universe
+from . import account, actions, brief, cal, collect, db, demo, doctor, feeds, universe
 from .config import KST, ConfigError, load_settings, setup_logging
 from .http import LimitReached
 from .jobs import FIRST_DAY, Collector, compare_closes
@@ -22,7 +22,7 @@ COLLECT = {"collect": "21:10 분석엔진 자료 쌓기: 수급, 추정 실적, 
 FACTORS = {"exam": "이번 달 시험을 지금 한다. 이미 했으면 --again", "daily": "매일 점검만", "list": "확인, 새로 찾음, 약해짐, 제안 (--all이면 근거가 부족한 가설까지)", "show": "하나 자세히",
            "add": "새 가설 등록: 종류 요소 대상 기간 [--when 조건] [--sign +|-] --why 까닭", "approve": "AI의 제안을 받아들인다", "reject": "쓰지 않기로 한다 (--why)"}
 # 묶음마다 성공해야 하는 작업. 휴장일에도 도는 것과 거래일에만 도는 것을 나눈다
-EXPECTED = ["token", "calendar", "master", "disclosures", "prices_evening", "index", "corp_actions", "breadth", "lock",
+EXPECTED = ["token", "calendar", "overseas", "brief", "master", "disclosures", "prices_evening", "index", "corp_actions", "breadth", "lock",
             "recheck", "score", "predict", "factor_watch", "macro", "etf", "estimate", *(f"flow_{k}" for k in feeds.FLOWS), "news"]
 FLOWS = {"입금": "DEPOSIT", "출금": "WITHDRAW", "배당": "DIVIDEND", "이자": "INTEREST"}
 
@@ -37,6 +37,9 @@ def main(argv: list[str] | None = None) -> int:
     b.add_argument("--max-calls", type=int, default=9000, help="오늘 쓸 공공데이터 호출 수")
     for name, text in {**DAILY, **FORECAST, **COLLECT}.items():
         sub.add_parser(name, help=text)
+    m = sub.add_parser("brief", help="06:40 아침 요약. 08:20에는 달라진 것이 있을 때만 새 판을 만든다")
+    m.add_argument("--again", action="store_true", help="달라진 것이 없어도 새 판을 만든다")
+    m.add_argument("--show", action="store_true", help="만들지 않고 오늘 요약을 읽는다")
     x = sub.add_parser("factors", help="22:20 영향 요소 검증: 달마다 시험하고 매일 점검한다", formatter_class=argparse.RawDescriptionHelpFormatter,
                        epilog="\n".join(f"{k:8} {v}" for k, v in FACTORS.items()))
     x.add_argument("step", choices=[*FACTORS], nargs="?")
@@ -50,9 +53,9 @@ def main(argv: list[str] | None = None) -> int:
     h = sub.add_parser("history", help="자료마다 되받을 수 있는 첫날을 물어보고 실험을 몇 개 할지 정한다")
     h.add_argument("--fill", action="store_true", help="2020년부터의 수급과 환율·금리를 받는다. 끊기면 다시 실행해 이어 간다")
     v = sub.add_parser("verify", help="단계를 끝내도 되는지 확인")
-    v.add_argument("what", choices=["prices", "collect"], nargs="?", default="prices",
-                   help="prices: 1단계 (기본), collect: 분석엔진 A단계")
-    v.add_argument("--days", type=int, default=10)
+    v.add_argument("what", choices=["prices", "collect", "brief"], nargs="?", default="prices",
+                   help="prices: 1단계 (기본), collect: 분석엔진 A단계, brief: 아침 요약 20거래일")
+    v.add_argument("--days", type=int, help="기본 10거래일, brief는 20거래일")
     u = sub.add_parser("universe", help="예측 대상 종목")
     u.add_argument("day", type=date.fromisoformat, nargs="?", help="이 날까지의 자료로 고른다 (기본: 마지막 자료)")
     a = sub.add_parser("corp-action", help="권리 변동을 사람이 확인")
@@ -125,6 +128,9 @@ def _run(args, settings, conn) -> bool:
     if args.cmd in FORECAST:
         from .model import observe
         return getattr(observe, args.cmd)(c)
+    if args.cmd == "brief":
+        ok = args.show or brief.run(c, args.again)
+        return brief.show(conn, c.today) and ok if args.show or cal.get(conn, c.today)["is_open"] else ok
     if args.cmd == "factors":
         from .brain import report
         return report.main(c, args)
@@ -139,7 +145,9 @@ def _run(args, settings, conn) -> bool:
     if args.cmd == "status":
         return status(conn, c.today)
     if args.cmd == "verify":
-        return collect.verify(conn, c.today, args.days) if args.what == "collect" else verify(conn, args.days)
+        if args.what == "brief":
+            return brief.verify(conn, c.now(), args.days or 20)
+        return collect.verify(conn, c.today, args.days or 10) if args.what == "collect" else verify(conn, args.days or 10)
     if args.cmd == "universe":
         return show_universe(conn, args.day)
     if args.cmd == "trials":

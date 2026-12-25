@@ -9,6 +9,10 @@ export function keep(key: string, value: string): boolean {
   try { localStorage.setItem(key, value); return true } catch { return false }
 }
 
+export function drop(key: string): void {
+  try { localStorage.removeItem(key) } catch { /* 막혀 있으면 남아도 된다 */ }
+}
+
 /** 고른 값을 다음에 열 때도 쓴다. 저장하지 못하면 지금 화면에서만 바뀐다 */
 export function useSaved<T extends string | number>(key: string, first: T, allowed: readonly T[]): [T, (v: T) => void] {
   const [v, set] = useState<T>(() => allowed.find(a => String(a) === load(key)) ?? first)

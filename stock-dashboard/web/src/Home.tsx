@@ -1,4 +1,5 @@
 import type { Market, State, Summary } from './api'
+import { BriefCard } from './Brief'
 import { HoldingBars, WeeklyChart } from './charts'
 import { md, mdk, pct, signed, tone, won } from './format'
 import { nowTag } from './Signals'
@@ -26,6 +27,7 @@ export function Home({ data, state }: { data: Summary; state: State }) {
   const movers = (a?.rows ?? []).filter(r => r.today).sort((x, y) => Math.abs(y.today!) - Math.abs(x.today!)).slice(0, 3)
   const last = p.equity.at(-1)
   return <>
+    <BriefCard />
     <section className="card"><div className="chips">
       <b><Term id="kook" /> 분위기</b>
       {m.as_of ? <>

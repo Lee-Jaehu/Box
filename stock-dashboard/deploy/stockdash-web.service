@@ -1,10 +1,11 @@
-# 화면. 증권사 키를 주지 않고, 접속 토큰이 있는 폴더도 가린다
+# 화면. 증권사 키를 주지 않고, 접속 토큰이 있는 폴더도 가린다. 계정을 나눠 DB에는 관심종목만 쓸 수 있다
+# 먼저: useradd --system stockdash_web; sudo -u postgres createuser stockdash_web; sudo -u stockdash psql stockdash -f deploy/web_role.sql
 [Unit]
 Description=stockdash web
 After=postgresql.service
 
 [Service]
-User=stockdash
+User=stockdash_web
 WorkingDirectory=/opt/stock-dashboard
 ExecStart=/opt/stock-dashboard/.venv/bin/stockdash web --port 8000
 Environment=DATABASE_URL=dbname=stockdash STOCKDASH_STATE_DIR=/run/stockdash-web

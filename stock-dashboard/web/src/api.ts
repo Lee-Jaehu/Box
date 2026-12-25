@@ -60,6 +60,16 @@ export type State = { now: string; demo: boolean; market: string; session: boole
   prices: { day: string | null; official: string | null; late: boolean | null } }
 export type Source = { name: string; used: string; last: string | null; state: 'ok' | 'late' | 'bad' | 'none'; text: string; fix: string | null }
 export type Sources = { at: string; late: number; groups: { name: string; note: string | null; rows: Source[] }[] }
+export type MorningLine = { no: number; part: string; basis: 'fact' | 'est'; symbol: string | null; us: boolean; held: boolean; as_of: string; got_at: string; url: string; place: string
+  body: { id?: string; name: string; unit?: string; value?: number; change?: number; diff?: boolean; since?: { d: string; change: number } | null; title?: string; plain?: string | null
+    d?: string | null; what?: string; last?: string; driver?: string; move?: number; effect?: number; err?: number; was?: string; now?: string; reason?: string; near?: string[] } }
+/** 아침 요약 한 판. 줄마다 원문, 기준일, 받은 시각이 있다 */
+export type Morning = { day: string; version: number; at: string; since: string; today: boolean; watching: number; missing: { name: string; last: string | null }[]; failed: string[]
+  minor: number; account: boolean; until: string; closed: string[]; hours: { d: string; open: string }[]; parts: { id: string; name: string; lines: MorningLine[] }[]
+  note: { at: string; market: { text: string; nos: number[] }[]; stocks: { symbol: string; text: string; nos: number[] }[] } | null
+  news: { at: string; title: string; from: string; names: string[] }[] }
+export type MorningPage = { days: string[]; late: boolean; brief: Morning | null }
+export type Pin = { symbol: string; name: string; us: boolean }
 export type Found = { symbol: string; name: string; held: boolean; us: boolean }
 
 export type Check = { id: string; ok: boolean; value: number | null; need: number; t?: number }
@@ -108,9 +118,15 @@ export type StockFactors = { status: 'NONE' | 'OUT' | 'OK'; as_of: string | null
 
 export type Loaded<T> = { data: T | null; error: string | null; path: string | null }
 
-export async function get<T>(path: string, signal?: AbortSignal): Promise<T> {
-  const res = await fetch(path, { signal })
-  if (!res.ok) throw new Error(((await res.json().catch(() => null)) as { detail?: string } | null)?.detail ?? '자료를 읽지 못했어요')
+/** 서버가 거절했을 때의 까닭. status로 무엇을 할지 고른다 */
+export class Refused extends Error {
+  constructor(message: string, readonly status: number) { super(message) }
+}
+
+export async function get<T>(path: string, signal?: AbortSignal, change?: { method: 'POST' | 'DELETE'; body?: unknown }): Promise<T> {
+  const res = await fetch(path, { signal, ...(change && { method: change.method, body: change.body ? JSON.stringify(change.body) : undefined,
+    headers: { 'X-Stockdash': '1', 'Content-Type': 'application/json' } }) })
+  if (!res.ok) throw new Refused(((await res.json().catch(() => null)) as { detail?: string } | null)?.detail ?? '자료를 읽지 못했어요', res.status)
   return res.json() as Promise<T>
 }
 

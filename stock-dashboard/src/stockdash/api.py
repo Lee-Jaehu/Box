@@ -1,4 +1,7 @@
-"""화면이 부르는 조회 API. 이 프로그램은 증권사 키를 읽지 않고 증권사에 접속하지 않는다."""
+"""화면이 부르는 API. 이 프로그램은 증권사 키를 읽지 않고 증권사에 접속하지 않는다.
+
+화면이 바꿀 수 있는 것은 관심종목(pin) 하나다. DB 계정도 그만큼만 쓸 수 있게 나눈다(deploy/web_role.sql).
+"""
 
 import logging
 import os
@@ -8,12 +11,13 @@ from datetime import date, datetime
 from typing import Annotated
 
 import psycopg
-from fastapi import Depends, FastAPI, HTTPException, Query, Request
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from . import db, forecast_view, health, model_view, scorecard, us, views
+from . import brief, db, forecast_view, health, model_view, pins, scorecard, us, views
 from .brain import view as factor_view
 from .config import KST, ROOT, Settings
 from .costs import load_costs
@@ -26,6 +30,17 @@ TOUCH = ("INSERT INTO quote_watch (symbol, touched_at) VALUES (%s, now()) "
          "ON CONFLICT (symbol) DO UPDATE SET touched_at = EXCLUDED.touched_at")
 
 Days = Annotated[int, Query(ge=20, le=250)]
+
+
+class Pin(BaseModel):
+    symbol: str
+    us: bool = False
+
+
+def by_screen(x_stockdash: Annotated[str | None, Header()] = None) -> None:
+    """다른 사이트가 내 브라우저를 시켜 목록을 바꾸지 못하게 한다. 이 머리글을 붙이려면 브라우저가 먼저 허락을 묻는데, 우리는 답하지 않는다."""
+    if x_stockdash != "1":
+        raise HTTPException(403, "대시보드 화면에서만 바꿀 수 있어요")
 
 
 def create_app(settings: Settings, connect=None, dist=DIST) -> FastAPI:
@@ -77,6 +92,30 @@ def create_app(settings: Settings, connect=None, dist=DIST) -> FastAPI:
     def summary(c: Conn):
         return {"market": views.market(c), "account": views.holdings(c, costs), "performance": views.performance(c),
                 "signals": forecast_view.brief(c, clock(c)[0]), "us": us.view(c)}
+
+    @app.get("/api/brief")
+    def morning(c: Conn, day: Annotated[date | None, Query(alias="date")] = None):
+        return brief.view(c, clock(c)[0], day)
+
+    @app.get("/api/pins")
+    def pinned(c: Conn):
+        return pins.load(c)
+
+    @app.post("/api/pins", dependencies=[Depends(by_screen)])
+    def pin(c: Conn, p: Pin):
+        if not re.fullmatch(US_SYMBOL if p.us else SYMBOL, p.symbol):
+            raise HTTPException(404, "그런 종목이 없어요")
+        try:
+            rows = pins.add(c, p.symbol, p.us)
+        except pins.Full as e:
+            raise HTTPException(409, str(e)) from None
+        if rows is None:
+            raise HTTPException(404, "미국 주식은 보유한 종목만 넣을 수 있어요" if p.us else "그런 종목이 없어요")
+        return rows
+
+    @app.delete("/api/pins", dependencies=[Depends(by_screen)])
+    def unpin(c: Conn, symbol: Annotated[str, Query(max_length=16)], abroad: Annotated[bool, Query(alias="us")] = False):
+        return pins.drop(c, symbol, abroad)
 
     @app.get("/api/signals")
     def signals(c: Conn, day: Annotated[date | None, Query(alias="date")] = None):

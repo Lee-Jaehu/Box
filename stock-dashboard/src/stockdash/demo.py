@@ -6,7 +6,7 @@ from datetime import date, datetime, time, timedelta
 
 from psycopg.types.json import Jsonb
 
-from . import account, cal, db, us
+from . import account, brief, cal, db, feeds, pins, us
 from .config import KST, Settings, load_hours
 from .jobs import Collector, breadth_of
 from .watch import save_quotes
@@ -27,6 +27,10 @@ US_HELD = [("A", "MINI", 1.284173, 241.85, 0.018, 1391.0), ("B", "MINI", 0.60291
            ("C", "MINI", 3.018264, 60.05, 0.022, 1437.0), ("D", "STOCK", 2, 139.20, 0.012, 1405.0)]
 CASH = 2_077_940
 SEED = 5_000_000
+# 해외 값의 크기와 지난밤 변화. 금리는 %p. 구리는 아직 나오지 않은 것으로 둔다
+LEVEL = {"SPX": 6900, "NASDAQ": 23000, "SOX": 7100, "VIX": 17.5, "USDKRW": 1412, "USDJPY": 152, "US2Y": 3.6, "US10Y": 4.1, "US30Y": 4.7, "US10Y_REAL": 1.9,
+         "WTI": 64, "COPPER": 9400, "GOLD": 3950}
+NIGHT = {"SPX": -0.0084, "NASDAQ": -0.0132, "SOX": -0.0347, "VIX": 0.112, "WTI": 0.0216, "GOLD": 0.0058, "US2Y": 0.03, "US10Y": 0.06, "US30Y": 0.05, "US10Y_REAL": 0.04}
 
 
 def code(i: int) -> str:
@@ -119,6 +123,7 @@ def fill(conn, settings: Settings) -> None:
         _model(conn)
         _forecasts(conn, settings, [d for d in days if d.year == 2027] + [TODAY])
         _factors(conn, days, [m["symbol"] for m in master])
+        _morning(conn, days)
         for d in days[-60:]:
             db.save_breadth(conn, d, breadth_of(conn, d, days))
 
@@ -179,7 +184,7 @@ def _us_walk(rng, days, last, vol) -> list[dict]:
 
 def _us(conn, rng) -> None:
     """미국 주식 40일. 종목을 하나씩 사 모은 것처럼 만든다. 저장은 진짜 코드가 한다."""
-    at = NOW.replace(hour=8, minute=47)
+    at = NOW.replace(hour=8, minute=17)
     end = us.day_of(at)
     days = [d for i in range(520, -1, -1) if (d := end - timedelta(days=i)).weekday() < 5]
     bars = {name: _us_walk(rng, days, last, vol) for name, _, _, last, vol, _ in US_HELD}
@@ -347,12 +352,13 @@ def _factors(conn, days: list[date], symbols: list[str]) -> None:
         if not x.series:
             continue
         level = np.cumsum(v[-len(use):])
-        level = 3 + level if x.diff else 100 * np.exp(level)
+        base = LEVEL.get(x.series[0], 3 if x.diff else 100)
+        level = base + level if x.diff else base * np.exp(level)
         for at, y in list(zip(use, level, strict=True))[:-2 if x.late else None]:
             seen = (at - timedelta(days=3 if at.weekday() == 0 else 1)) if x.before else at
-            rows.append((x.series[0], seen, round(float(y), 6), x.name))
+            rows.append((x.series[0], seen, round(float(y), 6), x.name, datetime.combine(at, time(6, 40), KST) if x.before else datetime.combine(at, time(21, 10), KST)))
     with conn.cursor() as cur:
-        cur.executemany("INSERT INTO macro_raw (series, obs_date, value, name, source, revision, payload_hash) VALUES (%s,%s,%s,%s,'예시',1,'예시')", rows)
+        cur.executemany("INSERT INTO macro_raw (series, obs_date, value, name, source, revision, payload_hash, received_at) VALUES (%s,%s,%s,%s,'예시',1,'예시',%s)", rows)
 
     who = conn.execute("INSERT INTO agent_run (kind, tier, prompt_version, reserved_usd, cost_usd, ended_at, status, detail) "
                        "VALUES ('검증', '분석', '예시', 0.01, 0, now(), '끝', %s) RETURNING id", (Jsonb({"run": got["run"]}),)).fetchone()["id"]
@@ -366,6 +372,63 @@ def _factors(conn, days: list[date], symbols: list[str]) -> None:
         conn.execute("UPDATE factor_hypo SET channel = %s, why = %s, other = %s, plausible = '높음' WHERE id = %s AND why IS NULL", (channel, why, other, key))
     run.add(conn, "SENS", "USDKRW", "자동차", 0, "KRW_WEAK", 1, "원화가 약해지는 흐름이 이어질 때 환율이 이익 전망에 더 크게 반영될 수 있어요.", "AI", "수익성",
             "원화가 약한 때는 세계 경기가 나쁜 때와 겹쳐요.")
+
+
+def _morning(conn, days: list[date]) -> None:
+    """S1 '아침 요약'용. 06:41에 첫 판을 만들고, 07:31에 들어온 것과 늦게 나온 미국 금리를 더해 08:21에 둘째 판을 만든다."""
+    from .brain import writer
+    last, before = days[-1], days[-2]
+    t = lambda hhmm, d=TODAY: datetime.combine(d, time.fromisoformat(hhmm), KST)
+    names = {s.id: s for s in feeds.load_series()}
+
+    def night(ids, at):
+        for i in ids:
+            r = conn.execute("SELECT value::float8 AS v FROM macro_latest WHERE series = %s ORDER BY obs_date DESC LIMIT 1", (i,)).fetchone()
+            rows = [(last, (r["v"] if r else LEVEL[i]) + NIGHT[i] if names[i].unit == "%" else r["v"] * (1 + NIGHT[i]))]
+            for d, v in rows if r else [(before, LEVEL[i]), *rows]:
+                conn.execute("INSERT INTO macro_raw (series, obs_date, value, name, source, revision, payload_hash, received_at) VALUES (%s,%s,%s,%s,'예시',1,'예시',%s)",
+                             (i, d, round(v, 2), names[i].name, at))
+
+    def filed(i, title, d, n, at):
+        conn.execute("INSERT INTO disclosure (rcept_no, symbol, corp_code, report_nm, rcept_dt, usable_from, received_at) VALUES (%s,%s,%s,%s,%s,%s,%s)",
+                     (f"{d:%Y%m%d}{n:06}", code(i), f"{i:08}", title, d, cal.next_open(conn, d), at))
+
+    for i in (6, 5):
+        pins.add(conn, code(i), False)
+    rates = [i for i in NIGHT if names[i].unit == "%"]
+    night([i for i in NIGHT if i not in rates], t("06:40"))
+    filed(4, "단일판매ㆍ공급계약체결", last, 901, t("20:31", last))
+    filed(2, "[기재정정]주요사항보고서(자기주식취득결정)", last, 902, t("20:31", last))
+    filed(3, "임원ㆍ주요주주특정증권등소유상황보고서", last, 903, t("20:31", last))
+    filed(2, "영업(잠정)실적(공정공시)", date(2026, 2, 27), 904, t("20:31", date(2026, 2, 27)))
+    conn.execute("INSERT INTO cash_dividend (symbol, record_date, ex_date, pay_date, amount, payload, payload_hash, received_at) VALUES (%s,%s,%s,%s,620,'{}','예시',%s)",
+                 (code(4), date(2027, 3, 2), date(2027, 2, 26), date(2027, 4, 20), t("13:31", last)))
+    conn.execute("INSERT INTO corp_schedule (symbol, kind, ex_date, payload, payload_hash, received_at) VALUES (%s,'BONUS',%s,'{\"record_date\": \"20270304\"}','예시',%s)",
+                 (code(6), date(2027, 3, 3), t("13:31", last)))
+    for n, (hhmm, d, title, who) in enumerate([("16:12", last, "가상종목 B, 공급 계약 규모는", [4]), ("18:40", last, "가상업종 이번 주 일정 모음", [2, 4]), ("06:02", TODAY, "가상종목 D 자사주 매입 기간 바꿔", [2])]):
+        conn.execute("INSERT INTO news_title (srno, at, title, provider, source, symbols, received_at) VALUES (%s,%s,%s,'가상통신','예시',%s,%s)",
+                     (f"예시{n}", t(hhmm, d), title, [code(i) for i in who], t(hhmm, d) + timedelta(minutes=40)))
+    brief.make(conn, t("06:41"), [])
+
+    night(rates, t("08:20"))
+    filed(5, "주요사항보고서(유상증자결정)", TODAY, 905, t("07:31"))
+    conn.execute("INSERT INTO restriction (symbol, checked_at, blocked, reasons, payload) VALUES (%s, %s, true, '{단기과열}', '{}')", (code(6), t("07:31")))
+    brief.make(conn, t("08:21"), [])
+
+    # AI의 문장도 예시다. 숫자는 저장한 줄에서 옮기고, 진짜 답과 같은 검사를 지나야 한다
+    b = brief._latest(conn, TODAY)
+    lines = brief._lines(conn, b)
+    at = lambda i: next(x for x in lines if x["body"].get("id") == i)
+    pct = lambda i: f"{abs(at(i)['body']['change']) * (1 if at(i)['body']['diff'] else 100):.2f}"
+    deal = next(x for x in lines if x["part"] == "filing" and x["symbol"] == code(4))
+    body = {"market": [{"text": f"미국 반도체 지수가 {pct('SOX')}% 내려 가장 크게 움직였고, 나스닥 종합은 {pct('NASDAQ')}%, S&P500은 {pct('SPX')}% 내렸어요", "nos": [at(i)["no"] for i in ("SOX", "NASDAQ", "SPX")]},
+                       {"text": f"미국 10년물 금리는 {pct('US10Y')}%p, WTI 원유는 {pct('WTI')}% 올랐어요", "nos": [at(i)["no"] for i in ("US10Y", "WTI")]}],
+            "stocks": [{"symbol": code(4), "text": "매출에 견줘 큰 공급 계약을 맺었다고 알렸어요. 금액과 기간은 원문에 있어요", "nos": [deal["no"]]}]}
+    known = {str(x["no"]): {"text": x["text"], "change": x["body"].get("change")} for x in lines}
+    assert all(writer.usable(x["text"], [str(n) for n in x["nos"]], known) for x in body["market"] + body["stocks"])
+    who = conn.execute("INSERT INTO agent_run (kind, tier, prompt_version, reserved_usd, cost_usd, ended_at, status, detail) "
+                       "VALUES ('요약', '분석', '예시', 0.01, 0, now(), '끝', '{}') RETURNING id").fetchone()["id"]
+    conn.execute("INSERT INTO brief_note (day, version, agent_run_id, body, at) VALUES (%s,%s,%s,%s,%s)", (TODAY, b["version"], who, Jsonb(body), t("08:22")))
 
 
 def check(conn) -> None:

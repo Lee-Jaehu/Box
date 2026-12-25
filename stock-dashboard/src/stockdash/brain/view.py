@@ -116,14 +116,15 @@ def _info(rows: list[dict], used: dict[str, float]) -> list[dict]:
 def changes(conn, limit: int = 14) -> list[dict]:
     """상태가 바뀐 것. 처음 시험에서 한꺼번에 정해진 것은 빼고, 눈여겨볼 상태만 남긴다."""
     rows = conn.execute(
-        "SELECT l.hypo_id, l.was, l.now, l.reason, l.as_of FROM factor_log l WHERE l.as_of > (SELECT min(as_of) FROM factor_run) "
+        "SELECT l.hypo_id, l.was, l.now, l.reason, l.as_of, l.at, h.target FROM factor_log l JOIN factor_hypo h ON h.id = l.hypo_id WHERE l.as_of > (SELECT min(as_of) FROM factor_run) "
         "AND l.as_of >= (SELECT max(as_of) FROM factor_run) - %s AND l.now <> '가설' AND l.was <> '제안' ORDER BY l.id DESC LIMIT %s", (RECENT, limit)).fetchall()
     faded = conn.execute(
-        "SELECT w.hypo_id, w.as_of FROM factor_watch w JOIN factor_hypo h ON h.id = w.hypo_id WHERE h.status = '확인' AND w.state = '약해짐' "
+        "SELECT w.hypo_id, w.as_of, w.at, h.target FROM factor_watch w JOIN factor_hypo h ON h.id = w.hypo_id WHERE h.status = '확인' AND w.state = '약해짐' "
         "AND w.as_of = (SELECT max(as_of) FROM factor_watch)").fetchall()
-    return [{"id": r["hypo_id"], "name": cat.label(r["hypo_id"]), "was": "확인", "now": "약해짐", "as_of": r["as_of"],
+    return [{"id": r["hypo_id"], "name": cat.label(r["hypo_id"]), "was": "확인", "now": "약해짐", "as_of": r["as_of"], "at": r["at"], "target": r["target"],
              "reason": "매일 점검에서 힘이 사라졌다는 증거가 문턱을 넘었어요. 다음 달 시험에서 보류할지 정해요"} for r in faded] + \
-        [{"id": r["hypo_id"], "name": cat.label(r["hypo_id"]), "was": cat.SHOW[r["was"]], "now": cat.SHOW[r["now"]], "as_of": r["as_of"], "reason": r["reason"]} for r in rows]
+        [{"id": r["hypo_id"], "name": cat.label(r["hypo_id"]), "was": cat.SHOW[r["was"]], "now": cat.SHOW[r["now"]], "as_of": r["as_of"], "at": r["at"], "target": r["target"],
+          "reason": r["reason"]} for r in rows]
 
 
 def proposals(conn) -> list[dict]:
@@ -366,21 +367,26 @@ def stock(conn, symbol: str) -> dict:
                      (symbol,)).fetchone()
     if r is None:
         return out | {"status": "OUT" if conn.execute("SELECT 1 FROM factor_run LIMIT 1").fetchone() else "NONE"}
+    return out | {"status": "OK", "as_of": r["as_of"], "group": r["grp"], "market": {"beta": num(r["market"], 3)}, "day": _day(conn, symbol, r),
+                  "events": _after(conn, symbol), "drivers": sensitivity(conn, r)}
+
+
+def sensitivity(conn, r: dict) -> list[dict]:
+    """요소마다 step만큼 움직인 날의 평균 반응. 시장을 거친 몫과 이 종목만의 몫을 더한 값이다. r은 factor_stock의 한 줄"""
     cell = {x["driver"]: x for x in conn.execute(ROWS.format(more="NULL AS x") + "WHERE h.kind = 'SENS' AND h.horizon = 0 AND h.cond IS NULL AND h.target = %s",
                                                  (r["grp"],))}
     kospi = {x["driver"]: x for x in conn.execute(ROWS.format(more="NULL AS x") + "WHERE h.kind = 'SENS' AND h.horizon = 0 AND h.cond IS NULL AND h.target = %s "
                                                   "AND h.status = '확인' AND e.covered IS NULL", (cat.KOSPI,))}
-    out |= {"status": "OK", "as_of": r["as_of"], "group": r["grp"], "market": {"beta": num(r["market"], 3)}, "day": _day(conn, symbol, r), "events": _after(conn, symbol)}
+    out = []
     for k in dict.fromkeys([*r["betas"], *kospi]):
         d, own, m = cat.DRIVER[k], r["betas"].get(k), kospi.get(k)
         b = (own[0] if own else 0) + (r["market"] * m["whole"] if m else 0)
         se = ((own[1] if own else 0) ** 2 + (r["market"] * m["whole_se"] if m else 0) ** 2) ** 0.5
-        out["drivers"].append({"id": k, "name": d.name, "step": d.step, "diff": d.diff, "effect": num(b * size_of(d), 6), "err": num(1.96 * se * size_of(d), 6),
-                               "via_market": num(r["market"] * m["whole"] * size_of(d), 6) if m else 0, "own": num(own[0] * size_of(d), 6) if own else 0,
-                               "mark": state_of(cell[k]) if own and k in cell else state_of(m) if m else "확인",
-                               "hypo": cell[k]["id"] if own and k in cell else m["id"] if m else None})
-    out["drivers"].sort(key=lambda x: -abs(x["effect"]))
-    return out
+        out.append({"id": k, "name": d.name, "step": d.step, "diff": d.diff, "effect": num(b * size_of(d), 6), "err": num(1.96 * se * size_of(d), 6),
+                    "via_market": num(r["market"] * m["whole"] * size_of(d), 6) if m else 0, "own": num(own[0] * size_of(d), 6) if own else 0,
+                    "mark": state_of(cell[k]) if own and k in cell else state_of(m) if m else "확인",
+                    "hypo": cell[k]["id"] if own and k in cell else m["id"] if m else None})
+    return sorted(out, key=lambda x: -abs(x["effect"]))
 
 
 def _day(conn, symbol: str, r: dict) -> dict | None:

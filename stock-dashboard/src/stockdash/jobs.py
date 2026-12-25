@@ -230,6 +230,8 @@ class Collector:
         for kind in SCHEDULES:
             raw = self.kis.schedules(kind, start, end)
             found[kind] = db.save_schedules(self.conn, actions.schedule_rows(self.conn, kind, raw))
+            if kind == "STOCK_DIV":                        # 같은 응답에 현금배당도 들어 있다
+                found["CASH_DIV"] = db.save_dividends(self.conn, actions.dividend_rows(self.conn, raw))
         return found
 
     def corp_actions(self, since: date) -> dict:

@@ -1,8 +1,8 @@
 -- 분석엔진 초안의 '막아야 하는 일'이 DB에서 실제로 막히는지 확인한다. stock-dashboard 폴더에서 실행한다.
--- psql -v ON_ERROR_STOP=1 -f db/schema.sql -f db/002_screens.sql -f db/004_observe.sql -f db/008_factors.sql -f db/draft/009_brain_test.sql
+-- psql -v ON_ERROR_STOP=1 -f db/schema.sql -f db/002_screens.sql -f db/004_observe.sql -f db/008_factors.sql -f db/009_brief.sql -f db/draft/010_brain_test.sql
 \set QUIET on
 CREATE ROLE stockdash_agent;
-\ir 009_brain.sql
+\ir 010_brain.sql
 CREATE FUNCTION pg_temp.must_fail(label text, q text) RETURNS text LANGUAGE plpgsql AS $$
 BEGIN
   BEGIN EXECUTE q; EXCEPTION WHEN OTHERS THEN RETURN '통과  ' || label || '  [' || left(SQLERRM, 70) || ']'; END;

@@ -20,15 +20,27 @@ def schedule_rows(conn, kind: str, raw: list[dict]) -> list[dict]:
     for r in raw:
         if kind == "STOCK_DIV":
             if not (to_num(r.get("stk_divi_rate")) or 0) > 0:
-                continue  # 현금배당은 기준가를 바꾸지 않는다
-            ex = _stock_dividend_ex_date(conn, to_date(r.get("record_date")))
+                continue  # 현금배당은 기준가를 바꾸지 않는다. dividend_rows가 따로 모은다
+            ex = _dividend_ex_date(conn, to_date(r.get("record_date")))
         else:
             ex = to_date(r.get(DATE_FIELD[kind]))
         out.append({"symbol": r["sht_cd"].strip(), "kind": kind, "ex_date": ex, "payload": r})
     return out
 
 
-def _stock_dividend_ex_date(conn, record: date | None) -> date | None:
+def dividend_rows(conn, raw: list[dict]) -> list[dict]:
+    """현금배당 일정. 아침 요약에만 쓴다. 금액이 0으로 오면 아직 정하지 않은 것으로 본다."""
+    out = []
+    for r in raw:
+        record, amount = to_date(r.get("record_date")), to_num(r.get("per_sto_divi_amt"))
+        if record is None or (to_num(r.get("stk_divi_rate")) or 0) > 0 and not amount:
+            continue
+        out.append({"symbol": r["sht_cd"].strip(), "record_date": record, "ex_date": _dividend_ex_date(conn, record),
+                    "pay_date": to_date(r.get("divi_pay_dt")), "amount": amount if amount and amount > 0 else None, "payload": r})
+    return out
+
+
+def _dividend_ex_date(conn, record: date | None) -> date | None:
     """기준일까지 결제가 끝나야 하므로, 기준일 이전 마지막 거래일의 바로 앞 거래일이 배당락일이다."""
     if record is None:
         return None

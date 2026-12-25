@@ -27,7 +27,7 @@ def connect(dsn: str) -> psycopg.Connection:
 SCHEMAS = [("schema.sql", "price_raw"), ("002_screens.sql", "account_now"),
            ("003_model.sql", "model_check"), ("004_observe.sql", "prediction_run"),
            ("005_us.sql", "us_daily"), ("006_us_bars.sql", "us_bars"),
-           ("007_collect.sql", "collect_state"), ("008_factors.sql", "factor_hypo")]
+           ("007_collect.sql", "collect_state"), ("008_factors.sql", "factor_hypo"), ("009_brief.sql", "brief")]
 
 
 def init_schema(conn) -> list[str]:
@@ -110,6 +110,16 @@ def save_schedules(conn, rows: list[dict]) -> int:
             "ON CONFLICT DO NOTHING",
             [(r["symbol"], r["kind"], r["ex_date"], Jsonb(r["payload"]), payload_hash(r["payload"])) for r in rows])
         return cur.rowcount
+
+
+def save_dividends(conn, rows: list[dict]) -> int:
+    with conn.transaction(), conn.cursor() as cur:
+        cur.executemany(
+            "INSERT INTO cash_dividend (symbol, record_date, ex_date, pay_date, amount, payload, payload_hash) VALUES (%s,%s,%s,%s,%s,%s,%s) "
+            "ON CONFLICT DO NOTHING",
+            [(r["symbol"], r["record_date"], r["ex_date"], r["pay_date"], r["amount"], Jsonb(r["payload"]), payload_hash(r["payload"]))
+             for r in rows])
+        return cur.rowcount if rows else 0
 
 
 def save_disclosures(conn, rows: list[dict]) -> int:

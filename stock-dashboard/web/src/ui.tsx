@@ -21,10 +21,11 @@ export function Tag({ kind = '', children }: { kind?: '' | 'r' | 'b' | 'ok' | 'm
 const BASIS = {
   fact: ['', '확인된 사실', '공시, 공식 발표, 실제 거래 자료예요'],
   est: ['', '통계적 추정', '지난 자료로 계산한 값이에요. 원인이라는 뜻은 아니에요'],
+  sum: ['me', 'AI 요약', 'AI가 저장된 줄을 이어 적은 글이에요. 줄에 없는 숫자나 이유가 든 문장은 버려요'],
   ai: ['me', 'AI 가설', 'AI가 적은 설명이에요. 자료로 확인한 것이 아니에요'],
 } as const
 
-/** 설명이 무엇에 기대는지. 움직인 이유를 말하는 카드에는 이 셋 가운데 하나를 꼭 붙인다 */
+/** 설명이 무엇에 기대는지. 움직인 이유를 말하는 카드에는 이 가운데 하나를 꼭 붙인다 */
 export function Basis({ kind }: { kind: keyof typeof BASIS }) {
   const [color, name, help] = BASIS[kind]
   return <span className={`tag ${color}`} data-tip={help} tabIndex={0}>{name}</span>

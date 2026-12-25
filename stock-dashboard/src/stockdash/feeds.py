@@ -156,6 +156,9 @@ class Series:
     trial: bool = False                # 실험 8번의 입력에 필요한가
     find: str = ""                     # 심볼이 틀렸을 때 해외지수 파일에서 찾을 말
     probe: bool = False                # 아직 받지 않고, 과거를 되받을 수 있는지만 물어본다
+    place: str = ""                    # 값을 발표하는 기관과 그 화면의 주소. 아침 요약이 '확인할 곳'으로 붙인다
+    page: str = ""
+    unit: str = ""
 
 
 def load_series(probe: bool = False) -> list[Series]:

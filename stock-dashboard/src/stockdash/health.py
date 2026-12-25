@@ -2,7 +2,7 @@
 
 from datetime import date, datetime, timedelta
 
-from . import account, cal, forecast_view, us, views
+from . import account, brief, cal, forecast_view, us, views
 from .config import KST
 
 
@@ -78,11 +78,15 @@ def _daily(conn, today: date, want: date | None, before: date | None) -> list[di
 def _made(conn, now: datetime, before: date | None) -> list[dict]:
     run = forecast_view.latest(conn)
     watched = _one(conn, "SELECT max(as_of) FROM factor_watch")
+    note = conn.execute("SELECT day, version, at FROM brief ORDER BY day DESC, version DESC LIMIT 1").fetchone()
     return [
         _row("5거래일 예측", "예측 범위와 수익 확률", run["saved_at"] if run else None,
              "none" if not run else "ok" if forecast_view.is_current(conn, run, now) else "late",
              f"{run['trade_date']:%-m월 %-d일}에 쓰는 예측" if run else "예측 모델이 검증을 통과하면 매일 저장해요",
              "stockdash predict" if run else None),
+        _row("아침 요약", "종합 현황 맨 위", note["at"] if note else None,
+             "none" if not note else "late" if brief.view(conn, now)["late"] or before and note["day"] < before else "ok",
+             f"{note['version']}번째 판" if note and note["version"] > 1 else "", "stockdash brief"),
         _row("영향 요소 점검", "움직임 나누기, 예측 이유의 상태", watched,
              "none" if not watched else "ok" if before and watched >= before else "late", "", "stockdash factors")]
 
