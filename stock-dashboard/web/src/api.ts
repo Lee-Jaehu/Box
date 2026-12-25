@@ -131,6 +131,23 @@ export type LiveStock = { symbol: string; name: string; now: string; session: bo
 export type Movers = { day: string; at: string | null; late: boolean; threshold: number; watching: number; crossed: number; undivided: number
   rows: { symbol: string; name: string; total: number; rest: number | null; z: number | null; why: string | null; move: { at: string; z: number; state: MoveState; text: string | null } | null }[] }
 
+/** 조건검색. 값은 화면에 적는 단위(%, 억원, 거래일)다 */
+export type Cond = { f: string; op: '>=' | '<=' | '>' | 'in'; v: number | string[] }
+export type Field = { id: string; group: string; name: string; how: string; start: number | string; unit: string; kind: 'num' | 'since' | 'pick'; op: Cond['op']; options: string[]; cover: number | null }
+/** 한 보유 기간의 성적. 30건이 안 되면 n과 shut뿐이다 */
+export type Score = { h: number; n: number; shut: number; net?: number; kospi?: number; win?: number; base_win?: number; low?: number; b?: number; se?: number | null; p?: number | null
+  regimes?: { [id: string]: { n: number; b?: number; se?: number | null } } }
+export type Period = { first: string | null; last: string | null; rows: Score[]; path: { n: number; mine: number[]; all: number[] } | null }
+export type Verdict = '확인' | '미확인' | '표본 부족' | '약화'
+export type SavedCond = { id: number; name: string; conds: Cond[]; text: string[]; as_of: string; seal_from: string; tests: number; seq: number; h: number; n: number; b: number | null; p: number | null
+  seal_n: number; seal_b: number | null; seal_p: number | null; level: number; seal_level: number; state: Verdict; open: Period; seal: Period; live: (Period & { days: number; now: number }) | null }
+export type ScreenPage = { as_of: string | null; from: string | null; seal_from: string | null; locked: boolean; tests: number; level: number; opened: number; hidden: number
+  rules: { sealed: number; gap: number; least: number; cost: number; judged: number[]; level: number }; fields: Field[]; saved: SavedCond[]
+  past: { conds: Cond[]; text: string[]; h: number | null; n: number; b: number | null; p: number | null; as_of: string; saved: number | null }[] }
+export type Matched = { as_of: string; conds: Cond[]; text: string[]; key: string; tested: boolean; saved: number | null; columns: { f: string; name: string; unit: string; kind: Field['kind'] }[]
+  total: number; of: number; rows: { symbol: string; name: string; days: number; fresh: boolean; values: (number | string | null)[]; change: number | null }[] }
+export type Tested = { open: Period; h: number | null; tests: number; level: number; passed: boolean }
+
 export type Loaded<T> = { data: T | null; error: string | null; retry: () => void }
 
 /** 서버가 거절했을 때의 까닭. status로 무엇을 할지 고른다 */

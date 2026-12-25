@@ -9,6 +9,7 @@ import { Home } from './Home'
 import { AnalysisPage } from './Live'
 import { ModelPage } from './Model'
 import { RecordsPage, ScorecardPage } from './Scorecard'
+import { ScreenerPage } from './Screener'
 import { useSaved } from './saved'
 import { Settings, THEMES, useHomeItems, type Theme } from './Settings'
 import { SignalsPage } from './Signals'
@@ -20,13 +21,13 @@ import { Fail, Icon, Tooltip, Wait } from './ui'
 
 type Page = readonly [to: string, name: string]
 // 앞은 투자 판단에 쓰는 화면, 뒤는 분석 엔진을 관리하는 화면이다. 둘을 섞지 않는다 (docs/06 6절)
-const MENU: readonly Page[] = [['', '내 자산'], ['holdings', '보유 종목'], ['stock', '종목 검색'], ['signals', '5거래일 예측'], ['scorecard', '예측 성과'], ['factors', '영향 요인']]
+const MENU: readonly Page[] = [['', '내 자산'], ['holdings', '보유 종목'], ['stock', '종목 검색'], ['screen', '조건 검색'], ['signals', '5거래일 예측'], ['scorecard', '예측 성과'], ['factors', '영향 요인']]
 const ENGINE: readonly Page[] = [['model', '모델 검증'], ['tests', '요인 검증'], ['records', '예측 기록'], ['sources', '데이터 상태']]
 const OTHER: readonly Page[] = [['analysis', '변동 원인'], ['brief', '아침 요약'], ['more', '설정']]
 const PAGES = [...MENU, ...ENGINE, ...OTHER]
-const FORECAST = MENU.slice(3)
+const FORECAST = MENU.slice(4), STOCKS = MENU.slice(2, 4)
 // 휴대폰 아래 줄. 관리 화면과 설정은 더보기에 있다
-const TABS: readonly (readonly [to: string, name: string, pages: readonly string[]])[] = [['', '내 자산', ['', 'brief']], ['holdings', '보유', ['holdings']], ['stock', '종목', ['stock', 'analysis']],
+const TABS: readonly (readonly [to: string, name: string, pages: readonly string[]])[] = [['', '내 자산', ['', 'brief']], ['holdings', '보유', ['holdings']], ['stock', '종목', ['stock', 'analysis', 'screen']],
   ['signals', '예측', FORECAST.map(p => p[0])], ['more', '더보기', ['more', ...ENGINE.map(p => p[0])]]]
 
 // 국내는 #/stock/005930, 미국은 #/stock/us/AAPL. 종목 이름의 빗금은 %2F로 적는다
@@ -90,6 +91,7 @@ function App() {
       </header>
       {engine && <nav className="sibs" aria-label="분석 엔진">{ENGINE.map(link)}</nav>}
       {FORECAST.some(p => p[0] === page) && <nav className="sibs phone" aria-label="예측">{FORECAST.map(link)}</nav>}
+      {(stock || page === 'screen') && <nav className="sibs phone" aria-label="종목">{STOCKS.map(link)}</nav>}
       <Fail got={state} what="서버 상태" />
       {main && !state.error && <Fail got={main} what="자료" />}
       {s && page === '' && summary.data && <Home data={summary.data} state={s} items={items} />}
@@ -100,6 +102,7 @@ function App() {
       {page === 'analysis' && <AnalysisPage symbol={route.arg} />}
       {page === 'factors' && <FactorsPage id={route.hypo} />}
       {page === 'tests' && <FactorTests />}
+      {page === 'screen' && <ScreenerPage />}
       {s && page === 'signals' && <SignalsPage state={s} />}
       {page === 'scorecard' && card.data && <ScorecardPage data={card.data} model={model.data} pick={setVersion} />}
       {page === 'records' && card.data && <RecordsPage data={card.data} pick={setVersion} />}

@@ -221,11 +221,11 @@ export function WeeklyChart({ weeks, who = '내 계좌' }: { weeks: Week[]; who?
 type Series = { name: string; color: string; values: (number | null)[]; bold?: boolean }
 
 /** 선 하나 또는 둘. 오른쪽 끝에 이름을 적는다 */
-export function LineChart({ days, series, height, label, format, refLine, range }: {
+export function LineChart({ days, series, height, label, format, refLine, range, named }: {
   days: string[]; series: Series[]; height: number; label: string; format: (v: number) => string
-  refLine?: { v: number; name: string }; range?: [number, number] }) {
+  refLine?: { v: number; name: string }; range?: [number, number]; named?: (day: string) => string }) {
   return <Sized height={height} label={label}>{W => {
-    const vals = series.flatMap(s => s.values.filter(v => v !== null)), names = series.some(s => s.name) || refLine
+    const short = named ?? md, long = named ?? mdk, vals = series.flatMap(s => s.values.filter(v => v !== null)), names = series.some(s => s.name) || refLine
     const left = 58, right = names ? 72 : 8, pw = W - right - left, base = height - 26, n = days.length
     let [lo, hi] = range ?? [Math.min(...vals, ...(refLine ? [refLine.v] : [])), Math.max(...vals, ...(refLine ? [refLine.v] : []))]
     if (!range) { const p = (hi - lo) * 0.06 || Math.abs(hi) * 0.01 || 1; lo -= p; hi += p }
@@ -243,9 +243,9 @@ export function LineChart({ days, series, height, label, format, refLine, range 
         {e.bold && <circle cx={x(e.i)} cy={y(e.values[e.i]!)} r={4.5} fill={e.color} stroke={BG} strokeWidth={2} />}
         {e.name && <text x={left + pw + 8} y={e.y + 4} className={e.bold ? 'k' : ''}>{e.name}</text>}
       </Fragment>)}
-      <text x={left} y={height - 6}>{md(days[0]!)}</text>
-      <text x={left + pw} y={height - 6} textAnchor="end">{md(days[n - 1]!)}</text>
-      {days.map((d, i) => { const w = pw / Math.max(1, n - 1); return <Hit key={d} x={x(i) - w / 2} y={0} w={w} h={base} tip={[mdk(d), ...series.map(s => `${s.name ? s.name + ' ' : ''}${s.values[i] == null ? '자료 없음' : format(s.values[i]!)}`)].join('\n')} /> })}
+      <text x={left} y={height - 6}>{short(days[0]!)}</text>
+      <text x={left + pw} y={height - 6} textAnchor="end">{short(days[n - 1]!)}</text>
+      {days.map((d, i) => { const w = pw / Math.max(1, n - 1); return <Hit key={d} x={x(i) - w / 2} y={0} w={w} h={base} tip={[long(d), ...series.map(s => `${s.name ? s.name + ' ' : ''}${s.values[i] == null ? '자료 없음' : format(s.values[i]!)}`)].join('\n')} /> })}
     </>
   }}</Sized>
 }
