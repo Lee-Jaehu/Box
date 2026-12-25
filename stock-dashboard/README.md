@@ -10,7 +10,7 @@
 | `db/` | PostgreSQL 스키마와 제약 시험. `draft/`는 분석엔진의 설계 초안이라 `init-db`가 읽지 않는다 |
 | `screens/` | 처음 설계 그림(색과 말투는 지금 화면과 다름): [화면 설계 그림](screens/대시보드_화면.html) S1·S4·S7·S8, [분석 화면 그림](screens/분석_화면.html) S9, 용어 원본(`terms.json`) |
 | `config/` | 개장·마감 시각(`market_hours.toml`), 수수료와 세금(`costs.toml`), 백테스트용 시기별 세율과 호가 단위(`market_rules.toml`). 코드에는 이 값이 없다. 분석엔진이 매일 받는 환율·지수·금리 목록(`macro.toml`), 설계의 영향 항목(`factors.csv`)과 첫 관계(`edges_seed.csv`), 영향 요소를 시험할 업종 묶음(`groups.toml`) |
-| `deploy/` | 서버에서 시각에 맞춰 돌리는 systemd 파일 |
+| `deploy/` | 서버에서 시각에 맞춰 돌리는 systemd 파일. `wsl.sh`는 Windows의 WSL에서 한 번에 켜는 스크립트 |
 
 ## 1. 설치
 
@@ -22,6 +22,13 @@ python3 -m venv .venv && . .venv/bin/activate
 pip install -e '.[dev]'
 createdb stockdash
 (cd web && npm ci && npm run build)    # 화면 만들기
+```
+
+**Windows**는 WSL의 Ubuntu 안에 설치합니다. PowerShell에서 `wsl --install -d Ubuntu-24.04`로 설치하고, 필요한 것은 Ubuntu 안에서 받습니다. 코드는 Windows 폴더(`/mnt/c/...`)가 아니라 Ubuntu의 홈 폴더에 두세요. Node.js는 따로 설치하지 않아도 됩니다. 매일 자동 실행을 켤 때 화면도 함께 만듭니다(4절).
+
+```bash
+sudo apt update && sudo apt install -y git python3-venv postgresql libgomp1
+sudo -u postgres createuser -s $USER
 ```
 
 ### 키 없이 먼저 보기
@@ -100,6 +107,42 @@ sudo useradd --system stockdash_web
 sudo -u postgres createuser stockdash_web
 sudo -u stockdash psql stockdash -f deploy/web_role.sql     # init-db 다음에. 조건 검색과 모의투자를 더할 때 한 번씩 더
 ```
+
+### Windows에서 매일 자동 실행
+
+위의 표를 WSL의 Ubuntu가 시각에 맞춰 돌리고, Windows는 WSL이 꺼지지 않게만 합니다. 2절의 키 네 개를 넣고 3절의 `backfill`을 한 번 끝낸 뒤에 켭니다.
+
+**① Ubuntu에서** `stock-dashboard` 폴더에 들어가 실행합니다.
+
+```bash
+bash deploy/wsl.sh        # 켜기. 키를 바꾼 뒤에도 다시 실행한다
+bash deploy/wsl.sh off    # 모두 끄기. 받은 자료와 키는 그대로 둔다
+```
+
+`deploy/`의 서버용 파일을 이 PC의 폴더와 계정에 맞게 바꿔 예약합니다. 화면과 장중 감지는 늘 켜 두고, 장중 잔고는 `KIS_ACCOUNT`, 모의투자는 `KIS_PAPER_*`, 이유 찾기는 `LLM_MODEL`이 있을 때만 켭니다. 화면은 관심종목과 요청만 쓸 수 있는 DB 계정으로 돌고 증권사 키를 받지 않습니다.
+
+**② Windows에서** 시작 메뉴의 PowerShell을 '관리자 권한으로 실행'하고 붙여넣습니다. WSL은 열린 창이 없으면 예약한 작업이 있어도 꺼지므로, 로그인할 때 WSL을 켜 두는 작업을 등록하고 PC의 절전을 끕니다.
+
+```powershell
+$run  = New-ScheduledTaskAction -Execute "powershell.exe" -Argument '-NoProfile -WindowStyle Hidden -Command "wsl.exe -d Ubuntu-24.04 --exec sleep infinity"'
+$when = @((New-ScheduledTaskTrigger -AtLogOn -User "$env:USERDOMAIN\$env:USERNAME"),
+          (New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Minutes 10) -RepetitionDuration (New-TimeSpan -Days 3650)))
+$how  = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([TimeSpan]::Zero)
+Register-ScheduledTask -TaskName "stockdash" -Action $run -Trigger $when -Settings $how -Force
+Start-ScheduledTask -TaskName "stockdash"
+powercfg /change standby-timeout-ac 0
+powercfg /change hibernate-timeout-ac 0
+```
+
+- 노트북이면 전원을 연결해 두고, 제어판의 전원 옵션에서 '덮개를 닫을 때'를 '아무 것도 안 함'으로 바꿉니다.
+- **PC가 다시 시작되면 한 번 로그인해야 이어집니다.** 화면 잠금은 괜찮습니다. 꺼져 있던 동안의 작업은 켜질 때 한 번씩 따라잡지만, 07:50의 예측 잠금과 장중에 보는 것은 되돌릴 수 없습니다.
+- 메모리는 16GB를 권합니다. WSL은 처음 설정으로 PC 메모리의 절반까지만 쓰고, 모델 실험에는 8GB가 필요합니다.
+- 확인: Ubuntu 창을 모두 닫고 1분 뒤 브라우저에서 `http://localhost:8000`이 열리면 됩니다. 다음 날 `stockdash status`로 결과를, `systemctl list-timers 'stockdash*'`로 다음 시각을 봅니다.
+- 새 코드를 받을 때: `git pull && pip install -e . && bash deploy/wsl.sh`
+- 그만둘 때: `bash deploy/wsl.sh off`, PowerShell에서 `Unregister-ScheduledTask -TaskName "stockdash"`.
+- ①은 Ubuntu 24.04의 systemd로 확인했습니다. **②와 실제 WSL에서는 돌려 보지 못했습니다.**
+
+### 그 밖의 명령
 
 ```bash
 stockdash status                 # 오늘 작업 결과와 확인할 것
