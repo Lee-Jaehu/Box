@@ -451,7 +451,7 @@ def test_demo_fills_only_an_empty_db(conn, settings, client, capsys):
     assert m["models"][0]["id"] == "v1.0-2027H1" and m["retrain_failed"] is None
     # 화면에 나가는 글은 모두 같은 문체다. 명령은 데이터 상태 화면에서만 준다 (docs/03 5절)
     one = [client.get("/api/factors/one", params={"id": h}).json() for h in ("SENS:SOX:반도체:0", "SENS:GOLD:게임:0", "PRED:frgn_5:전체 종목:5", "EVENT:RIGHTS:전체 종목:20")]
-    held, paths = [h["symbol"] for h in a["account"]["rows"]], ("sources", "brief", "pins", "positions", "market", "factors", "brain/movers", "us/chart?symbol=DEMOA")
+    held, paths = [h["symbol"] for h in a["account"]["rows"]], ("sources", "brief", "pins", "positions", "market", "factors", "brain/movers", "us/chart?symbol=DEMOA", "screen", "surge", "surge/study")
     per = [f"{p.format(x)}" for x in (*held, sig["rows"][0]["symbol"], "0D0060", "0D0050", "0D0070") for p in ("symbols/{}/chart", "symbols/{}/factors", "brain/{}")]
     pages = {p: client.get(f"/api/{p}") for p in (*paths, *per)}
     assert {r.status_code for r in pages.values()} == {200}
@@ -460,6 +460,11 @@ def test_demo_fills_only_an_empty_db(conn, settings, client, capsys):
         for text in words(d):
             assert not talky(text), (p, text)
             assert p == "sources" or "stockdash " not in text, (p, text)
+    lab, now = got["surge/study"], got["surge"]
+    assert now["stage"] == "pass" and all(r["alike"]["n"] == 100 for r in now["rows"]) and len(now["sums"]) == 3 and now["trades"]
+    risen = [r for r in now["rows"] if r["risen"]]       # 이미 오른 종목은 모델 후보에만 있고, 있으면 화면에서 가른다
+    assert risen and all(r["ret_1"] >= 0.05 and r["rules"] == ["model"] for r in risen)
+    assert len(lab["trials"]) == 4 and all(t["metrics"] for t in lab["trials"]) and lab["study"]["body"]["sure"] > 0
     with pytest.raises(RuntimeError, match="빈|새 DB"):
         demo.fill(conn, settings)
     with pytest.raises(RuntimeError, match="예시 자료"):

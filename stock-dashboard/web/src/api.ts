@@ -148,6 +148,34 @@ export type Matched = { as_of: string; conds: Cond[]; text: string[]; key: strin
   total: number; of: number; rows: { symbol: string; name: string; days: number; fresh: boolean; values: (number | string | null)[]; change: number | null }[] }
 export type Tested = { open: Period; h: number | null; tests: number; level: number; passed: boolean }
 
+/** 급등 관찰. 비율은 모두 0~1 */
+export type Alike = { n: number; up: number; up_usual: number; down: number; down_usual: number; net: number; all: number }
+export type SurgeRow = { symbol: string; name: string; change: number | null; rules: string[]; held: boolean; risen: boolean; days: number; ret_1: number | null; ret_20: number | null; rel_ret_20: number | null; value_surge: number | null
+  pos_20: number | null; band_low: number | null; atr_pct: number | null; alike: Alike | null; up?: number; down?: number | null; usual?: number; why?: [string, number][]; rest?: number }
+export type PaperTrade = { rule: string; as_of: string; symbol: string; name: string; state: '모의 매도' | '모의 보유' | '매수 대기' | '매수 불가' | '시가 이탈'; entered?: string; entry?: number; last?: string; exit?: number
+  net?: number; excess?: number; high?: number; low?: number }
+export type PaperSum = { n: number; open: number; skipped: number; net?: number; b?: number; se?: number | null; p?: number | null; win?: number; high?: number; low?: number }
+export type SurgeStage = 'none' | 'wait' | 'fail' | 'pass'
+export type SurgePage = { stage: SurgeStage; ready: boolean; cost: number; hold: number; gap: number; alike: number; goals: { [id: string]: string }; rules: { id: string; name: string; how: string }[]
+  as_of: string | null; since: string | null; rows: SurgeRow[]; scans: { rule: string; scanned: number; found: number; at: string }[]; trades: PaperTrade[]; sums: { [rule: string]: PaperSum }
+  target?: string; n?: number; upcoming?: boolean; names?: { [rule: string]: string }; days?: number; least?: number }
+export type Lit = { n: number; net?: number; b?: number; se?: number | null; p?: number | null; U5?: { rate: number; usual: number; p: number | null }; D5?: { rate: number; usual: number; p: number | null } }
+export type Part = 'open' | 'seal'
+export type Gap = { n: number; b: number | null; se: number | null; p: number }
+export type Trait = { id: string; name: string; flag: boolean; back: (Gap & { d: number; q: number })[]; fall: Gap; seal: Gap; found: boolean; sure: boolean; both: boolean; lead: number; signal?: { [p in Part]: Lit } }
+export type Rates = { all: { [id: string]: number | null }; rows: number; missed: number; years: { y: string; up: number; down: number }[]; regimes: { [id: string]: { up: number; down: number } }
+  groups: { name: string; n: number; up: number; down: number; usual: number; p: number | null }[] }
+export type ExitRow = { id: string; name: string; net: number; b: number; se: number | null; p: number | null; win: number; hold: number; bad: number; diff: number; diff_se: number | null; diff_p: number | null }
+export type SurgeStudy = { days: { [p in Part]: [string, string] }; cases: { [p in Part]: { up: number; down: number } }; tests: number; found: number; sure: number; traits: Trait[]; rates: { [p in Part]: Rates }
+  stack: { of: number; rows: ({ k: number } & { [p in Part]: Lit })[] } | null; after: { [p in Part]: { n: number; mean: number[]; low: number[]; high: number[]; kept: number; lost: number; day: number } | null }
+  exits: { [rule: string]: { [p in Part]: { n: number; skipped: number; rows: ExitRow[] } } } }
+export type Basket = { n: number; net?: number; b?: number; se?: number | null; p?: number | null; win?: number; high?: number; low?: number; fell?: number; lead?: number | null; mdd?: number; total?: number }
+export type SurgeTrial = { trial_no: number; target: 'U5' | 'D5'; kind: string; name: string; at: string; as_of: string | null; passed: boolean | null; used: boolean; valid: [string, string]
+  metrics: { days: number; usual: number; p5: number; p10: number; lift10: number; vol10: number; t: number; t_vol: number; recall10: number; ap: number; brier: number; brier_base: number; deciles: Decile[]
+    folds: { name: string; lift: number; days: number }[]; checks: (Check & { p?: number | null })[]; top5?: Basket; calm5?: Basket } | null }
+export type SurgeLab = { stage: SurgeStage; ready: boolean; goals: { [id: string]: string }; cost: number; trials: SurgeTrial[]
+  study: { as_of: string; seal_from: string; body: SurgeStudy; rules: { [id: string]: string }; basis: { back: number[]; peers: number; q: number; gap: number; flag: number; top: number; exit_level: number } } | null }
+
 export type Loaded<T> = { data: T | null; error: string | null; retry: () => void }
 
 /** 서버가 거절했을 때의 까닭. status로 무엇을 할지 고른다 */

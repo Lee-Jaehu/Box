@@ -169,6 +169,8 @@ svg .k{fill:var(--ink);font-weight:600}svg .inv{fill:var(--bg);stroke:none;font-
 .inf{display:grid;grid-template-columns:minmax(120px,190px) 1fr 44px;gap:14px;align-items:center;min-height:34px;font-size:14px;line-height:20px}.inf b{text-align:right;white-space:nowrap}
 .inf>span{display:flex;flex-wrap:wrap;gap:0 6px;align-items:center}.inf small{flex-basis:100%;font-size:13px;line-height:18px;color:var(--mut)}
 .why{grid-template-columns:minmax(110px,170px) 1fr 62px}.why.all{border-top:1px solid var(--line);margin-top:4px;padding-top:4px}.why.all b:first-child{text-align:left}
+.like{grid-template-columns:minmax(130px,1.1fr) 1fr minmax(104px,auto)}.like b small{font-weight:400;color:var(--mut)}.like+.like{border-top:1px solid var(--line)}
+.lag .cell{padding-inline:10px;text-align:center}.g2>.wide{grid-column:1/-1}
 .goal{display:grid;grid-template-columns:minmax(130px,170px) 1fr 74px 62px;gap:14px;align-items:center;min-height:40px;font-size:14px;line-height:20px}.goal b{text-align:right}
 
 /* 목록과 글 */
@@ -234,7 +236,7 @@ dialog{width:min(820px,calc(100vw - 32px));max-height:86vh;padding:0;border:0;bo
   .vt thead{display:none}.vt tr{display:grid;grid-template-columns:1fr auto 84px;align-items:baseline;padding:8px 0;border-bottom:1px solid var(--line)}.vt th,.vt td{padding:0 0 0 8px;border:0}.vt th:first-child{padding:0}.vt td:nth-child(-n+3){white-space:nowrap}.vt .dim{white-space:normal}.vt td:last-child{grid-column:1/-1;padding:0}
   .src li{grid-template-columns:1fr auto auto;gap:2px 12px}.src small{grid-column:1/-1}
   .cond th,.cond td{white-space:normal;padding-right:8px;font-size:13px;line-height:20px}.cond th{min-width:0}.cond td{min-width:52px}.cond td:last-child{padding-right:0}.res{gap:4px;white-space:nowrap}
-  .inf{grid-template-columns:minmax(96px,150px) 1fr 40px;gap:10px}.why{grid-template-columns:minmax(96px,130px) 1fr 58px}
+  .inf{grid-template-columns:minmax(96px,150px) 1fr 40px;gap:10px}.why{grid-template-columns:minmax(96px,130px) 1fr 58px}.like{grid-template-columns:1fr auto;padding:8px 0}.like .trk{grid-column:1/-1;order:3}.note.key{display:none}
   .goal{grid-template-columns:1fr auto auto;gap:4px 12px;padding:8px 0}.goal .trk{grid-column:1/-1;order:4}
   .conds fieldset{grid-template-columns:minmax(0,1fr) auto}.conds .icon{grid-row:1;grid-column:2}.conds .how,.conds .picks{grid-column:1/-1}.conds .how{flex-wrap:wrap;justify-content:space-between}.conds .val{min-width:0}.conds .val input{width:88px}.conds .seg button{padding:0 10px}
   .set{grid-template-columns:1fr;gap:6px}.set>*+b{margin-top:14px}dialog>div{padding:18px 16px}
