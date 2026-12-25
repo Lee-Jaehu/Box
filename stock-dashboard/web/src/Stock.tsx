@@ -7,6 +7,7 @@ import { Mood } from './Home'
 import { Pins } from './Pins'
 import { useSaved } from './saved'
 import { StockFactors } from './StockFactors'
+import { WhyCard } from './Live'
 import { Term } from './terms'
 import { Basis, Card, Kpi, Table, Tag } from './ui'
 import { kind, shares, usLink } from './Us'
@@ -64,6 +65,7 @@ function Detail({ c, days, state }: { c: StockChart; days: number; state: State 
       {ok && <p className="note">{c.range52 && `${c.range52.days >= 240 ? '1년' : `${c.range52.days}거래일`} 가격 범위 ${won(c.range52.low)}~${won(c.range52.high)}원. `}{c.value20 !== null && `하루 평균 거래대금 ${eok(c.value20)} (최근 20거래일).`}</p>}
     </section>
 
+    <WhyCard symbol={c.symbol} />
     <Trend c={c} days={days} today={today} money={WON}>액면분할과 증자가 있으면 앞의 가격을 지금 기준으로 맞춰서 그려요. 그래서 그때 보던 가격과 다를 수 있어요.</Trend>
     {f.status !== 'NONE' && <div className="g2"><Past f={f} />{ok && <Reasons f={f} />}</div>}
     <StockFactors symbol={c.symbol} />
@@ -156,7 +158,7 @@ function Events({ c, days }: { c: StockChart; days: number }) {
 }
 
 /** 이름, 코드, 줄임말(삼전)로 종목 찾기 */
-function Search({ name }: { name: string }) {
+export function Search({ name, to = f => (f.us ? usLink(f.symbol) : `#/stock/${f.symbol}`) }: { name: string; to?: (f: Found) => string }) {
   const id = useId()
   const [text, setText] = useState(''), [open, setOpen] = useState(false), [found, setFound] = useState<Found[]>([]), [at, setAt] = useState(0)
   const [failed, setFailed] = useState(false)
@@ -170,7 +172,7 @@ function Search({ name }: { name: string }) {
     }, 150)
     return () => { stop.abort(); window.clearTimeout(t) }
   }, [text, open])
-  const go = (f: Found | undefined) => { if (f) { location.hash = f.us ? usLink(f.symbol) : `#/stock/${f.symbol}`; setFound([]); setText(''); setOpen(false); (document.activeElement as HTMLElement | null)?.blur() } }
+  const go = (f: Found | undefined) => { if (f) { location.hash = to(f); setFound([]); setText(''); setOpen(false); (document.activeElement as HTMLElement | null)?.blur() } }
   return <div className="search">
     <label htmlFor={id}>종목 찾기</label>
     <input id={id} role="combobox" aria-expanded={open} aria-controls={`${id}l`} aria-activedescendant={open && found[at] ? `${id}${at}` : undefined}

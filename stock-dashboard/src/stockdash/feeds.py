@@ -1,4 +1,4 @@
-"""분석엔진이 쌓는 자료의 조회: 종목별 수급 네 가지, 추정 실적, ETF 주수, 뉴스 제목, 시장 전체 값."""
+"""분석엔진이 쌓는 자료의 조회: 종목별 수급 네 가지, 추정 실적, ETF 주수, 뉴스 제목, 시장 전체 값, 장중 업종 지수와 환율."""
 
 import json
 import tomllib
@@ -9,7 +9,7 @@ from datetime import date, datetime, timedelta
 
 from .config import KST, ROOT
 from .http import ApiError, Http, check_status
-from .kis import Kis
+from .kis import INDEX_CODES, Kis, signed
 from .parse import to_date, to_int, to_num, ymd
 
 Q = "/uapi/domestic-stock/v1/quotations/"
@@ -258,3 +258,49 @@ class Treasury:
                 out += [_macro(s.id, s.name, "TREASURY", to_date(v.get("NEW_DATE")), v.get(s.code))
                         for s in series if s.kind == kind]
         return [r for r in out if r]
+
+
+# ───────────── 4. 장중 값 ─────────────
+def sectors(kis: Kis, market: str) -> dict[str, float]:
+    """한 시장의 종합 지수와 업종 지수가 전일 종가에서 움직인 비율. 코드는 종목 파일의 업종 코드와 같은 네 자리다."""
+    body, _ = kis.call(Q + "inquire-index-category-price", "FHPUP02140000", {
+        "FID_COND_MRKT_DIV_CODE": "U", "FID_INPUT_ISCD": INDEX_CODES[market], "FID_COND_SCR_DIV_CODE": "20214",
+        "FID_MRKT_CLS_CODE": "K" if market == "KOSPI" else "Q", "FID_BLNG_CLS_CODE": "0"})
+    out = {}
+    for r in [{**(body.get("output1") or {}), "bstp_cls_code": INDEX_CODES[market]}, *(body.get("output2") or [])]:
+        code, now = (r.get("bstp_cls_code") or "").strip(), to_num(r.get("bstp_nmix_prpr"))
+        diff = signed(r.get("bstp_nmix_prdy_vrss"), r.get("prdy_vrss_sign"))
+        if code and now and diff is not None and now > diff:
+            out.setdefault(code.zfill(4), float(now / (now - diff) - 1))
+    if INDEX_CODES[market] not in out or len(out) < 2:
+        raise ApiError("EMPTY", f"{market} 업종 지수가 비었습니다")
+    if odd := [c for c, v in out.items() if abs(v) > 0.31]:
+        raise ApiError("ODD", f"업종 지수의 움직임이 가격 제한폭을 넘습니다: {', '.join(odd[:5])}")
+    return out
+
+
+def fx_now(kis: Kis, s: Series) -> float:
+    """환율의 지금 값"""
+    body, _ = kis.call("/uapi/overseas-price/v1/quotations/inquire-time-indexchartprice", "FHKST03030200", {
+        "FID_COND_MRKT_DIV_CODE": s.kind, "FID_INPUT_ISCD": s.code, "FID_HOUR_CLS_CODE": "0", "FID_PW_DATA_INCU_YN": "N"})
+    now = to_num((body.get("output1") or {}).get("ovrs_nmix_prpr"))
+    if not now:
+        raise ApiError("EMPTY", f"{s.name}의 지금 값이 비었습니다")
+    return float(now)
+
+
+def minute_bars(kis: Kis, symbol: str, day: date, close: datetime) -> dict[datetime, float]:
+    """지난 거래일의 1분 봉 종가. 한 번에 120건까지, 마감부터 거슬러 온다."""
+    found: dict[datetime, float] = {}
+    at = close
+    for _ in range(8):
+        body, _ = kis.call(Q + "inquire-time-dailychartprice", "FHKST03010230", {
+            "FID_COND_MRKT_DIV_CODE": "J", "FID_INPUT_ISCD": symbol, "FID_INPUT_HOUR_1": f"{at.astimezone(KST):%H%M%S}",
+            "FID_INPUT_DATE_1": ymd(day), "FID_PW_DATA_INCU_YN": "Y", "FID_FAKE_TICK_INCU_YN": ""})
+        page = {datetime.strptime(r["stck_bsop_date"] + r["stck_cntg_hour"], "%Y%m%d%H%M%S").replace(tzinfo=KST): float(p)
+                for r in body.get("output2") or [] if to_date(r.get("stck_bsop_date")) == day and (p := to_num(r.get("stck_prpr")))}
+        if not (fresh := page.keys() - found.keys()):
+            break
+        found |= page
+        at = min(fresh) - timedelta(minutes=1)
+    return found

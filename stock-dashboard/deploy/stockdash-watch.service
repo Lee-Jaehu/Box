@@ -1,4 +1,4 @@
-# 장중 잔고와 현재가를 받아 DB에 적는다. 늘 켜 둔다
+# 장중 잔고와 현재가를 받아 DB에 적고, 1분마다 움직임을 나눈다. 늘 켜 둔다
 [Unit]
 Description=stockdash watch
 After=network-online.target postgresql.service
@@ -16,6 +16,8 @@ RestartSec=30
 LoadCredential=KIS_APP_KEY:/etc/stockdash/KIS_APP_KEY
 LoadCredential=KIS_APP_SECRET:/etc/stockdash/KIS_APP_SECRET
 LoadCredential=KIS_ACCOUNT:/etc/stockdash/KIS_ACCOUNT
+# 장중 새 공시를 1분마다 확인한다
+LoadCredential=DART_KEY:/etc/stockdash/DART_KEY
 
 NoNewPrivileges=yes
 ProtectSystem=strict

@@ -187,6 +187,8 @@ def _why_not(conn, symbol: str, last: date) -> str:
 
 def _past(conn, version: str, symbol: str, closes: dict[date, float]) -> list[dict]:
     """5거래일째 종가를 예측한 범위와 실제"""
+    if not closes:
+        return []
     out = []
     for r in conn.execute(
             "SELECT f.trade_date, r.last_day, f.q10::float8, f.q90::float8 FROM price_range_forecast f JOIN prediction_run r "

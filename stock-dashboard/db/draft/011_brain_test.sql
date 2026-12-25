@@ -1,8 +1,8 @@
 -- 분석엔진 초안의 '막아야 하는 일'이 DB에서 실제로 막히는지 확인한다. stock-dashboard 폴더에서 실행한다.
--- psql -v ON_ERROR_STOP=1 -f db/schema.sql -f db/002_screens.sql -f db/004_observe.sql -f db/008_factors.sql -f db/009_brief.sql -f db/draft/010_brain_test.sql
+-- psql -v ON_ERROR_STOP=1 -f db/schema.sql -f db/002_screens.sql -f db/004_observe.sql -f db/008_factors.sql -f db/009_brief.sql -f db/010_moves.sql -f db/draft/011_brain_test.sql
 \set QUIET on
 CREATE ROLE stockdash_agent;
-\ir 010_brain.sql
+\ir 011_brain.sql
 CREATE FUNCTION pg_temp.must_fail(label text, q text) RETURNS text LANGUAGE plpgsql AS $$
 BEGIN
   BEGIN EXECUTE q; EXCEPTION WHEN OTHERS THEN RETURN '통과  ' || label || '  [' || left(SQLERRM, 70) || ']'; END;
@@ -74,13 +74,15 @@ INSERT INTO event (type,source,certainty,source_ref,title,quote,known_at) VALUES
 SELECT pg_temp.must_fail('기사만 보고 확정이라고 적기', $$INSERT INTO event (type,source,certainty,source_ref,title,known_at) VALUES ('x','뉴스','확정','n2','제목',now())$$);
 SELECT pg_temp.must_fail('제목에 없는 말을 따온 것처럼 적기', $$INSERT INTO event (type,source,certainty,source_ref,title,quote,known_at) VALUES ('x','뉴스','보도','n3','가상종목 A 신제품','사상 최대 실적',now())$$);
 
-SELECT pg_temp.must_fail('더해도 실제 움직임이 안 되는 분해', $$INSERT INTO move (symbol,at,total,market,sector,rest,z,threshold) VALUES ('A',now(),.0612,.008,.009,.03,3.8,3.5)$$);
-INSERT INTO move (symbol,at,total,market,sector,rest,z,threshold) VALUES ('A','2027-01-14 11:24+09',.0612,.008,.009,.0442,3.8,3.5);
+SELECT pg_temp.must_fail('더해도 실제 움직임이 안 되는 분해', $$INSERT INTO move (symbol,at,total,market,sector,factors,factor_sum,rest,z,sd,threshold) VALUES ('A',now(),.0612,.008,.009,'{}',0,.03,3.8,.02,3.5)$$);
+INSERT INTO move (symbol,at,total,market,sector,factors,factor_sum,rest,z,sd,threshold) VALUES ('A','2027-01-14 11:24+09',.0612,.008,.009,'{}',0,.0442,3.8,.02,3.5);
+INSERT INTO move_fact (move_id,no,kind,ref,symbol,text,url,place,known_at,before) VALUES ((SELECT id FROM move),1,'공시','20270114000123','A','단일판매ㆍ공급계약체결','https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20270114000123','전자공시','2027-01-14 11:21+09',true), ((SELECT id FROM move),2,'뉴스','n1','A','가상종목 A, 공급계약',null,'가상통신','2027-01-14 11:29+09',false);
 INSERT INTO explanation (move_id,run_id,verdict) SELECT m.id, 1, v FROM move m, unnest(ARRAY['찾음','못 찾음']) WITH ORDINALITY x(v, o) ORDER BY o;
-INSERT INTO claim (explanation_id,seq,text,role,event_id) VALUES (1,1,'4,120억 원 공급계약을 공시했어요',  '이유',1), (1,2,'8분 뒤 같은 내용이 보도됐어요','뒤에 나온 보도',2);
-SELECT pg_temp.must_fail('근거 없는 문장', $$INSERT INTO claim (explanation_id,seq,text,role) VALUES (1,3,'큰손이 샀어요','이유')$$);
-SELECT pg_temp.must_fail('움직임보다 늦은 기사를 이유로', $$INSERT INTO claim (explanation_id,seq,text,role,event_id) VALUES (1,3,'보도가 나왔어요','이유',2)$$);
-SELECT pg_temp.must_fail('못 찾았는데 이유 적기', $$INSERT INTO claim (explanation_id,seq,text,role,event_id) VALUES (2,1,'계약 때문이에요','이유',1)$$);
+INSERT INTO claim (explanation_id,seq,text,role,nos) VALUES (1,1,'공급계약을 공시했어요','이유','{1}'), (1,2,'5분 뒤 같은 내용이 보도됐어요','뒤에 나온 보도','{2}');
+SELECT pg_temp.must_fail('근거 없는 문장', $$INSERT INTO claim (explanation_id,seq,text,role,nos) VALUES (1,3,'큰손이 샀어요','이유','{}')$$);
+SELECT pg_temp.must_fail('보여준 적 없는 근거', $$INSERT INTO claim (explanation_id,seq,text,role,nos) VALUES (1,3,'큰손이 샀어요','이유','{7}')$$);
+SELECT pg_temp.must_fail('움직임보다 늦은 기사를 이유로', $$INSERT INTO claim (explanation_id,seq,text,role,nos) VALUES (1,3,'보도가 나왔어요','이유','{2}')$$);
+SELECT pg_temp.must_fail('못 찾았는데 이유 적기', $$INSERT INTO claim (explanation_id,seq,text,role,nos) VALUES (2,1,'계약 때문이에요','이유','{1}')$$);
 SELECT pg_temp.must_fail('틀릴 조건 없는 내 생각', $$INSERT INTO thesis (symbol,why,wrong_if) VALUES ('A','좋아 보여서','')$$);
 
 INSERT INTO strategy_version VALUES ('v1.2','{}','h1');

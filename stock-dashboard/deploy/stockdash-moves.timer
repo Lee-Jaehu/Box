@@ -1,0 +1,11 @@
+[Unit]
+Description=stockdash moves
+
+# 저녁 시세(20:30)와 수급(21:10, 21:50)이 끝난 뒤. 업종 지수 종가와 하루의 길을 받아 다음 날 움직임을 나눌 준비를 한다
+[Timer]
+OnCalendar=*-*-* 22:05:00 Asia/Seoul
+Unit=stockdash@moves.service
+Persistent=true
+
+[Install]
+WantedBy=timers.target

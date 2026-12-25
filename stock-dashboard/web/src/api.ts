@@ -116,6 +116,21 @@ export type StockFactors = { status: 'NONE' | 'OUT' | 'OK'; as_of: string | null
   drivers: { id: string; name: string; step: number; diff: boolean; effect: number; err: number; via_market: number; own: number; mark: Mark; hypo: string | null }[]
   events: { d: string; name: string; id: string; n: number; passed: boolean; day: number | null; after: { b: number; se: number } }[] }
 
+/** 움직인 이유의 상태. 뒤의 다섯은 보여줄 답이 없다 */
+export type MoveState = '찾음' | '짐작' | '못 찾음' | '찾는 중' | '꺼짐' | '버림' | '한도' | '실패'
+export type MoveSource = { no: number; kind: string; text: string; url: string | null; place: string; known_at: string; before: boolean; own: boolean }
+export type MoveClaim = { text: string; role: '이유' | '뒤에 나온 보도' | '배경'; quote: string; sources: MoveSource[] }
+export type Moment = { id: number; at: string; total: number; rest: number; z: number; state: MoveState; told_at: string | null; unknown: string; missing: string[]; claims: MoveClaim[] }
+/** 마지막으로 나눈 1분. why가 있으면 나누지 못한 까닭이고 나머지 값은 비어 있다 */
+export type Divided = { at: string; late: boolean; total: number; why: string | null; index: string; index_move: number | null; sector_move: number | null; market: number | null; sector: number | null
+  parts: { id: string; name: string; diff: boolean; move: number; effect: number }[]; rest: number | null; z: number | null; usual: number | null; missing: string[] }
+export type LiveStock = { symbol: string; name: string; now: string; session: boolean; day: string | null; today: boolean; group: string | null; open?: string; close?: string
+  line: [number, number, number | null][]; last: Divided | null; moves: Moment[]; threshold: number; alive: boolean; cost: { used: number; limit: number }; heard: { filings: string | null; news: string | null }
+  news: { kind: string; text: string; url: string | null; place: string; known_at: string; plain: string | null }[]; after: StockFactors['events']
+  price: { price: number; diff: number; change: number; at: string; late: boolean } | null; forecast: { status: string; date: string | null; prob: number | null; base: number | null; why: string | null } }
+export type Movers = { day: string; at: string | null; late: boolean; threshold: number; watching: number; crossed: number; undivided: number
+  rows: { symbol: string; name: string; total: number; rest: number | null; z: number | null; why: string | null; move: { at: string; z: number; state: MoveState; text: string | null } | null }[] }
+
 export type Loaded<T> = { data: T | null; error: string | null; path: string | null }
 
 /** 서버가 거절했을 때의 까닭. status로 무엇을 할지 고른다 */

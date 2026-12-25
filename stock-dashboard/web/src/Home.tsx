@@ -1,6 +1,7 @@
 import type { Market, State, Summary } from './api'
 import { BriefCard } from './Brief'
 import { HoldingBars, WeeklyChart } from './charts'
+import { MoversCard } from './Live'
 import { md, mdk, pct, signed, tone, won } from './format'
 import { nowTag } from './Signals'
 import { Term } from './terms'
@@ -28,6 +29,7 @@ export function Home({ data, state }: { data: Summary; state: State }) {
   const last = p.equity.at(-1)
   return <>
     <BriefCard />
+    <MoversCard />
     <section className="card"><div className="chips">
       <b><Term id="kook" /> 분위기</b>
       {m.as_of ? <>

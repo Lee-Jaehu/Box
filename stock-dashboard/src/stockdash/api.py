@@ -18,6 +18,7 @@ from pydantic import BaseModel
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from . import brief, db, forecast_view, health, model_view, pins, scorecard, us, views
+from .brain import live
 from .brain import view as factor_view
 from .config import KST, ROOT, Settings
 from .costs import load_costs
@@ -152,6 +153,17 @@ def create_app(settings: Settings, connect=None, dist=DIST) -> FastAPI:
         if not re.fullmatch(SYMBOL, symbol):
             raise HTTPException(404, "그런 종목이 없어요")
         return factor_view.stock(c, symbol)
+
+    @app.get("/api/brain/movers")
+    def movers(c: Conn):
+        return live.movers(c, clock(c)[0])
+
+    @app.get("/api/brain/{symbol}")
+    def why_moving(c: Conn, symbol: str):
+        if not re.fullmatch(SYMBOL, symbol) or (out := live.stock(c, clock(c)[0], symbol)) is None:
+            raise HTTPException(404, "그런 종목이 없어요")
+        c.execute(TOUCH, (symbol,))           # 화면에서 보는 동안에는 이 종목도 1분마다 나눈다
+        return out
 
     @app.get("/api/factors")
     def factors(c: Conn):

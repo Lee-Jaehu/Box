@@ -368,7 +368,7 @@ def stock(conn, symbol: str) -> dict:
     if r is None:
         return out | {"status": "OUT" if conn.execute("SELECT 1 FROM factor_run LIMIT 1").fetchone() else "NONE"}
     return out | {"status": "OK", "as_of": r["as_of"], "group": r["grp"], "market": {"beta": num(r["market"], 3)}, "day": _day(conn, symbol, r),
-                  "events": _after(conn, symbol), "drivers": sensitivity(conn, r)}
+                  "events": after(conn, symbol), "drivers": sensitivity(conn, r)}
 
 
 def sensitivity(conn, r: dict) -> list[dict]:
@@ -452,7 +452,7 @@ def moves(conn, day: date) -> dict[str, float | None]:
     return out
 
 
-def _after(conn, symbol: str) -> list[dict]:
+def after(conn, symbol: str) -> list[dict]:
     """최근 40거래일의 공시와, 같은 공시 뒤에 다른 종목들이 평균으로 움직인 크기"""
     rows = conn.execute(ROWS.format(more="NULL AS x") + "WHERE h.kind = 'EVENT' AND h.horizon IN (0, %s) AND h.cond IS NULL", (AFTER,)).fetchall()
     known, first = ({x["driver"]: x for x in rows if x["horizon"] == h} for h in (AFTER, 0))

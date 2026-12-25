@@ -5,6 +5,9 @@ import { Basis, Card } from './ui'
 
 const UP = '#C92A34', DOWN = '#1561C9'
 
+/** 요소가 움직인 폭. 금리는 %p로 적는다 */
+export const moved = (p: { move: number; diff: boolean }) => (p.diff ? pct(p.move / 100).replace('%', '%p') : pct(p.move))
+
 /** S7 6번: 마지막 거래일의 움직임을 나누고, 확인된 요소가 이 종목을 얼마나 움직이는지 */
 export function StockFactors({ symbol }: { symbol: string }) {
   const { data: d, error } = usePoll<Data>(`/api/symbols/${symbol}/factors`, 300)
@@ -13,14 +16,20 @@ export function StockFactors({ symbol }: { symbol: string }) {
   return <>{old}<div className="g2">{d.day && <Split d={d} day={d.day} />}<Sensitive d={d} /></div></>
 }
 
+/** 더하면 실제 움직임이 되는 몫들. 가운데가 0이다 */
+export function Parts({ rows, total }: { rows: { name: string; sub: string; v: number }[]; total?: number }) {
+  const lim = Math.max(0.001, ...rows.map(r => Math.abs(r.v)))
+  return <div>{rows.map(r => <div className="inf why" key={r.name}><span>{r.name}{r.sub && <small>{r.sub}</small>}</span>
+    <div className="trk"><i style={{ left: `${r.v >= 0 ? 50 : 50 - Math.abs(r.v) / lim * 50}%`, width: `${Math.abs(r.v) / lim * 50}%`, background: r.v >= 0 ? UP : DOWN }} /><u className="mid" /></div><b>{pct(r.v)}</b></div>)}
+    {total !== undefined && <div className="inf why all"><b>더하면</b><span /><b>{pct(total)}</b></div>}</div>
+}
+
 function Split({ d, day }: { d: Data; day: NonNullable<Data['day']> }) {
   const rows = [{ name: '시장', sub: `${day.market.name} ${pct(day.market.move)}`, v: day.market.effect },
-    ...day.parts.map(p => ({ name: p.name, sub: p.diff ? `${p.move > 0 ? '+' : p.move < 0 ? '−' : ''}${Math.abs(p.move).toFixed(2)}%p` : pct(p.move), v: p.effect })),
+    ...day.parts.map(p => ({ name: p.name, sub: moved(p), v: p.effect })),
     ...(day.group === null ? [] : [{ name: '같은 업종', sub: d.group!, v: day.group }]), { name: '모델이 설명하지 못한 부분', sub: day.group === null ? '업종 몫 포함' : '', v: day.rest }]
-  const lim = Math.max(0.001, ...rows.map(r => Math.abs(r.v)))
   return <Card title={`${mdk(day.d)} 움직임 나누기`} sub={`모두 더하면 ${pct(day.ret)}`} right={<Basis kind="est" />}>
-    <div>{rows.map(r => <div className="inf why" key={r.name}><span>{r.name}{r.sub && <small>{r.sub}</small>}</span>
-      <div className="trk"><i style={{ left: `${r.v >= 0 ? 50 : 50 - Math.abs(r.v) / lim * 50}%`, width: `${Math.abs(r.v) / lim * 50}%`, background: r.v >= 0 ? UP : DOWN }} /><u className="mid" /></div><b>{pct(r.v)}</b></div>)}</div>
+    <Parts rows={rows} />
     {day.odd && <p className="warnbar">모델이 설명하지 못한 부분이 평소의 두 배를 넘어요. 공시나 뉴스를 확인해 보세요.</p>}
     <p className="note">평소 모델이 설명하지 못한 부분은 하루 {(day.usual * 100).toFixed(1)}% 안팎이에요. 확인된 관계의 크기대로 나눈 값이고, 움직인 원인이라는 뜻은 아니에요.{day.missing.length > 0 && ` ${day.missing.join(', ')}${josa(day.missing[day.missing.length - 1]!, '은', '는')} 아직 발표 전이라 모델이 설명하지 못한 부분에 들어 있어요.`}</p>
   </Card>

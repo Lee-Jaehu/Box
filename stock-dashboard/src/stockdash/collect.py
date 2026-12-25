@@ -203,6 +203,21 @@ def collect_news(c: Collector) -> bool:
     return c.run("news", c.today, lambda: news(c))
 
 
+def new_filings(c: Collector) -> int:
+    """오늘 새로 올라온 공시. 목록에 시각이 없어 우리가 받은 시각을 알려진 시각으로 적는다."""
+    known = {r["rcept_no"] for r in c.conn.execute("SELECT rcept_no FROM disclosure WHERE rcept_dt = %s", (c.today,))}
+    rows, at = c.dart.fresh(c.today, known), c.now()
+    after = cal.next_open(c.conn, c.today)
+    n = db.save_disclosures(c.conn, [{**r, "usable_from": after} for r in rows if r["rcept_dt"] == c.today], at)
+    heard(c, "filings")
+    return n
+
+
+def heard(c: Collector, what: str) -> None:
+    """공시(filings)와 뉴스(news)를 마지막으로 확인한 시각. 새것이 없어도 적는다."""
+    c.conn.execute("INSERT INTO app_meta VALUES (%s, %s) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value", (f"heard_{what}", c.now().isoformat()))
+
+
 def news(c: Collector) -> dict:
     """지난번에 받은 곳까지 거슬러 간다. 다 받은 뒤 한꺼번에 저장해, 중간에 끊겨도 구멍이 생기지 않게 한다."""
     last = c.conn.execute("SELECT max(at) AS at FROM news_title WHERE at <= %s", (c.now(),)).fetchone()["at"]
@@ -225,6 +240,7 @@ def news(c: Collector) -> dict:
         cur.executemany("INSERT INTO news_title (srno, at, title, provider, source, symbols) VALUES "
                         "(%(srno)s, %(at)s, %(title)s, %(provider)s, %(source)s, %(symbols)s) ON CONFLICT DO NOTHING", rows)
         saved = cur.rowcount if rows else 0
+    heard(c, "news")
     until = min(at for _, at in found)
     if last is None or until <= last:   # 지난번 마지막 제목까지 다시 만났으면 사이에 빠진 것이 없다
         return {"saved": saved, "gap": None}

@@ -2,11 +2,11 @@
 
 import json
 from dataclasses import replace
-from datetime import date, timedelta
+from datetime import date, datetime, time, timedelta
 from pathlib import Path
 
 from . import account, cal, feeds, us
-from .config import DATA_GO_PRICE_URLS, ConfigError, load_hours, redact
+from .config import DATA_GO_PRICE_URLS, KST, ConfigError, load_hours, redact
 from .dart import Dart
 from .data_go import DataGo
 from .http import ApiError, NotReady
@@ -98,6 +98,14 @@ def run(settings, conn, today: date, http_kw: dict | None = None, out=print) -> 
             if s.source == "kis" and not check(f"한투 {s.name}", lambda s=s: _some(
                     feeds.overseas_daily(kis, s, today - timedelta(days=14), today))):
                 _candidates(kis, settings, s, today, kw, out)
+        # 장중에 1분마다 쓰는 값. 칸 이름을 공식 문서로 확인하지 못해 여기서 처음 확인한다
+        for market in ("KOSPI", "KOSDAQ"):
+            check(f"한투 업종 지수 {market}", lambda market=market: _sectors(kis, conn, market))
+        for s in feeds.load_series():
+            if s.id in ("USDKRW", "USDJPY"):
+                check(f"한투 지금 {s.name}", lambda s=s: {"now": feeds.fx_now(kis, s)})
+        check("한투 지난 분봉", lambda: _minutes(kis, conn, recent))
+        check("한투 업종 일봉", lambda: _some(kis.index_bars("0013", recent - timedelta(days=10), today)))
     us_rates = [s for s in feeds.load_series() if s.source == "treasury"]
     check("미국 재무부 금리", lambda: _some(feeds.Treasury(**kw).rates(us_rates, f"{recent:%Y%m}")))
     out(f"\n받은 응답: {folder}")
@@ -131,6 +139,23 @@ def _flow(kis: Kis, kind: str, today: date) -> dict:
     """한 번에 며칠이 오는지와 마지막 날짜. 되받기에 걸리는 시간과 늦게 올라오는 정도를 알 수 있다."""
     rows = _some_all(feeds.flow(kis, kind, "005930", today))
     return {"days": len(rows), "last": rows[0], "first": rows[-1]}
+
+
+def _sectors(kis: Kis, conn, market: str) -> dict:
+    """종목 파일의 업종 코드와 업종 지수의 코드가 같은지 함께 본다."""
+    got = feeds.sectors(kis, market)
+    want = {r["sector"] for r in conn.execute("SELECT DISTINCT sector FROM security_master WHERE market = %s AND sector IS NOT NULL", (market,))}
+    if want and len(want & got.keys()) < len(want) / 2:
+        raise ApiError("CODES", f"종목 파일의 업종 코드 {len(want)}개 중 {len(want & got.keys())}개만 업종 지수에 있습니다")
+    return {"indexes": len(got), "missing": sorted(want - got.keys()), "values": got}
+
+
+def _minutes(kis: Kis, conn, day: date) -> dict:
+    row = conn.execute("SELECT close_at FROM trading_calendar WHERE trade_date = %s AND is_open", (day,)).fetchone()
+    bars = feeds.minute_bars(kis, "005930", day, row["close_at"] if row else datetime.combine(day, time(15, 30), KST))
+    if len(bars) < 30:
+        raise ApiError("EMPTY", f"{day}의 분봉이 {len(bars)}개뿐입니다")
+    return {"count": len(bars), "first": min(bars), "last": max(bars)}
 
 
 def _news(kis: Kis) -> dict:

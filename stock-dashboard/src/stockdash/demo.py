@@ -1,4 +1,4 @@
-"""키가 없어도 화면을 볼 수 있게 가짜 자료로 DB를 채운다. 빈 DB에만 넣고, 시각은 2027-02-25 09:12로 고정한다."""
+"""키가 없어도 화면을 볼 수 있게 가짜 자료로 DB를 채운다. 빈 DB에만 넣고, 시각은 2027-02-25 11:27로 고정한다."""
 
 import math
 import random
@@ -11,7 +11,7 @@ from .config import KST, Settings, load_hours
 from .jobs import Collector, breadth_of
 from .watch import save_quotes
 
-NOW = datetime(2027, 2, 25, 9, 12, tzinfo=KST)
+NOW = datetime(2027, 2, 25, 11, 27, 4, tzinfo=KST)
 TODAY = NOW.date()
 START = date(2025, 10, 1)
 CLOSED = {date(2025, 10, 3), date(2025, 10, 6), date(2025, 10, 7), date(2025, 10, 8), date(2025, 10, 9),
@@ -116,14 +116,15 @@ def fill(conn, settings: Settings) -> None:
             db.save_disclosures(conn, [{"rcept_no": f"{day:%Y%m%d}{n:06}", "symbol": code(i), "corp_code": f"{i:08}",
                                         "report_nm": title, "rcept_dt": day, "usable_from": cal.next_open(conn, day)}])
         conn.cursor().executemany("INSERT INTO job_run (job, run_date, status, started_at, finished_at, detail) VALUES (%s, %s, 'OK', %s, %s, %s)", [
-            ("disclosures", TODAY, NOW - timedelta(minutes=100), NOW - timedelta(minutes=99), Jsonb({})),
-            ("compare", days[-2], NOW - timedelta(hours=19), NOW - timedelta(hours=19), Jsonb({"both": len(master), "diff": []}))])
+            ("disclosures", TODAY, NOW.replace(hour=7, minute=31), NOW.replace(hour=7, minute=32), Jsonb({})),
+            ("compare", days[-2], NOW - timedelta(hours=22), NOW - timedelta(hours=22), Jsonb({"both": len(master), "diff": []}))])
         _account(conn, rng, days)
         _us(conn, random.Random(11))
         _model(conn)
         _forecasts(conn, settings, [d for d in days if d.year == 2027] + [TODAY])
         _factors(conn, days, [m["symbol"] for m in master])
         _morning(conn, days)
+        _moves(conn, settings, days[-1])
         for d in days[-60:]:
             db.save_breadth(conn, d, breadth_of(conn, d, days))
 
@@ -429,6 +430,87 @@ def _morning(conn, days: list[date]) -> None:
     who = conn.execute("INSERT INTO agent_run (kind, tier, prompt_version, reserved_usd, cost_usd, ended_at, status, detail) "
                        "VALUES ('요약', '분석', '예시', 0.01, 0, now(), '끝', '{}') RETURNING id").fetchone()["id"]
     conn.execute("INSERT INTO brief_note (day, version, agent_run_id, body, at) VALUES (%s,%s,%s,%s,%s)", (TODAY, b["version"], who, Jsonb(body), t("08:22")))
+
+
+# 오늘 장중에 나눈 것처럼 보일 종목: 업종 코드, 시장 민감도, 업종 민감도, 하루 고유 변동
+MOVED = {4: ("0021", 0.9, 0.7, 0.014), 2: ("0021", 0.7, 0.9, 0.013), 3: ("1012", 1.1, 0.8, 0.016), 6: ("1012", 1.2, 0.6, 0.015), 5: ("0021", 0.8, 1.0, 0.011)}
+JUMP = {6: ("11:22", 0.047, 0.0612), 5: ("10:38", -0.036, -0.0287)}      # 갑자기 움직인 시각과 폭, 지금까지 움직인 폭
+
+
+def _moves(conn, settings: Settings, last: date) -> None:
+    """S9와 S1 '눈에 띄는 움직임'용. 1분마다의 가격은 지어내지만, 나누고 문턱을 넘었는지 보고 답을 검사하는 일은 진짜 코드가 한다."""
+    from .brain import split, why
+    day, rng = cal.get(conn, TODAY), random.Random(3)
+    t = lambda hhmm, s=0: datetime.combine(TODAY, time.fromisoformat(hhmm), KST) + timedelta(seconds=s)
+    minutes = [day["open_at"] + timedelta(minutes=i) for i in range(1, int((NOW - day["open_at"]).total_seconds() // 60) + 1)]
+
+    def walk(end, vol):                            # 0에서 시작해 end에서 끝나는 흔들리는 길
+        v = [0.0]
+        for _ in minutes:
+            v.append(v[-1] + rng.gauss(0, vol))
+        return [x + (end - v[-1]) * i / len(minutes) for i, x in enumerate(v)][1:]
+
+    def filed(i, title, n, at):
+        conn.execute("INSERT INTO disclosure (rcept_no, symbol, corp_code, report_nm, rcept_dt, usable_from, received_at) VALUES (%s,%s,%s,%s,%s,%s,%s)",
+                     (f"{TODAY:%Y%m%d}{n:06}", code(i), f"{i:08}", title, TODAY, cal.next_open(conn, TODAY), at))
+
+    filed(6, "주요사항보고서(자기주식취득결정)", 906, t("11:21", 40))
+    for n, (hhmm, title, who) in enumerate([("10:05", "가상업종 오전 거래 흐름", [6, 3]), ("11:25", "가상종목 F, 자사주 1200억 원 매입", [6]), ("11:26", "가상종목 F 자사주 매입 결정", [6])]):
+        conn.execute("INSERT INTO news_title (srno, at, title, provider, source, symbols, received_at) VALUES (%s,%s,%s,'가상통신','예시',%s,%s)",
+                     (f"예시장중{n}", t(hhmm, 30), title, [code(i) for i in who], t(hhmm, 50)))
+
+    index, sector = {"KOSPI": walk(0.0062, 0.0003), "KOSDAQ": walk(0.0048, 0.0004)}, {"0021": walk(0.0091, 0.0004), "1012": walk(0.0117, 0.0005)}
+    share = [round(0.22 + 0.78 * (i / 78) ** 0.7, 6) for i in range(79)]
+    conn.execute("INSERT INTO move_shape (as_of, share, rows, days) VALUES (%s, %s, 1800, 60)", (last, share))
+    for n, d in enumerate(cal.open_days(conn, last - timedelta(days=40), last)):                   # 어젯밤 moves가 받아 둔 업종 지수 종가
+        for c in sector:
+            conn.execute("INSERT INTO sector_daily (code, trade_date, close) VALUES (%s, %s, %s)", (c, d, 1000 + n))
+    night, quotes, crossed = split.night_moves(conn, TODAY, NOW), [], {}
+    for i, (sector_code, market, own, sd) in MOVED.items():
+        s, index_code = code(i), "KOSPI" if i % 2 else "KOSDAQ"
+        base = float(conn.execute("SELECT close FROM price_raw WHERE symbol = %s AND trade_date = %s", (s, last)).fetchone()["close"])
+        known = conn.execute("SELECT grp, betas FROM factor_stock WHERE symbol = %s ORDER BY run_id DESC LIMIT 1", (s,)).fetchone()
+        betas = {k: round(b, 5) for k, (b, _) in known["betas"].items() if k not in split.LIVE}
+        f = {"symbol": s, "day": TODAY, "as_of": last, "index_code": index_code, "grp": known["grp"], "market": market, "betas": betas, "sector_code": sector_code, "sector": own,
+             "sector_market": 1.05, "sector_betas": dict.fromkeys(betas, 0.0), "sd": sd, "n": 250}
+        conn.execute(f"INSERT INTO move_fit ({', '.join(f)}) VALUES ({', '.join(f'%({k})s' for k in f)})", {k: Jsonb(v) if isinstance(v, dict) else v for k, v in f.items()})
+        if i in JUMP:
+            hhmm, size, end = JUMP[i]
+        else:
+            q = conn.execute("SELECT (price / base - 1)::float8 AS r FROM quote_now WHERE symbol = %s", (s,)).fetchone()
+            hhmm, size, end = "09:00", 0.0, q["r"]
+        path = walk(end - size, 0.0005)
+        for k, at in enumerate(minutes):
+            done = min(1, max(0, (at - t(hhmm)).total_seconds() / 180))                # 3분에 걸쳐 움직인다
+            price = _tick(base * (1 + path[k] + size * done))
+            usual = split.share_at(share, at, day)
+            row = split.divide(f, price / base - 1, {index_code: index[index_code][k]}, {sector_code: sector[sector_code][k]}, night, usual)
+            if (no := split.save(conn, s, at, price, row, f, usual, day)):
+                crossed[i] = no
+        if i in JUMP:
+            quotes.append({"symbol": s, "price": price, "base": base, "open": base, "high": max(price, base), "low": min(price, base), "volume": 310_000, "value": 310_000 * price})
+    save_quotes(conn, quotes, TODAY, NOW - timedelta(seconds=4))
+
+    # AI의 답도 예시다. 진짜 답과 같은 검사를 지나야 저장된다
+    for i, wait, dollars, verdict, unknown in ((5, 130, 0.17, "못 찾음", "크게 움직이기 시작한 무렵에 새로 나온 소식은 찾지 못했어요"), (6, 125, 0.21, "찾음", "사들인 주식을 없앨지는 공시에 없어요")):
+        m = conn.execute("SELECT * FROM move WHERE id = %s", (crossed[i],)).fetchone()
+        at = min(m["at"] + timedelta(seconds=wait), NOW - timedelta(seconds=20))
+        case = why.Case(Collector(conn, settings, now=lambda at=at: at), m)
+        case.start()
+        no = {(f["kind"], f["text"]): f["no"] for f in case.facts.values()}
+        if i == 6:
+            deal, *press = no["공시", "주요사항보고서(자기주식취득결정)"], no["뉴스", "가상종목 F, 자사주 1200억 원 매입"], no["뉴스", "가상종목 F 자사주 매입 결정"]
+            case.seen[deal] += " 취득예정금액(원) 120,000,000,000 취득예상기간 2027년 02월 26일 2027년 08월 25일"           # 원문을 읽었을 때 보이는 글
+            claims = [("자기 회사 주식 1,200억 원어치를 8월 25일까지 사들이기로 했다고 공시했어요", "이유", [deal]), ("같은 내용의 기사가 이어서 나왔어요", "뒤에 나온 보도", press)]
+        else:
+            claims = [("아침 7시 31분에 유상증자 결정을 공시했어요. 크게 움직이기 세 시간쯤 전이에요", "배경", [no["공시", "주요사항보고서(유상증자결정)"]])]
+        out = why.Answer(verdict=verdict, claims=[why.Claim(text=a, role=b, nos=c, quote="") for a, b, c in claims], unknown=unknown)
+        assert not (wrong := case.check(out)), wrong
+        who = conn.execute("INSERT INTO agent_run (kind, tier, prompt_version, day, started_at, reserved_usd, cost_usd, ended_at, status, detail) "
+                           "VALUES ('이유', '분석', '예시', %s, %s, 0.5, %s, %s, '끝', '{}') RETURNING id", (TODAY, m["at"], dollars, at)).fetchone()["id"]
+        why.save(conn, m["id"], who, verdict, out, case, [], at)
+    for key, ago in (("heard_filings", 22), ("heard_news", 134), ("why_alive", 9)):
+        conn.execute("INSERT INTO app_meta VALUES (%s, %s)", (key, (NOW - timedelta(seconds=ago)).isoformat()))
 
 
 def check(conn) -> None:

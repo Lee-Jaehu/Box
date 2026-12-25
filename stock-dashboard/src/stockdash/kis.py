@@ -123,11 +123,11 @@ class Kis:
         return rows
 
     def index_bars(self, market: str, start: date, end: date) -> list[dict]:
-        """업종 일봉. 한 번에 오는 건수가 정해져 있어 끝 날짜를 앞으로 옮겨 가며 받는다."""
+        """지수 일봉. market은 KOSPI, KOSDAQ 또는 업종 코드. 한 번에 오는 건수가 정해져 있어 끝 날짜를 앞으로 옮겨 가며 받는다."""
         found: dict[date, dict] = {}
         while end >= start:
             body, _ = self.call("/uapi/domestic-stock/v1/quotations/inquire-daily-indexchartprice", "FHKUP03500100", {
-                "FID_COND_MRKT_DIV_CODE": "U", "FID_INPUT_ISCD": INDEX_CODES[market],
+                "FID_COND_MRKT_DIV_CODE": "U", "FID_INPUT_ISCD": INDEX_CODES.get(market, market),
                 "FID_INPUT_DATE_1": ymd(max(start, end - timedelta(days=130))), "FID_INPUT_DATE_2": ymd(end),
                 "FID_PERIOD_DIV_CODE": "D"})
             days = [(d, r) for r in body.get("output2") or [] if (d := to_date(r.get("stck_bsop_date")))]

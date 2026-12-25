@@ -1,5 +1,9 @@
-"""OpenDART 공시검색."""
+"""OpenDART 공시검색과 원문."""
 
+import html
+import io
+import re
+import zipfile
 from datetime import date, timedelta
 
 import httpx
@@ -7,6 +11,8 @@ import httpx
 from .config import Settings
 from .http import ApiError, Http, LimitReached, check_status
 from .parse import to_date, ymd
+
+MAX_DOCUMENT = 20_000_000              # 바이트. 압축을 풀기 전에 본다
 
 
 def _check(res: httpx.Response) -> None:
@@ -42,13 +48,63 @@ class Dart:
                 pages, total = int(body["total_page"]), int(body["total_count"])
                 for r in body["list"]:
                     seen.add(r["rcept_no"])
-                    if (r.get("stock_code") or "").strip():
-                        found[r["rcept_no"]] = {
-                            "rcept_no": r["rcept_no"], "symbol": r["stock_code"].strip(),
-                            "corp_code": r["corp_code"], "report_nm": r["report_nm"].strip(),
-                            "rcept_dt": to_date(r["rcept_dt"]),
-                        }
+                    if (row := _row(r)):
+                        found[r["rcept_no"]] = row
                 page += 1
             if len(seen) < total:
                 raise ApiError("INCOMPLETE", f"{start}~{end} 공시 {total}건 중 {len(seen)}건만 받았습니다")
         return list(found.values())
+
+    def fresh(self, day: date, known: set[str]) -> list[dict]:
+        """그날의 공시 가운데 아직 모르는 것. 새것부터 보다가 아는 공시를 만나면 멈춘다. 장중에 1분마다 부른다."""
+        found = []
+        for corp_cls in ("Y", "K"):
+            page, pages = 1, 1
+            while page <= pages:
+                body = self.http.request("GET", "/api/list.json", _check, params={
+                    "crtfc_key": self._key, "bgn_de": ymd(day), "end_de": ymd(day), "corp_cls": corp_cls,
+                    "last_reprt_at": "N", "sort": "date", "sort_mth": "desc", "page_no": page, "page_count": 100}).json()
+                if body["status"] == "013":
+                    break
+                pages = int(body["total_page"])
+                rows = [r for r in body["list"] if r["rcept_no"] not in known]
+                found += [row for r in rows if (row := _row(r))]
+                if len(rows) < len(body["list"]):
+                    break
+                page += 1
+        return found
+
+    def document(self, rcept_no: str) -> str:
+        """공시 원문의 글. 표와 글에서 꾸밈을 뺀다. 저장하지 않고 이유를 찾을 때만 읽는다."""
+        res = self.http.request("GET", "/api/document.xml", _check_file, params={"crtfc_key": self._key, "rcept_no": rcept_no})
+        with zipfile.ZipFile(io.BytesIO(res.content)) as z:
+            info = max(z.infolist(), key=lambda i: i.file_size)      # 첨부가 함께 오면 가장 큰 것이 본문이다
+            if info.file_size > MAX_DOCUMENT:
+                raise ApiError("TOO_BIG", "공시 원문이 너무 깁니다")
+            raw = z.read(info)
+        try:
+            text = raw.decode("utf-8")
+        except UnicodeDecodeError:
+            text = raw.decode("cp949", "replace")
+        text = re.sub(r"(?is)<(style|script|summary|company-name|document-name)\b.*?</\1>", " ", text)
+        text = re.sub(r"(?i)</(p|tr|title|table)>|<br\s*/?>", "\n", text)
+        text = html.unescape(re.sub(r"<[^>]+>", " ", text))
+        return "\n".join(x for line in text.splitlines() if (x := " ".join(line.split())))
+
+
+def _row(r: dict) -> dict | None:
+    """종목 코드가 없는 회사의 공시는 뺀다."""
+    if not (r.get("stock_code") or "").strip():
+        return None
+    return {"rcept_no": r["rcept_no"], "symbol": r["stock_code"].strip(), "corp_code": r["corp_code"],
+            "report_nm": r["report_nm"].strip(), "rcept_dt": to_date(r["rcept_dt"])}
+
+
+def _check_file(res: httpx.Response) -> None:
+    """원문은 압축 파일로 오고, 오류는 XML 글로 온다."""
+    check_status(res)
+    if not res.content.startswith(b"PK"):
+        code = re.search(r"<status>(\d+)</status>", res.text)
+        if code and code[1] == "020":
+            raise LimitReached("020", "OpenDART 호출 한도를 넘었습니다")
+        raise ApiError(code[1] if code else "NOT_ZIP", "공시 원문을 받지 못했습니다", retry=bool(code) and code[1] in ("800", "900"))

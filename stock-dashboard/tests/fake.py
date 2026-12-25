@@ -50,6 +50,9 @@ class FakeServers:
         self.published = date(2100, 1, 1)               # 이 날까지 공식 시세가 올라와 있다
         self.schedules: dict[str, list[list[dict]]] = {}  # 주소 끝 -> 쪽 목록
         self.filings: list[dict] = []
+        self.documents: dict[str, str] = {}             # 접수번호 -> 원문 XML
+        self.moves = {"0001": 0.01, "1001": 0.005, "0013": 0.02}  # 지수·업종 코드 -> 오늘 움직인 비율
+        self.minutes: dict[tuple[str, date], dict[str, int]] = {}  # (종목, 날) -> 시각(HHMMSS) -> 가격
         self.master = {"KOSPI": b"", "KOSDAQ": b""}
         self.kis_close_override: dict[tuple[str, date], int] = {}
         self.fail_next: list = []                       # 앞에서부터 하나씩 대신 돌려줄 응답·예외
@@ -126,7 +129,7 @@ class FakeServers:
         if u.hostname == "apis.data.go.kr":
             return self.data_go(q)
         if u.hostname == "opendart.fss.or.kr":
-            return self.dart(q)
+            return self.document(q) if u.path.endswith("document.xml") else self.dart(q)
         if u.hostname == "new.real.download.dws.co.kr":
             market = u.path.split("/")[-1].split("_")[0].upper()
             buf = io.BytesIO()
@@ -160,8 +163,31 @@ class FakeServers:
             "header": {"resultCode": "00", "resultMsg": "NORMAL SERVICE."},
             "body": {"numOfRows": n, "pageNo": p, "totalCount": len(items), "items": {"item": page} if page else ""}}})
 
+    def document(self, q):
+        if (text := self.documents.get(q["rcept_no"])) is None:
+            return httpx.Response(200, text="<?xml version='1.0'?><result><status>014</status><message>파일이 없습니다</message></result>")
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as z:
+            z.writestr(f"{q['rcept_no']}.xml", text)
+        return httpx.Response(200, content=buf.getvalue())
+
+    def sectors(self, q):
+        """시장의 종합 지수는 output1, 업종 지수는 output2. 전일 대비는 부호 없이 오고 부호 칸이 따로 있다."""
+        def cell(code):
+            now, r = 1000 * (1 + self.moves[code]), self.moves[code]
+            return {"bstp_nmix_prpr": f"{now:.6f}", "bstp_nmix_prdy_vrss": f"{abs(now - 1000):.6f}", "prdy_vrss_sign": "2" if r > 0 else "5" if r < 0 else "3"}
+        head = q["FID_INPUT_ISCD"]
+        assert (head, q["FID_MRKT_CLS_CODE"]) in (("0001", "K"), ("1001", "Q"))
+        return {"output1": cell(head), "output2": [{"bstp_cls_code": c, "hts_kor_isnm": c, **cell(c)} for c in self.moves if c[0] == head[0]]}
+
+    def minute_bars(self, q):
+        day = date.fromisoformat(f"{q['FID_INPUT_DATE_1'][:4]}-{q['FID_INPUT_DATE_1'][4:6]}-{q['FID_INPUT_DATE_1'][6:]}")
+        rows = [(t, p) for t, p in sorted(self.minutes.get((q["FID_INPUT_ISCD"], day), {}).items(), reverse=True) if t <= q["FID_INPUT_HOUR_1"]]
+        return {"output1": {}, "output2": [{"stck_bsop_date": ymd(day), "stck_cntg_hour": t, "stck_prpr": str(p)} for t, p in rows[:120]] or [{}]}
+
     def dart(self, q):
         rows = [f for f in self.filings if f["corp_cls"] == q["corp_cls"] and q["bgn_de"] <= f["rcept_dt"] <= q["end_de"]]
+        rows.sort(key=lambda f: f["rcept_no"], reverse=q["sort_mth"] == "desc")
         n, p = int(q["page_count"]), int(q["page_no"])
         if not rows:
             return httpx.Response(200, json={"status": "013", "message": "조회된 데이타가 없습니다."})
@@ -200,6 +226,13 @@ class FakeServers:
                             "inter2_oprc": str(b), "inter2_hgpr": str(max(p, b)), "inter2_lwpr": str(min(p, b)),
                             "acml_vol": "1000", "acml_tr_pbmn": str(1000 * p)})
             return httpx.Response(200, json={**ok, "output": out})
+        if name == "inquire-index-category-price":
+            return httpx.Response(200, json={**ok, **self.sectors(q)})
+        if name == "inquire-time-dailychartprice":
+            return httpx.Response(200, json={**ok, **self.minute_bars(q)})
+        if name == "inquire-time-indexchartprice":
+            v = self.feeds.codes.get(q["FID_INPUT_ISCD"]) if q["FID_COND_MRKT_DIV_CODE"] == "X" else None
+            return httpx.Response(200, json={**ok, "output1": {"ovrs_nmix_prpr": str(v or "")}, "output2": []})
         if name == "inquire-daily-indexchartprice":
             out = [{"stck_bsop_date": ymd(d), "bstp_nmix_prpr": "3000.12", "bstp_nmix_oprc": "2990.00"}
                    for d in reversed(days_between(date(2026, 1, 1), date(2027, 1, 31))) if is_open(d) and a <= ymd(d) <= b]

@@ -1,4 +1,4 @@
--- 분석엔진(세컨브레인) 표의 설계 초안. docs/04_분석엔진_설계서.md 4절.
+-- 분석엔진(세컨브레인) 표의 설계 초안. docs/04_분석엔진_설계서.md 3.8절.
 -- 아직 `stockdash init-db`가 읽지 않는다. 구현할 때 db/로 옮기고 db.py의 SCHEMAS에 더한다.
 -- schema.sql, 004_observe.sql, 008_factors.sql 다음에 실행한다. 관계 시험과 AI 비용 한도는 008_factors.sql로 옮겨 이미 쓰고 있다.
 
@@ -112,39 +112,7 @@ CREATE TABLE event_reaction (            -- 시장과 업종을 뺀 수익률. �
   at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY (event_id, symbol, h), FOREIGN KEY (event_id, symbol) REFERENCES event_symbol
 );
 
--- ───────────── 4. 움직임과 설명 ─────────────
-CREATE TABLE move (                      -- 설명되지 않는 움직임이 문턱을 넘은 순간
-  id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-  symbol text NOT NULL, at timestamptz NOT NULL,
-  total numeric NOT NULL, market numeric NOT NULL, sector numeric NOT NULL, factors jsonb NOT NULL DEFAULT '{}', factor_sum numeric NOT NULL DEFAULT 0,
-  rest numeric NOT NULL, z numeric NOT NULL, threshold numeric NOT NULL,
-  UNIQUE (symbol, at),
-  CHECK (abs(total - market - sector - factor_sum - rest) < 0.00005),   -- 나눈 몫을 더하면 실제 움직임이 된다
-  CHECK (abs(z) >= threshold)
-);
-CREATE TABLE explanation (
-  id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, move_id bigint NOT NULL REFERENCES move, run_id bigint NOT NULL REFERENCES agent_run,
-  verdict text NOT NULL CHECK (verdict IN ('찾음','짐작','못 찾음')), unknown text,   -- 자료에 없어서 모르는 것
-  at timestamptz NOT NULL DEFAULT now()
-);
-CREATE TABLE claim (                     -- 설명의 문장 하나. 근거가 없으면 저장되지 않는다
-  explanation_id bigint NOT NULL REFERENCES explanation, seq int NOT NULL, text text NOT NULL,
-  role text NOT NULL CHECK (role IN ('이유','뒤에 나온 보도','배경')),
-  event_id bigint REFERENCES event, edge_id bigint REFERENCES kb_edge,
-  obs jsonb,                             -- {"factor_id":…, "scope":…, "period":…, "revision":…}
-  PRIMARY KEY (explanation_id, seq),
-  CHECK (num_nonnulls(event_id, edge_id, obs) >= 1), CHECK (role <> '이유' OR event_id IS NOT NULL OR obs IS NOT NULL)
-);
-CREATE FUNCTION claim_guard() RETURNS trigger LANGUAGE plpgsql AS $$
-DECLARE v text; moved timestamptz; known timestamptz;
-BEGIN
-  SELECT e.verdict, m.at INTO v, moved FROM explanation e JOIN move m ON m.id = e.move_id WHERE e.id = NEW.explanation_id;
-  IF v = '못 찾음' AND NEW.role <> '배경' THEN RAISE EXCEPTION '이유를 못 찾았다고 해 놓고 이유를 적을 수 없습니다'; END IF;
-  SELECT known_at INTO known FROM event WHERE id = NEW.event_id;
-  IF NEW.role = '이유' AND known > moved THEN RAISE EXCEPTION '움직임보다 늦게 알려진 사건은 이유가 될 수 없습니다'; END IF;
-  RETURN NEW;
-END $$;
-CREATE TRIGGER guard BEFORE INSERT ON claim FOR EACH ROW EXECUTE FUNCTION claim_guard();
+-- 4. 움직임과 설명은 B단계에서 만들었다: db/010_moves.sql의 move, move_fact, explanation, claim
 
 -- ───────────── 5. 종목 노트와 내 생각 ─────────────
 CREATE TABLE stock_note (                -- 저녁에 바뀐 종목만 새 판을 더한다
@@ -181,7 +149,7 @@ CREATE TRIGGER needs_lock BEFORE INSERT ON intraday_forecast FOR EACH ROW EXECUT
 
 -- ───────────── 7. 추가만 되는 표, 에이전트의 권한 ─────────────
 DO $$ DECLARE t text; BEGIN
-  FOREACH t IN ARRAY ARRAY['factor_obs','kb_edge_log','event_symbol','event_reaction','move','explanation','claim','stock_note','intraday_forecast'] LOOP
+  FOREACH t IN ARRAY ARRAY['factor_obs','kb_edge_log','event_symbol','event_reaction','stock_note','intraday_forecast'] LOOP
     EXECUTE format('CREATE TRIGGER no_change BEFORE UPDATE OR DELETE ON %I FOR EACH ROW EXECUTE FUNCTION forbid_change()', t);
     EXECUTE format('CREATE TRIGGER no_truncate BEFORE TRUNCATE ON %I FOR EACH STATEMENT EXECUTE FUNCTION forbid_change()', t);
   END LOOP;
@@ -190,7 +158,7 @@ DO $$ DECLARE t text; BEGIN
   END LOOP;
   -- 에이전트의 도구가 쓰는 계정. 잔고, 주문, 승인 표는 읽을 수도 없다
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'stockdash_agent') THEN
-    GRANT SELECT ON factor, factor_obs, kb_node, kb_edge, factor_hypo, factor_run, factor_exam, factor_stock, factor_watch, event, event_symbol, event_reaction, move, explanation, claim, stock_note, intraday_forecast,
+    GRANT SELECT ON factor, factor_obs, kb_node, kb_edge, factor_hypo, factor_run, factor_exam, factor_stock, factor_watch, event, event_symbol, event_reaction, move, move_fact, explanation, claim, stock_note, intraday_forecast,
                     price_raw, index_raw, quote_now, disclosure, prediction, price_range_forecast, prediction_reason TO stockdash_agent;
   END IF;
 END $$;

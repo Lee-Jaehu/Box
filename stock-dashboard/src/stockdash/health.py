@@ -3,6 +3,7 @@
 from datetime import date, datetime, timedelta
 
 from . import account, brief, cal, forecast_view, us, views
+from .brain import live
 from .config import KST
 
 
@@ -14,7 +15,7 @@ def sources(conn, now: datetime) -> dict:
     except cal.CalendarGap:
         want = before = None
     groups = [
-        {"name": "지금 값", "note": "장중에 10초마다 받아요. 1분 넘게 멈추면 밀림으로 바뀌어요.", "rows": _live(conn, now)},
+        {"name": "지금 값", "note": "장중에 10초마다 받고, 움직임은 1분마다 나눠요. 멈추면 1~2분 안에 밀림으로 바뀌어요.", "rows": _live(conn, now)},
         {"name": "날마다 받는 값", "note": "공식 시세는 하루 늦게 나와서, 그사이에는 증권사의 당일 시세를 써요.",
          "rows": _daily(conn, now.date(), want, before)},
         {"name": "예측과 검증", "note": None, "rows": _made(conn, now, before)},
@@ -50,6 +51,14 @@ def _live(conn, now: datetime) -> list[dict]:
                     "none" if at is None else "late" if gone or views.is_late(at, now, session) else "ok",
                     f"{gone}종목의 가격이 없어요" if at and gone else "보유한 종목이 없어서 화면에서 보는 종목만 받아요" if acct and not held else "",
                     "stockdash watch"))
+    at, opened = _one(conn, "SELECT max(at) FROM move_minute"), conn.execute("SELECT open_at FROM trading_calendar WHERE trade_date = %s", (now.date(),)).fetchone()
+    out.append(_row("움직임 나누기", "종목 분석, 눈에 띄는 움직임", at,
+                    "none" if at is None else "late" if session and now - max(at, opened["open_at"]) > live.STOPPED else "ok",
+                    "" if at else "보유 종목이나 관심종목이 있으면 장중에 1분마다 나눠요", "stockdash watch"))
+    # 켜지 않은 것은 고장이 아니다. AI 없이도 나눈 숫자와 공시 목록은 나온다
+    at = live.beat(conn)
+    out.append(_row("이유 찾기", "크게 움직인 종목의 이유", at, "none" if at is None else "late" if session and not live.alive(conn, now) else "ok",
+                    "" if at else "AI를 켜면 크게 움직인 종목의 이유를 찾아요. 켜지 않아도 숫자와 공시는 나와요", "stockdash why"))
     if at := us.last_at(conn):
         out.append(_row("미국 주식 잔고", "미국 주식 평가액과 손익", at, "late" if now - at > us.STALE_AFTER else "ok",
                         "국내 장이 열린 동안에는 쉬어요", "stockdash doctor"))
@@ -68,6 +77,7 @@ def _daily(conn, today: date, want: date | None, before: date | None) -> list[di
         upto("당일 시세", "다음 날 예측, 차트의 마지막 날", "SELECT max(trade_date) FROM price_raw", want, "stockdash evening"),
         upto("코스피 지수", "시장 분위기, 수익률 비교", "SELECT max(trade_date) FROM index_raw", want, "stockdash evening"),
         upto("시장 요약", "20일 평균 위 종목의 비율", "SELECT max(trade_date) FROM breadth_daily", want, "stockdash evening"),
+        upto("업종 지수", "움직임 나누기", "SELECT max(trade_date) FROM sector_daily", want, "stockdash moves"),
         upto("종목 목록", "종목 찾기, 거래정지와 관리종목", "SELECT max(as_of) FROM security_master", want, "stockdash prep"),
         upto("공시", "종목 이벤트, 새 공시 표시", "SELECT max(run_date) FROM job_run WHERE job = 'disclosures' AND status = 'OK'", want,
              "stockdash prep", "공시가 없던 날도 확인한 날로 세요"),

@@ -23,7 +23,8 @@ FACTORS = {"exam": "이번 달 시험을 지금 한다. 이미 했으면 --again
            "add": "새 가설 등록: 종류 요소 대상 기간 [--when 조건] [--sign +|-] --why 까닭", "approve": "AI의 제안을 받아들인다", "reject": "쓰지 않기로 한다 (--why)"}
 # 묶음마다 성공해야 하는 작업. 휴장일에도 도는 것과 거래일에만 도는 것을 나눈다
 EXPECTED = ["token", "calendar", "overseas", "brief", "master", "disclosures", "prices_evening", "index", "corp_actions", "breadth", "lock",
-            "recheck", "score", "predict", "factor_watch", "macro", "etf", "estimate", *(f"flow_{k}" for k in feeds.FLOWS), "news"]
+            "recheck", "score", "predict", "factor_watch", "macro", "etf", "estimate", *(f"flow_{k}" for k in feeds.FLOWS), "news",
+            "sector_daily", "day_path", "move_shape"]
 FLOWS = {"입금": "DEPOSIT", "출금": "WITHDRAW", "배당": "DIVIDEND", "이자": "INTEREST"}
 
 
@@ -49,13 +50,17 @@ def main(argv: list[str] | None = None) -> int:
     x.add_argument("--why", default="", help="왜 그럴 것 같은지, 또는 쓰지 않는 까닭")
     x.add_argument("--again", action="store_true", help="이번 달 시험을 한 번 더 한다")
     x.add_argument("--all", action="store_true", help="기준을 넘지 못한 가설까지")
+    g = sub.add_parser("moves", help="22:05 움직임을 나눌 준비: 업종 지수 종가, 하루의 길. 처음에는 60거래일을 받아 10분 넘게 걸린다")
+    g.add_argument("--threshold", type=float, help="이유를 찾기 시작하는 문턱(평소의 몇 배)을 바꾼다. 처음 값은 3.5")
+    y = sub.add_parser("why", help="크게 움직인 이유 찾기 (계속 켜 둔다)")
+    y.add_argument("--once", action="store_true", help="남은 것만 하고 끝낸다")
     sub.add_parser("status", help="오늘 작업과 남은 문제")
     h = sub.add_parser("history", help="자료마다 되받을 수 있는 첫날을 물어보고 실험을 몇 개 할지 정한다")
     h.add_argument("--fill", action="store_true", help="2020년부터의 수급과 환율·금리를 받는다. 끊기면 다시 실행해 이어 간다")
     v = sub.add_parser("verify", help="단계를 끝내도 되는지 확인")
-    v.add_argument("what", choices=["prices", "collect", "brief"], nargs="?", default="prices",
-                   help="prices: 1단계 (기본), collect: 분석엔진 A단계, brief: 아침 요약 20거래일")
-    v.add_argument("--days", type=int, help="기본 10거래일, brief는 20거래일")
+    v.add_argument("what", choices=["prices", "collect", "brief", "moves"], nargs="?", default="prices",
+                   help="prices: 1단계 (기본), collect: 분석엔진 A단계, brief: 아침 요약 20거래일, moves: 변동 원인 20거래일")
+    v.add_argument("--days", type=int, help="기본 10거래일, brief와 moves는 20거래일")
     u = sub.add_parser("universe", help="예측 대상 종목")
     u.add_argument("day", type=date.fromisoformat, nargs="?", help="이 날까지의 자료로 고른다 (기본: 마지막 자료)")
     a = sub.add_parser("corp-action", help="권리 변동을 사람이 확인")
@@ -142,11 +147,26 @@ def _run(args, settings, conn) -> bool:
         return collect.fill(c) if args.fill else collect.history(c)
     if args.cmd == "backfill":
         return c.backfill(args.start, args.max_calls)
+    if args.cmd == "moves":
+        from .brain import split
+        if args.threshold is None:
+            return split.nightly(c)
+        if not 2 <= args.threshold <= 10:
+            raise ValueError("문턱은 2배부터 10배까지 정할 수 있습니다")
+        conn.execute("INSERT INTO app_meta VALUES ('move_threshold', %s) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value", (str(args.threshold),))
+        print(f"평소의 {args.threshold:g}배를 넘으면 이유를 찾습니다")
+        return True
+    if args.cmd == "why":
+        from .brain import why
+        return why.run(c, once=args.once)
     if args.cmd == "status":
         return status(conn, c.today)
     if args.cmd == "verify":
         if args.what == "brief":
             return brief.verify(conn, c.now(), args.days or 20)
+        if args.what == "moves":
+            from .brain import split
+            return split.verify(conn, args.days or 20)
         return collect.verify(conn, c.today, args.days or 10) if args.what == "collect" else verify(conn, args.days or 10)
     if args.cmd == "universe":
         return show_universe(conn, args.day)

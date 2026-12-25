@@ -1,7 +1,7 @@
 """PostgreSQL 저장. 원본은 추가만 하고, 값이 달라졌을 때만 새 개정을 넣는다."""
 
 from contextlib import contextmanager
-from datetime import date
+from datetime import date, datetime
 
 import psycopg
 from psycopg.rows import dict_row
@@ -27,7 +27,7 @@ def connect(dsn: str) -> psycopg.Connection:
 SCHEMAS = [("schema.sql", "price_raw"), ("002_screens.sql", "account_now"),
            ("003_model.sql", "model_check"), ("004_observe.sql", "prediction_run"),
            ("005_us.sql", "us_daily"), ("006_us_bars.sql", "us_bars"),
-           ("007_collect.sql", "collect_state"), ("008_factors.sql", "factor_hypo"), ("009_brief.sql", "brief")]
+           ("007_collect.sql", "collect_state"), ("008_factors.sql", "factor_hypo"), ("009_brief.sql", "brief"), ("010_moves.sql", "move")]
 
 
 def init_schema(conn) -> list[str]:
@@ -122,12 +122,13 @@ def save_dividends(conn, rows: list[dict]) -> int:
         return cur.rowcount if rows else 0
 
 
-def save_disclosures(conn, rows: list[dict]) -> int:
+def save_disclosures(conn, rows: list[dict], at: datetime | None = None) -> int:
+    """at은 우리가 받은 시각. 공시 목록에는 시각이 없어, 장중에는 이것을 알려진 시각으로 쓴다."""
     with conn.transaction(), conn.cursor() as cur:
         cur.executemany(
-            "INSERT INTO disclosure (rcept_no, symbol, corp_code, report_nm, rcept_dt, usable_from) "
-            "VALUES (%(rcept_no)s, %(symbol)s, %(corp_code)s, %(report_nm)s, %(rcept_dt)s, %(usable_from)s) "
-            "ON CONFLICT DO NOTHING", rows)
+            "INSERT INTO disclosure (rcept_no, symbol, corp_code, report_nm, rcept_dt, usable_from, received_at) "
+            "VALUES (%(rcept_no)s, %(symbol)s, %(corp_code)s, %(report_nm)s, %(rcept_dt)s, %(usable_from)s, coalesce(%(at)s, now())) "
+            "ON CONFLICT DO NOTHING", [{"at": at, **r} for r in rows])
         return cur.rowcount
 
 
