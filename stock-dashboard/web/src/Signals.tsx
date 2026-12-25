@@ -21,8 +21,8 @@ export function nowTag(r: Signal, current: boolean) {
 export function SignalsPage({ state }: { state: State }) {
   const [day, setDay] = useState<string | null>(null), [pick, setPick] = useState<string | null>(null)
   const got = usePoll<Signals>(`/api/signals${day ? `?date=${day}` : ''}`, 10), d = got.data
-  if (!d) return <p className="empty" role={got.error ? 'alert' : undefined}>{got.error ?? '불러오는 중이에요.'}</p>
-  if (!d.date) return <section className="card"><p className="empty">아직 저장한 예측이 없어요. 예측 모델이 검증을 통과하고 학습을 마치면 매일 21:00에 다음 거래일 예측을 저장해요.</p></section>
+  if (!d) return <p className="empty" role={got.error ? 'alert' : undefined}>{got.error ?? '불러오는 중…'}</p>
+  if (!d.date) return <section className="card"><p className="empty">저장된 예측 없음 · <a href="#/model">모델 상태 확인</a></p></section>
   const on = d.rows.find(r => r.symbol === pick) ?? d.rows[0], today = d.date === state.now.slice(0, 10)
   const benchmark = d.rows.find(r => r.kospi !== null)?.kospi
   const when = d.current ? (today ? '오늘' : mdk(d.date)) : mdk(d.date)
@@ -33,7 +33,7 @@ export function SignalsPage({ state }: { state: State }) {
         <label className="date">날짜<select value={d.date} onChange={e => { setDay(e.target.value === d.dates[0] ? null : e.target.value); setPick(null) }}>
           {d.dates.map(x => <option key={x} value={x}>{mdk(x)}</option>)}</select></label></div>
       <p className="note">모의 예측이며 주문은 실행되지 않습니다. 수익 확률은 그날 시가에 사서 5거래일째 종가에 비용 {COST}를 빼고도 남을 가능성이에요.{d.base !== null && ` 평소에는 ${p0(d.base)}예요.`}{d.stage === 'OBSERVE' && ' 지금은 기록만 하는 단계라 주문하지 않아요.'}</p>
-      {!d.current && d.date === d.dates[0] && <p className="warnbar">오늘 예측이 없어요. 마지막으로 저장한 예측이에요.</p>}
+      {!d.current && d.date === d.dates[0] && <p className="warnbar">오늘 예측 없음 · 이전 기록 표시 중</p>}
       {d.current && <Lean x={d.leaning} />}
       {d.no_buy && <p className="warnbar">새로 사지 않는 날이에요. 이유: {d.no_buy}</p>}
       {d.on_time === false && <p className="warnbar">07:50이 지나 저장해서 관찰 기록에 넣지 않아요.</p>}
@@ -60,7 +60,7 @@ function Detail({ r, stage }: { r: Signal; stage: string }) {
       {(r.news.length > 0 || r.ex_dates.length > 0) && <div className="chips">
         {r.ex_dates.map(x => <span className="tag warn" key={x}>{mdk(x)} 권리락 예정</span>)}
         {r.news.map((x, i) => <span className="tag warn" key={i}>새 공시: {x}</span>)}</div>}
-      {c ? <><PriceLegend f={c.forecast} /><PriceChart data={c} cap={r.cap} /></> : <p className="empty">{chart.error ?? '불러오는 중이에요.'}</p>}
+      {c ? <><PriceLegend f={c.forecast} /><PriceChart data={c} cap={r.cap} /></> : <p className="empty">{chart.error ?? '불러오는 중…'}</p>}
       {r.cap !== null && <p className="note">시가가 매수 상한보다 높으면 그날은 사지 않아요. 비싸게 사는 만큼 남는 게 없어지기 때문이에요.</p>}
     </Card>
     <div className="g2">

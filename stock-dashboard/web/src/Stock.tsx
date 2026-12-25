@@ -23,9 +23,9 @@ function Domestic({ code, none, days, state }: { code: string | null; none: bool
   const market = usePoll<Market>(`/api/market?days=${days}`, 300)
   const c = chart.data
   return <>
-    <div className="pick"><Search name={c?.name ?? ''} /></div>
+    <div className="pick">{c && <h2>{c.name} <small>{c.symbol}</small></h2>}<Search name={c?.name ?? ''} /></div>
     <Pins chart={c} us={false} />
-    {none && <section className="card"><p className="empty">위에서 종목을 찾아 주세요.</p></section>}
+    {none && <section className="card"><p className="empty">종목명 또는 코드를 입력하세요.</p></section>}
     {chart.error && !c && <section className="card"><p className="empty">{chart.error}</p></section>}
     {chart.error && c && <p className="warnbar" role="alert">{chart.error}. 아래는 마지막으로 받은 자료예요.</p>}
     {c && <Detail c={c} days={days} state={state} />}
@@ -34,7 +34,6 @@ function Domestic({ code, none, days, state }: { code: string | null; none: bool
       {market.data && <MarketCard m={market.data} />}
       {c && <Events c={c} days={days} />}
     </div>
-    {c?.forecast.status === 'NONE' && <p className="note">예측 범위, 지난 예측과 실제, 예측한 이유는 예측 모델이 검증을 통과하면 여기에 나와요.</p>}
   </>
 }
 
@@ -62,7 +61,7 @@ function Detail({ c, days, state }: { c: StockChart; days: number; state: State 
       {ok && <p className="note">{c.range52 && `${c.range52.days >= 240 ? '1년' : `${c.range52.days}거래일`} 가격 범위 ${won(c.range52.low)}~${won(c.range52.high)}원. `}{c.value20 !== null && `하루 평균 거래대금 ${eok(c.value20)} (최근 20거래일).`}</p>}
     </section>
 
-    <Trend c={c} days={days} today={today} money={WON}>액면분할과 증자가 있으면 앞의 가격을 지금 기준으로 맞춰서 그려요. 그래서 그때 보던 가격과 다를 수 있어요.</Trend>
+    <Trend c={c} days={days} today={today} money={WON}>액면분할·증자 반영 수정주가</Trend>
     {f.status !== 'NONE' && <div className="g2"><Past f={f} />{ok && <Reasons f={f} />}</div>}
     <StockFactors symbol={c.symbol} />
   </>
@@ -94,7 +93,7 @@ function Trend({ c, days, today, money, avg, empty = '이 종목의 일봉이 �
         }} /> 20일·60일 이동평균선 표시</label>
         <PriceLegend showMA={showMA} f={f} bars={c.bars} avg={avg} money={money} />
         <PriceChart data={display} avg={avg} money={money} />
-        <p className="note">{children}</p>
+        <details><summary>가격 기준</summary><p className="note">{children}</p></details>
         <Table title="최근 20일 숫자로 보기" head={['날짜', '시가', '고가', '저가', '종가', '거래량']} rows={c.bars.slice(-20).reverse().map(b =>
           [md(b.d) + (b.live ? ' 지금' : ''), ...[b.o, b.h, b.l].map(v => v === null ? '−' : money.axis(v)), money.axis(b.c), won(b.v)])} />
       </> : <p className="empty">{empty}</p>}
@@ -107,7 +106,7 @@ function UsStock({ symbol, days }: { symbol: string; days: number }) {
   const { data: c, error } = usePoll<UsChart>(`/api/us/chart?symbol=${encodeURIComponent(symbol)}&days=${days}`, 60)
   const p = c?.price, own = c?.own, r = c?.range52
   return <>
-    <div className="pick"><Search name={c?.name ?? ''} /></div>
+    <div className="pick">{c && <h2>{c.name} <small>{c.symbol}</small></h2>}<Search name={c?.name ?? ''} /></div>
     <Pins chart={c} us />
     {error && !c && <section className="card"><p className="empty">{error}</p></section>}
     {error && c && <p className="warnbar" role="alert">{error}. 아래는 마지막으로 받은 자료예요.</p>}
@@ -153,9 +152,9 @@ function Events({ c, days }: { c: StockChart; days: number }) {
   return <Card title="종목 이벤트" sub={`최근 ${days}거래일`}>
     {list.length ? <dl className="ev">{list.map((e, i) => <div key={i}><dt>{md(e.d)}</dt><dd>{e.text} ({e.kind})</dd>
       <dd>{e.url && <a href={e.url} target="_blank" rel="noreferrer">원문</a>}</dd></div>)}</dl>
-      : <p className="empty">이 기간에 공시, 권리 변동, 거래 제한이 없어요.</p>}
+      : <p className="empty">해당 기간 공시·권리 변동·거래 제한 없음</p>}
     {c.events.length > 7 && <button className="lk" onClick={() => setAll(!all)}>{all ? '접기' : `${c.events.length - 7}건 더 보기`}</button>}
-    <p className="note">임원과 대주주의 지분 보고는 너무 잦아서 뺐어요.</p>
+    <p className="note">임원·대주주 지분 보고 제외</p>
   </Card>
 }
 
@@ -178,7 +177,7 @@ function Search({ name }: { name: string }) {
   return <div className="search">
     <label htmlFor={id}>종목 찾기</label>
     <input id={id} role="combobox" aria-expanded={open} aria-controls={`${id}l`} aria-activedescendant={open && found[at] ? `${id}${at}` : undefined}
-      autoComplete="off" value={text} placeholder={name ? `${name} 보는 중` : '이름, 코드, 줄임말'} onFocus={() => setOpen(true)} onBlur={() => setOpen(false)}
+      autoComplete="off" value={text} placeholder={name ? '다른 종목 검색' : '종목명, 코드, 줄임말'} onFocus={() => setOpen(true)} onBlur={() => setOpen(false)}
       onChange={e => { setFound([]); setFailed(false); setAt(0); setText(e.target.value); setOpen(true) }} onKeyDown={e => {
         if (e.nativeEvent.isComposing) return
         if (e.key === 'ArrowDown') { e.preventDefault(); setAt(Math.max(0, Math.min(found.length - 1, at + 1))) }

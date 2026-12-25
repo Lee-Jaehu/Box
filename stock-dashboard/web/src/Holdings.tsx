@@ -10,7 +10,7 @@ const rate = (v: number) => `${+(v * 100).toFixed(3)}%`
 
 export function Holdings({ data, state }: { data: Positions; state: State }) {
   const { account: a, performance: p, costs, expected, us } = data
-  if (!a) return <><section className="card"><p className="empty">아직 받은 국내 잔고가 없어요. stockdash watch를 켜면 여기에 나와요.</p></section>{us && <UsStocks us={us} />}</>
+  if (!a) return <><section className="card"><p className="empty">국내 잔고 미수신 · 계좌 연결 상태를 확인하세요.</p></section>{us && <UsStocks us={us} />}</>
   const day = dayWord(state, a.at)
   // 오늘 지금 값은 마감 기록에 아직 없으므로 끝에 붙인다
   const now = { d: a.at.slice(0, 10), v: a.total }
@@ -27,7 +27,7 @@ export function Holdings({ data, state }: { data: Positions; state: State }) {
     </div></section>
 
     {a.rows.length ? <div className="g3">{a.rows.map(h => <HoldingCard key={h.symbol} h={h} day={day} exp={expected[h.symbol]} />)}</div>
-      : <section className="card"><p className="empty">보유한 종목이 없어요.</p></section>}
+      : <section className="card"><p className="empty">보유 종목 없음</p></section>}
 
     <div className="g2">
       {a.rows.length > 0 && <Card title="종목 비교" sub={<><Term id="avg" /> 대비 손익</>}>

@@ -31,8 +31,8 @@ export function FactorsPage({ id }: { id: string | null }) {
 // ───────────── 첫 화면 ─────────────
 function Overview() {
   const { data: d, error } = usePoll<Factors>('/api/factors', 300)
-  if (!d) return <p className="empty" role={error ? 'alert' : undefined}>{error ?? '불러오는 중이에요.'}</p>
-  if (!d.run) return <section className="card"><p className="empty">아직 시험한 적이 없어요. 2년 넘는 시세와 분석엔진 자료가 모이면 stockdash factors가 매달 시험하고 매일 점검해요.</p></section>
+  if (!d) return <p className="empty" role={error ? 'alert' : undefined}>{error ?? '불러오는 중…'}</p>
+  if (!d.run) return <section className="card"><p className="empty">검증 결과 없음 · 2년 이상의 시세와 분석 자료 필요</p></section>
   const r = d.run, n = (k: string) => d.counts[k] ?? 0
   return <>
     {error && <p className="warnbar" role="alert">{error}. 아래는 마지막으로 받은 자료예요.</p>}
@@ -42,7 +42,7 @@ function Overview() {
       <Kpi label={`${mdk(r.as_of)} 시험`} value={`${r.tested.toLocaleString('ko-KR')}개`}><Tag>기준을 넘은 것 {r.passed}개</Tag></Kpi>
       <Kpi label="마지막 점검" value={d.watch_day ? mdk(d.watch_day) : '아직'}><Tag>거래일마다 22:20</Tag></Kpi>
     </div>
-      <p className="note">기준을 넘은 것 10개 가운데 1개쯤은 우연일 수 있어요. 그래서 새로 찾은 것은 그 뒤에 쌓인 자료로 한 번 더 확인해요. 확인된 것도 함께 움직인다는 뜻이지, 원인이라는 뜻은 아니에요.</p>
+      <p className="note">과거 상관관계 기준 · 인과관계 미확정</p>
       {d.note && <p className="said"><Tag kind="me">AI 요약</Tag> {d.note.body}</p>}
     </section>
     <div className="g2"><Changes d={d} />{d.proposals.length > 0 && <Proposals d={d} />}</div>
@@ -63,10 +63,9 @@ function Changes({ d }: { d: Factors }) {
 }
 
 function Proposals({ d }: { d: Factors }) {
-  return <Card title="정할 가설" sub="AI가 냈어요. 받아들인 것만 시험해요">
+  return <Card title="검토 대기" sub="AI 제안">
     <ul className="moved">{d.proposals.map(p => <li key={p.id}><b>{p.name}</b>{p.sign !== null && <span>예상 방향: {p.sign > 0 ? '같은 쪽' : '반대쪽'}</span>}
-      <p>{p.why}</p>{p.other && <p className="note">다른 설명: {p.other}</p>}<code>stockdash factors approve {p.id.includes(' ') ? `'${p.id}'` : p.id}</code></li>)}</ul>
-    <p className="note">쓰지 않으려면 approve 대신 reject와 --why를 적어요. 화면에서는 아무것도 바꿀 수 없어요.</p>
+      <p>{p.why}</p>{p.other && <p className="note">다른 설명: {p.other}</p>}</li>)}</ul>
   </Card>
 }
 
@@ -163,7 +162,7 @@ function Deep({ d }: { d: Factors }) {
 function One({ id }: { id: string }) {
   const { data: d, error } = usePoll<Factor>(`/api/factors/one?id=${encodeURIComponent(id)}`, 300)
   const back = <div className="pick"><a href="#/factors">← 영향 요소 모두 보기</a></div>
-  if (!d) return <>{back}<p className="empty" role={error ? 'alert' : undefined}>{error ?? '불러오는 중이에요.'}</p></>
+  if (!d) return <>{back}<p className="empty" role={error ? 'alert' : undefined}>{error ?? '불러오는 중…'}</p></>
   const sens = d.kind === 'SENS', event = d.kind === 'EVENT', size = sens ? amount(d, d.step!) : 1, show = sens || event ? pct : ic, f = (v: number) => show(v * size)
   const x = d.detail, line = (name: string, e: { b: number; se: number; n: number }): Line => ({ name, b: e.b * size, se: e.se * size, tip: `${e.n.toLocaleString('ko-KR')}${event ? '건' : '일'}` })
   const years = (x.years ?? []).map(y => line(`${y.y}년`, y)), on = (x.regimes ?? []).map(r => line(REGIME[r.id] ?? r.id, r))

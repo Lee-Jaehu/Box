@@ -13,7 +13,7 @@ import './style.css'
 import { DICT, VoiceContext, type Voice } from './terms'
 import { Tooltip } from './ui'
 
-const MENU = [['', '종합 현황'], ['signals', '5거래일 예측'], ['holdings', '보유 종목'], ['stock', '종목·트렌드'], ['factors', '영향 요소'], ['model', '예측 모델'], ['scorecard', '성적표']] as const
+const MENU = [['', '내 자산'], ['holdings', '보유 종목'], ['stock', '종목 검색'], ['signals', '5거래일 예측'], ['factors', '영향 요인'], ['model', '모델 검증'], ['scorecard', '예측 성과']] as const
 
 // 국내는 #/stock/005930, 미국은 #/stock/us/AAPL. 종목 이름의 빗금은 %2F로 적는다
 const read = () => {
@@ -40,7 +40,7 @@ function App() {
   const terms = DICT.terms.filter(t => [t.talk, t.mean, t.plain].some(v => v.toLowerCase().includes(query.trim().toLowerCase())))
   const dict = useRef<HTMLDialogElement>(null)
   useEffect(() => {
-    const change = () => { setRoute(read()); window.scrollTo(0, 0) }
+    const change = () => { dict.current?.close(); setRoute(read()); window.scrollTo(0, 0) }
     addEventListener('hashchange', change)
     return () => removeEventListener('hashchange', change)
   }, [])
@@ -48,7 +48,7 @@ function App() {
   const title = MENU.find(m => m[0] === page)![1]
   useEffect(() => {
     document.title = `${title} | 내 주식 대시보드`
-    document.querySelector('nav [aria-current]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    if (location.hash) document.querySelector<HTMLElement>('main')?.focus({ preventScroll: true })
   }, [title])
 
   const state = usePoll<State>('/api/state', 5)
@@ -61,27 +61,22 @@ function App() {
   const error = state.error ?? main?.error
 
   return <VoiceContext value={voice}>
-    {s?.demo && <div className="banner">예시 자료예요. 종목, 가격, 잔고, 모델 성적은 모두 가짜예요.</div>}
+    {s?.demo && <div className="banner">데모 · 모의 시세 및 잔고</div>}
+    <a className="skip" href="#content" onClick={e => { e.preventDefault(); document.getElementById("content")?.focus() }}>본문 바로가기</a>
     <div className="app">
       <nav aria-label="주 메뉴">
-        <div className="brand">내 주식 대시보드</div>
+        <a className="brand" href="#/">내 주식</a>
         <div className="menu">{MENU.map(([to, name]) => <a key={name} href={`#/${to}`} aria-current={to === page ? 'page' : undefined}>{name}{to === '' && !!s?.todo.length && <span className="badge" aria-label={`확인할 것 ${s.todo.length}건`}>{s.todo.length}</span>}</a>)}</div>
-        <div className="ctl">
-          <div><b id="v">말투</b><div className="seg two" role="group" aria-labelledby="v">
-            {([['talk', '커뮤니티'], ['plain', '기본']] as const).map(([v, name]) => <button key={v} aria-pressed={voice === v} onClick={() => setVoice(v)}>{name}</button>)}</div></div>
-          {page === 'stock' && <div><b id="p">조회 기간</b><div className="seg" role="group" aria-labelledby="p">
-            {PERIODS.map(([n, name]) => <button key={n} aria-pressed={days === n} onClick={() => setDays(n)}>{name}</button>)}</div></div>}
-          <button className="lk" onClick={() => dict.current!.showModal()}>용어 사전</button>
-        </div>
-        <ul className="legend" aria-label="표시 뜻">
-          <li><i className="up">▲</i>상승, 이익</li><li><i className="down">▼</i>하락, 손실</li><li><i className="dot" />{page === 'model' || page === 'factors' ? '기준 통과' : '정상, 코스피를 이긴 주'}</li>{page === 'model' && <li><i className="ref" />기준값</li>}
-        </ul>
+        <button className="gloss" onClick={() => dict.current!.showModal()}>용어 사전</button>
       </nav>
-      <main>
+      <main id="content" tabIndex={-1}>
         <header>
           <div className="ttl"><h1>{title}</h1><span className="bar" />{s && <span className="sub">{md(s.now)} {hm(s.now)}, {s.market}</span>}</div>
           {s && <Status s={s} error={state.error} />}
         </header>
+          {page === 'stock' && <div className="period"><b id="p">차트 기간</b><div className="seg" role="group" aria-labelledby="p">
+            {PERIODS.map(([n, name]) => <button key={n} aria-pressed={days === n} onClick={() => setDays(n)}>{name}</button>)}</div></div>}
+
         {error && <p className="warnbar" role="alert">{error}{(main?.data ?? s) ? '. 아래는 마지막으로 받은 자료예요.' : ''}</p>}
         {s && page === '' && summary.data && <Home data={summary.data} state={s} />}
         {s && page === 'holdings' && positions.data && <Holdings data={positions.data} state={s} />}
@@ -90,17 +85,19 @@ function App() {
         {s && page === 'signals' && <SignalsPage state={s} />}
         {page === 'scorecard' && card.data && <ScorecardPage data={card.data} pick={setVersion} />}
         {s && page === 'stock' && <Stock symbol={route.arg} us={route.us} days={days} state={s} />}
-        {!error && (!s || (main && !main.data)) && <p className="empty">불러오는 중이에요.</p>}
+        {!error && (!s || (main && !main.data)) && <p className="empty">불러오는 중…</p>}
       </main>
     </div>
     <Tooltip />
     <dialog ref={dict} aria-labelledby="dt" onClick={e => { if (e.target === e.currentTarget) e.currentTarget.close() }}><div>
       <div className="head"><h2 id="dt">용어 사전</h2><button className="lk" onClick={() => dict.current!.close()}>닫기</button></div>
+          <div><b id="v">용어 표시</b><div className="seg two" role="group" aria-labelledby="v">
+            {([['talk', '커뮤니티'], ['plain', '기본']] as const).map(([v, name]) => <button key={v} aria-pressed={voice === v} onClick={() => setVoice(v)}>{name}</button>)}</div></div>
       <label>용어 검색 <input type="search" value={query} onChange={e => setQuery(e.target.value)} placeholder="예: 평단, 매입가" /></label>
       <p role="status">{terms.length ? terms.length + '개 용어' : '일치하는 용어가 없습니다.'}</p>
       <div className="scroll"><table className="text"><thead><tr><th>말</th><th>뜻</th><th>'기본' 말투에서는</th></tr></thead>
         <tbody>{terms.map(t => <tr key={t.id}><th>{t.talk}</th><td>{t.mean}</td><td>{t.plain}</td></tr>)}</tbody></table></div>
-      <p className="note">{DICT.plain_only.map(t => t.replace(/ \(.*\)/, '')).join(', ')}에서는 말투와 상관없이 기본 말만 써요.</p>
+      <p className="note">{DICT.plain_only.map(t => t.replace(/ \(.*\)/, '')).join(', ')}에서는 기본 용어만 표시합니다.</p>
     </div></dialog>
   </VoiceContext>
 }
@@ -109,8 +106,8 @@ function App() {
 function Status({ s, error }: { s: State; error: string | null }) {
   const bad = error ? '연결 끊김' : s.stale ? '잔고 멈춤' : s.diff ? '잔고 확인' : !s.account_at ? '잔고 없음' : null
   const age = s.account_age === null ? null : s.session && s.account_age < 3600 ? s.account_age < 60 ? `${s.account_age}초 전` : `${Math.floor(s.account_age / 60)}분 전` : `${md(s.account_at!)} ${hm(s.account_at!)}`
-  return <div className="st"><strong className={bad ? 'bad' : ''}><i className={bad ? 'dot off' : 'dot'} />{bad ?? '잔고 정상'}</strong>
-    {age && <span>잔고 {age}</span>}{s.diff !== null && <span>합계 차이 {won(s.diff)}원</span>}<span className="tag">조회 전용</span></div>
+  return <div className="st"><strong className={bad ? 'bad' : ''}><i className={bad ? 'dot off' : 'dot'} />{bad ?? '잔고'}</strong>
+    {age && <span>{age}</span>}{s.diff !== null && s.diff !== 0 && <span>합계 차이 {won(s.diff)}원</span>}<span className="tag">조회 전용</span></div>
 }
 
 createRoot(document.getElementById('root')!).render(<StrictMode><App /></StrictMode>)

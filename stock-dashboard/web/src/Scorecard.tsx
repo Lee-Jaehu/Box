@@ -13,7 +13,7 @@ const err = (v: number | null, unit: string, scale = 100) => v === null ? '오�
 
 export function ScorecardPage({ data: d, pick }: { data: Scorecard; pick: (v: string) => void }) {
   const p = d.progress, s = d.signals, l = d.live
-  if (!d.version || !p || !s || !l) return <section className="card"><p className="empty">아직 저장한 예측이 없어요. 매일 예측을 저장하고 5거래일 뒤에 채점하면 여기에 성적이 쌓여요.</p></section>
+  if (!d.version || !p || !s || !l) return <section className="card"><p className="empty">평가 결과 없음 · 예측 후 5거래일에 집계</p></section>
   const observing = d.stage === 'OBSERVE'
   return <>
     <section className="card slim"><h2>{d.version}, {STAGE[d.stage!]} 단계</h2><span className="bar" />
@@ -59,7 +59,7 @@ export function ScorecardPage({ data: d, pick }: { data: Scorecard; pick: (v: st
         <tbody>{p.records.map(r => <tr key={r.d}><th>{md(r.d)}</th>{r.saved_at === null ? <td colSpan={7}>저장하지 못했어요</td> : <>
           <td>{md(r.saved_at)} {hm(r.saved_at)}{!r.on_time && ' (늦음)'}</td><td>{r.rows!.toLocaleString('ko-KR')}</td><td>{r.candidates}</td><td><code>{r.digest ?? '−'}</code></td>
           <td>{r.emailed ? '보냄' : '−'}</td><td>{r.same === null ? '아직' : r.same ? '같음' : '다름'}</td><td>{r.scored ? '끝남' : '아직'}</td></>}</tr>)}</tbody></table></div>
-      <p className="note">저장한 예측은 07:50에 잠그고 그 뒤에는 고칠 수 없어요. 해시는 예측 전체를 짧게 줄인 값이라, 메일에 남은 값과 같으면 나중에 바꾸지 않았다는 증거가 돼요.</p>
+      <p className="note">예측 기록 확정 07:50 · 이후 수정 불가</p>
     </Card>
     <p className="note">실제로 사고판 <Term id="take" />·<Term id="cut" /> 횟수와 실제 비용은 모의투자부터 나와요.</p>
   </>

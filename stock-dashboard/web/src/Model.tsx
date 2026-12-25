@@ -35,22 +35,21 @@ function Headline({ d }: { d: Model }) {
   const now = d.models[0]
   const [title, sub, tag] = d.status === 'PASSED'
     ? now ? [now.id, `${+now.valid_from.slice(5, 7)}월 ${+now.valid_from.slice(8, 10)}일부터 쓰는 모델`, <Tag kind="ok">통과</Tag>]
-      : ['통과한 모델이 있어요', `${d.shown!.no}번 실험. 아직 쓸 모델을 학습하지 않았어요 (stockdash train)`, <Tag kind="ok">통과</Tag>]
-    : d.status === 'FAILED' ? ['아직 통과한 모델이 없어요', `실험 ${d.registered}번 모두 기준에 모자라요. 예측과 자동 매매는 켜지 않아요. 아래는 가장 나았던 ${d.shown!.no}번 실험이에요`, null]
-    : d.status === 'RUNNING' ? ['실험하는 중이에요', `${d.registered}번 중 ${d.done}번 끝났어요. 성적은 모두 끝난 뒤에 한꺼번에 보여드려요`, null]
-    : ['아직 실험 전이에요', '모델을 만들기 전에 아래 점검부터 해요', null]
+      : ['검증 통과', `${d.shown!.no}번 실험 · 학습 대기`, <Tag kind="ok">통과</Tag>]
+    : d.status === 'FAILED' ? ['검증 통과 모델 없음', `실험 ${d.registered}건 미달 · 최고 성과 ${d.shown!.no}번`, null]
+    : d.status === 'RUNNING' ? ['검증 중', `${d.registered}건 중 ${d.done}건 완료`, null]
+    : ['검증 대기', '사전 점검 단계', null]
   return <section className="card slim"><h2>{title}</h2><span className="bar" /><span className="sub">{sub}</span>{tag}</section>
 }
 
 function Before({ d }: { d: Model }) {
   return <div className="g2">
-    <Card title="실험 전 점검" sub="통과하지 못하면 먼저 원인을 확인해요">
+    <Card title="사전 점검">
       <Conditions head={['점검', '결과']} rows={d.checks.map(c => ({ key: c.id, name: PRE[c.id]!, cells: [], ok: c.ok }))} />
-      <p className="note">stockdash trials check로 점검해요.</p>
     </Card>
-    <Card title="실험 순서" sub="미리 정한 횟수만 하고, 결과를 본 뒤 기준을 바꾸지 않아요">
+    <Card title="검증 계획">
       {d.trials.length ? <Trials d={d} /> : <p className="note">로지스틱 회귀, LightGBM, 둘의 평균을 가격 정보만으로 한 번, 시장·공시 정보를 더해 한 번씩 실험해요.</p>}
-      <p className="note">검증 구간이 2026년 하반기까지라서, 그 기간의 정답이 모두 나와야 실험이 시작돼요. 일부만 먼저 보면 결과를 미리 보는 셈이에요.</p>
+      <p className="note">검증 기간 전체의 실제 수익률이 필요합니다.</p>
     </Card>
   </div>
 }
@@ -101,7 +100,7 @@ function Result({ d, s }: { d: Model; s: Shown }) {
         <div>{[...s.influence, { label: `나머지 ${s.rest.count}개`, how: '', share: s.rest.share, mark: null, id: null }].map((x, i) =>
           <div className="inf" key={x.label}><span {...(x.how ? { 'data-tip': x.how, tabIndex: 0 } : {})}>{x.label}{x.mark && (x.id ? <a href={factorLink(x.id)}><MarkTag mark={x.mark} /></a> : <MarkTag mark={x.mark} />)}</span>
             <div className="trk"><i style={{ left: 0, width: `${x.share / high * 100}%`, background: i < s.influence.length ? 'var(--me)' : '#B9BACB' }} /></div><b>{Math.round(x.share * 100)}%</b></div>)}</div>
-        <p className="note">이름에 올리거나 누르면 계산식이 나와요. 많이 참고한다고 그 정보가 주가를 움직인다는 뜻은 아니에요.</p>
+        <p className="note">모델 중요도는 인과관계를 의미하지 않습니다.</p>
         <Lean x={s.leaning} />
       </Card>
       <Card title="학습 기록" sub="같은 방법으로 6개월마다">
