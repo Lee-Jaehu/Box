@@ -9,6 +9,10 @@ export const pct = (v: number, digits = 2) => {
   const t = (Math.abs(v) * 100).toFixed(digits)
   return (Number(t) === 0 ? '' : v > 0 ? '+' : '−') + t + '%'
 }
+/** 오름과 내림 표시 */
+export const signOf = (v: number) => (v > 0 ? '▲ ' : v < 0 ? '▼ ' : '')
+/** 비율의 차이 */
+export const pp = (v: number, digits = 2) => pct(v, digits).replace('%', '%p')
 export const tone = (v: number | null | undefined) => (!v ? '' : v > 0 ? 'up' : 'down')
 /** 2027-01-14 → 1/14 */
 export const md = (d: string) => `${+d.slice(5, 7)}/${+d.slice(8, 10)}`

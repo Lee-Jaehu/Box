@@ -1,10 +1,12 @@
-import { Fragment } from 'react'
+import { Fragment, useContext, useEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react'
 import type { Account, Bar, Holding, Range, StockChart, Week } from './api'
 import { md, mdk, pct, signed, won, WON, type Money } from './format'
-import { Term, useWord } from './terms'
+import { Term, useWord, VoiceContext } from './terms'
 import { Sized } from './ui'
 
-const UP = '#C92A34', DOWN = '#1561C9', INK = '#2C2C3A', REF = '#3A3A66', MUT = '#8E8FA6', ME = '#5546D6', GRID = '#EDEDF3'
+/** 차트의 색. 값은 style.css에 있고 밝은 화면과 어두운 화면에서 다르다 */
+export const UP = 'var(--up)', DOWN = 'var(--down)', INK = 'var(--ink)', REF = 'var(--ref)', AXIS = 'var(--axis)', ME = 'var(--mark)', GRID = 'var(--grid)', BAND = 'var(--band)', ERR = 'var(--err)', BG = 'var(--bg)'
+const PLAIN = 'var(--band2)', VOL = 'var(--vol)', BURST = 'var(--vol2)'
 const path = (pts: [number, number][]) => pts.map((p, i) => `${i ? 'L' : 'M'}${p[0].toFixed(1)} ${p[1].toFixed(1)}`).join('')
 
 /** 보기 좋은 눈금 */
@@ -20,12 +22,12 @@ const Hit = ({ x, y, w, h, tip }: { x: number; y: number; w: number; h: number; 
   <rect x={x} y={y} width={Math.max(0, w)} height={h} fill="transparent" data-tip={tip} />
 
 const barTip = (b: Bar, extra = '', m = WON.axis) => [
-  `${mdk(b.d)}${b.live ? ' 지금' : ''}`,
+  `${mdk(b.d)}${b.live ? ' 장중' : ''}`,
   b.o === null ? `종가 ${m(b.c)} (거래 없음)` : `시가 ${m(b.o)}  고가 ${m(b.h!)}\n저가 ${m(b.l!)}  ${b.live ? '현재가' : '종가'} ${m(b.c)}`,
   `거래량 ${won(b.v)}주${extra}`].join('\n')
 
 function Candle({ b, x, w, y }: { b: Bar; x: number; w: number; y: (v: number) => number }) {
-  if (b.o === null) return <line x1={x - w / 2} x2={x + w / 2} y1={y(b.c)} y2={y(b.c)} stroke={MUT} strokeWidth={1.4} />
+  if (b.o === null) return <line x1={x - w / 2} x2={x + w / 2} y1={y(b.c)} y2={y(b.c)} stroke={AXIS} strokeWidth={1.4} />
   const c = b.c >= b.o ? UP : DOWN
   return <>
     <line x1={x} x2={x} y1={y(b.h!)} y2={y(b.l!)} stroke={c} strokeWidth={w < 4 ? 0.8 : 1.2} />
@@ -42,16 +44,48 @@ const avgFits = (bars: Bar[], avg: number) => {
 }
 
 export const PriceLegend = ({ f, bars, avg, money = WON, showMA = true }: { showMA?: boolean; f: StockChart['forecast']; bars?: Bar[]; avg?: number | null; money?: Money }) => <div className="lg">
-  {showMA && <><span><i style={{ borderColor: REF }} />20일 평균</span><span><i style={{ borderColor: MUT }} />60일 평균</span></>}
-  <span><i className="box" style={{ background: '#5C5D70' }} /><Term id="vol" /></span>
-  {bars && avg && <span>{avgFits(bars, avg) && <i style={{ borderColor: INK, borderTopStyle: 'dashed' }} />}<Term id="avg" /> {money.axis(avg)}{!avgFits(bars, avg) && ', 차트 밖이에요'}</span>}
-  {f.path.length > 0 && <span><i className="box" style={{ background: f.range_kind === 'SIMPLE' ? '#DCDCE8' : '#DDD8F8' }} />앞으로 5거래일 예측 범위, 선은 가운데 값</span>}
+  {showMA && <><span><i style={{ borderColor: REF }} />20일 평균</span><span><i style={{ borderColor: AXIS }} />60일 평균</span></>}
+  <span><i className="box" style={{ background: BURST }} /><Term id="vol" /></span>
+  {bars && avg && <span>{avgFits(bars, avg) && <i style={{ borderColor: INK, borderTopStyle: 'dashed' }} />}<Term id="avg" /> {money.axis(avg)}{!avgFits(bars, avg) && ' (차트 범위 밖)'}</span>}
+  {f.path.length > 0 && <span><i className="box" style={{ background: f.range_kind === 'SIMPLE' ? PLAIN : BAND }} />5거래일 예측 범위 · 선은 중앙값</span>}
 </div>
 
+/** 가리킨 곳의 날짜와 가격, 끌어서 옮기기, Ctrl+휠(두 손가락 벌리기)로 확대. 움직일 때 봉은 다시 그리지 않는다 */
+function Plot({ pw, cw, top, bottom, base, value, day, move, zoom, children }: { pw: number; cw: number; top: number; bottom: number; base: number; value: (y: number) => string; day: (i: number) => string | null
+  move?: (bars: number) => void; zoom?: (closer: boolean) => void; children: ReactNode }) {
+  const [at, setAt] = useState<{ x: number; y: number } | null>(null), box = useRef<SVGGElement>(null), grab = useRef<{ x: number; done: number } | null>(null)
+  useEffect(() => {
+    const g = box.current!
+    const wheel = (e: WheelEvent) => { if (e.ctrlKey && zoom) { e.preventDefault(); zoom(e.deltaY < 0) } }
+    g.addEventListener('wheel', wheel, { passive: false })
+    return () => g.removeEventListener('wheel', wheel)
+  }, [zoom])
+  const see = (e: PointerEvent<SVGGElement>) => {
+    const r = e.currentTarget.ownerSVGElement!.getBoundingClientRect(), x = e.clientX - r.left
+    if (grab.current && move) {
+      const n = Math.round((x - grab.current.x) / cw)
+      if (n !== grab.current.done) { move(n - grab.current.done); grab.current.done = n }
+    }
+    setAt({ x, y: e.clientY - r.top })
+  }
+  const i = at ? Math.floor(at.x / cw) : -1, d = at && at.x < pw ? day(i) : null, x = (i + 0.5) * cw
+  return <g ref={box} className={move ? 'plot move' : 'plot'} onPointerMove={see} onPointerLeave={() => setAt(null)} onPointerUp={() => { grab.current = null }} onPointerCancel={() => { grab.current = null; setAt(null) }}
+    onPointerDown={e => { if (move) { grab.current = { x: e.clientX - e.currentTarget.ownerSVGElement!.getBoundingClientRect().left, done: 0 }; e.currentTarget.setPointerCapture(e.pointerId) } }}>
+    {children}
+    {at && d && <g pointerEvents="none">
+      <line x1={x} x2={x} y1={top} y2={base} stroke={AXIS} strokeDasharray="3 3" />
+      <rect x={Math.max(0, Math.min(pw - 44, x - 22))} y={base + 4} width={44} height={20} rx={3} fill={BURST} /><text x={Math.max(22, Math.min(pw - 22, x))} y={base + 18} textAnchor="middle" className="inv">{d}</text>
+      {at.y > top && at.y < bottom && <><line x1={0} x2={pw} y1={at.y} y2={at.y} stroke={AXIS} strokeDasharray="3 3" />
+        <rect x={pw + 3} y={at.y - 10} width={61} height={20} rx={3} fill={BURST} /><text x={pw + 8} y={at.y + 4} className="inv">{value(at.y)}</text></>}
+    </g>}
+  </g>
+}
+
 /** S7 3번: 일봉, 이동평균, 거래량, 공시와 권리락. 오른쪽에 앞으로 5거래일의 예측 범위. S2에서는 매수 상한선, 미국 주식에서는 평단선도 그린다 */
-export function PriceChart({ data, cap, avg, money = WON }: { data: StockChart; cap?: number | null; avg?: number | null; money?: Money }) {
+export function PriceChart({ data, cap, avg, money = WON, height: H = 420, move, zoom }: { data: StockChart; cap?: number | null; avg?: number | null; money?: Money; height?: number
+  move?: (bars: number) => void; zoom?: (closer: boolean) => void }) {
   const word = useWord()
-  const { bars, forecast: f } = data, n = bars.length, H = 420, top = 12, bottom = 300, vTop = 334, vH = 52
+  const { bars, forecast: f } = data, n = bars.length, top = 12, bottom = H - 120, vTop = H - 86, vH = 52
   return <Sized height={H} label={`${data.name}의 일봉 및 거래량`}>{W => {
     // 예측은 마지막으로 본 종가에서 시작한다. 오늘 봉이 이미 있으면 첫날은 그 자리다
     const from = f.path.length ? bars.findIndex(b => b.d === f.last_day) : -1, ahead = from < 0 ? [] : f.path
@@ -86,30 +120,32 @@ export function PriceChart({ data, cap, avg, money = WON }: { data: StockChart; 
     })
     return <>
       {ticks(lo, hi, 6).map(v => <Fragment key={v}><line x1={0} x2={pw} y1={y(v)} y2={y(v)} stroke={GRID} />{Math.abs(y(v) - y(last.c)) > 17 && <text x={pw + 8} y={y(v) + 4}>{money.axis(v)}</text>}</Fragment>)}
-      <line x1={0} x2={pw} y1={vTop + vH} y2={vTop + vH} stroke="#C4C5D4" />
+      <line x1={0} x2={pw} y1={vTop + vH} y2={vTop + vH} stroke={AXIS} />
       {ahead.length > 0 && (() => {
         const start: [number, number] = [x(from), y(bars[from]!.c)], at = (k: 'q10' | 'q50' | 'q90') => ahead.map((r, i): [number, number] => [x(from + 1 + i), y(r[k])])
-        const color = f.range_kind === 'SIMPLE' ? '#DCDCE8' : '#DDD8F8'
+        const color = f.range_kind === 'SIMPLE' ? PLAIN : BAND
         return <>
           <path d={path([start, ...at('q90'), ...at('q10').reverse()]) + 'Z'} fill={color} />
-          <path d={path([start, ...at('q50')])} fill="none" stroke={f.range_kind === 'SIMPLE' ? '#5C5D70' : ME} strokeWidth={2} />
+          <path d={path([start, ...at('q50')])} fill="none" stroke={f.range_kind === 'SIMPLE' ? BURST : ME} strokeWidth={2} />
         </>
       })()}
       {cap && <><line x1={0} x2={pw} y1={y(cap)} y2={y(cap)} stroke={REF} strokeWidth={1.8} /><text x={4} y={y(cap) - 6} className="k">매수 상한 {won(cap)}</text></>}
       {mine && <line x1={0} x2={pw} y1={y(mine)} y2={y(mine)} stroke={INK} strokeWidth={1.4} strokeDasharray="5 4" />}
       {bars.map((b, i) => <Fragment key={b.d}>
         <Candle b={b} x={x(i)} w={bw} y={y} />
-        <rect x={x(i) - bw / 2} y={vTop + vH - b.v / vm * vH} width={bw} height={b.v / vm * vH} fill={b.burst ? '#5C5D70' : '#B9BACB'} />
+        <rect x={x(i) - bw / 2} y={vTop + vH - b.v / vm * vH} width={bw} height={b.v / vm * vH} fill={b.burst ? BURST : VOL} />
       </Fragment>)}
-      <path d={line('ma60')} fill="none" stroke={MUT} strokeWidth={1.8} strokeLinejoin="round" />
+      <path d={line('ma60')} fill="none" stroke={AXIS} strokeWidth={1.8} strokeLinejoin="round" />
       <path d={line('ma20')} fill="none" stroke={REF} strokeWidth={1.8} strokeLinejoin="round" />
-      <text x={0} y={vTop - 6}>거래량</text>
+      <text x={pw + 8} y={vTop + vH}>거래량</text>
       <rect x={pw + 3} y={y(last.c) - 10} width={right - 3} height={20} rx={3} fill={INK} />
       <text x={pw + 8} y={y(last.c) + 4} className="inv">{money.axis(last.c)}</text>
       {bars.map((b, i) => i % step === 0 && i <= n - step / 2 && <text key={b.d} x={Math.max(18, x(i))} y={H - 12} textAnchor="middle">{md(b.d)}</text>)}
+      <Plot pw={pw} cw={cw} top={top} bottom={bottom} base={vTop + vH} move={move} zoom={zoom} value={v => money.axis(hi - (v - top) / (bottom - top) * (hi - lo))}
+        day={i => (d => d ? md(d) : null)(bars[i]?.d ?? ahead[i - from - 1]?.d)}>
       {bars.map((b, i) => <Hit key={b.d} x={x(i) - cw / 2} y={0} w={cw} h={vTop + vH} tip={barTip(b, (b.burst ? ` (${word('vol')})` : '') + (i > from && from >= 0 && ahead[i - from - 1] ? `\n${span(ahead[i - from - 1]!)}` : ''), money.axis)} />)}
       {ahead.map((r, i) => from + 1 + i >= n && <Hit key={i} x={x(from + 1 + i) - cw / 2} y={0} w={cw} h={vTop + vH}
-        tip={`${r.d ? mdk(r.d) : `${i + 1}거래일째`}, ${i + 1}거래일째 종가\n${span(r)}\n가운데 ${won(r.q50)}`} />)}
+        tip={`${r.d ? mdk(r.d) : `${i + 1}거래일째`}, ${i + 1}거래일째 종가\n${span(r)}\n중앙값 ${won(r.q50)}`} />)}
       {[...marks].sort((a, b) => a[0] - b[0]).map(([i, m]) => {
         const b = bars[i]!, yy = Math.min(bottom - 20, y(b.l ?? b.c) + 8), label = x(i) - used > 40
         if (label) used = x(i)
@@ -119,12 +155,13 @@ export function PriceChart({ data, cap, avg, money = WON }: { data: StockChart; 
           <rect x={x(i) - 12} y={yy - 4} width={24} height={28} fill="transparent" />
         </g>
       })}
-      {crosses.map(c => <g key={c.d} data-tip={`${mdk(c.d)} ${word(c.term)}\n20일 평균이 60일 평균 ${c.term === 'golden' ? '위로 넘어섰어요' : '아래로 내려갔어요'}`}>
-          {c.fits && <line x1={c.x} x2={c.x} y1={y(c.at) + 6} y2={bottom + 2} stroke={MUT} strokeDasharray="2 3" />}
-          <circle cx={c.x} cy={y(c.at)} r={5.5} fill="#fff" stroke={REF} strokeWidth={2.2} />
+      {crosses.map(c => <g key={c.d} data-tip={`${mdk(c.d)} ${word(c.term)}\n20일 평균이 60일 평균 ${c.term === 'golden' ? '상향 돌파' : '하향 돌파'}`}>
+          {c.fits && <line x1={c.x} x2={c.x} y1={y(c.at) + 6} y2={bottom + 2} stroke={AXIS} strokeDasharray="2 3" />}
+          <circle cx={c.x} cy={y(c.at)} r={5.5} fill={BG} stroke={REF} strokeWidth={2.2} />
           {c.fits && <text x={c.mid} y={bottom + 16} className="k" textAnchor="middle">{word(c.term)}</text>}
           <rect x={c.x - 12} y={y(c.at) - 12} width={24} height={24} fill="transparent" />
         </g>)}
+      </Plot>
     </>
   }}</Sized>
 }
@@ -139,7 +176,7 @@ export function MiniChart({ h }: { h: Holding }) {
     const hi = Math.max(...vals), lo = Math.min(...vals), y = (v: number) => 8 + (hi - v) / (hi - lo || 1) * 140
     return <>
       {h.bars.map((b, i) => <Candle key={b.d} b={b} x={x(i)} w={Math.min(12, cw * 0.62)} y={y} />)}
-      <line x1={0} x2={pw} y1={y(h.avg)} y2={y(h.avg)} stroke="#5C5D70" strokeWidth={1.2} strokeDasharray="4 3" />
+      <line x1={0} x2={pw} y1={y(h.avg)} y2={y(h.avg)} stroke={BURST} strokeWidth={1.2} strokeDasharray="4 3" />
       <text x={pw + 6} y={y(h.avg) + 4}>{word('avg') === '평단' ? '평단' : '매입'} {won(h.avg)}</text>
       {h.stop && <><line x1={0} x2={pw} y1={y(h.stop)} y2={y(h.stop)} stroke={REF} strokeWidth={1.8} /><text x={pw + 6} y={y(h.stop) + 4}>손절 {won(h.stop)}</text></>}
       <text x={0} y={H - 6}>{md(h.bars[0]!.d)}</text>
@@ -149,25 +186,32 @@ export function MiniChart({ h }: { h: Holding }) {
   }}</Sized>
 }
 
-/** S1 5번: 막대는 나, 가로선은 코스피 */
-export function WeeklyChart({ weeks, who = '나' }: { weeks: Week[]; who?: string }) {
+/** S4 표 안의 21일 추이. 축이 없으므로 모양만 본다 */
+export function Spark({ bars }: { bars: Bar[] }) {
+  const c = bars.map(b => b.c), lo = Math.min(...c), hi = Math.max(...c), W = 76, H = 24
+  if (c.length < 2) return <span className="faint">−</span>
+  const pts = c.map((v, i): [number, number] => [i / (c.length - 1) * (W - 6) + 1, 3 + (hi - v) / (hi - lo || 1) * (H - 6)]), end = pts.at(-1)!
+  return <svg width={W} height={H} role="img" aria-label={`최근 ${c.length}거래일 ${pct(c.at(-1)! / c[0]! - 1, 1)}`} data-tip={`최근 ${c.length}거래일 ${pct(c.at(-1)! / c[0]! - 1, 1)}`}>
+    <path d={path(pts)} fill="none" stroke={AXIS} strokeWidth={1.6} strokeLinejoin="round" /><circle cx={end[0]} cy={end[1]} r={2.6} fill={ME} /></svg>
+}
+
+/** S1: 막대는 내 계좌(또는 선정 종목), 가로선은 코스피 */
+export function WeeklyChart({ weeks, who = '내 계좌' }: { weeks: Week[]; who?: string }) {
   const H = 236
-  return <Sized height={H} label={`주별 수익, ${who} vs 코스피`}>{W => {
+  return <Sized height={H} label={`주간 수익률, ${who}와 코스피`}>{W => {
     const vals = weeks.flatMap(w => [w.mine ?? 0, w.kospi ?? 0]).map(v => v * 100)
     const hi = Math.max(1, ...vals) * 1.1, lo = Math.min(-1, ...vals) * 1.1
     const y = (v: number) => 12 + (hi - v) / (hi - lo) * 164, left = 40, cw = (W - left) / weeks.length, bw = Math.min(28, cw * 0.5)
     return <>
-      {ticks(lo, hi, 4).map(v => <Fragment key={v}><line x1={left - 6} x2={W} y1={y(v)} y2={y(v)} stroke={Math.abs(v) < 1e-9 ? MUT : GRID} /><text x={0} y={y(v) + 4}>{pct(v / 100, 1)}</text></Fragment>)}
+      {ticks(lo, hi, 4).map(v => <Fragment key={v}><line x1={left - 6} x2={W} y1={y(v)} y2={y(v)} stroke={Math.abs(v) < 1e-9 ? AXIS : GRID} /><text x={0} y={y(v) + 4}>{pct(v / 100, 1)}</text></Fragment>)}
       {weeks.map((w, i) => {
         const x = left + (i + 0.5) * cw, a = (w.mine ?? 0) * 100, k = w.kospi === null ? null : w.kospi * 100
-        const beat = w.mine !== null && w.kospi !== null && w.mine > w.kospi
         return <Fragment key={w.from}>
           {w.mine !== null && <rect x={x - bw / 2} y={Math.min(y(0), y(a))} width={bw} height={Math.abs(y(a) - y(0))} fill={a >= 0 ? UP : DOWN} />}
           {k !== null && <line x1={x - bw * 0.7} x2={x + bw * 0.7} y1={y(k)} y2={y(k)} stroke={REF} strokeWidth={2.6} />}
-          {beat && <circle cx={x} cy={188} r={5} fill="#A9DDBB" />}
           <text x={x} y={210} className="k" textAnchor="middle">{w.mine === null ? '확인' : pct(w.mine, W < 420 ? 1 : 2).replace('%', '')}</text>
           {(cw >= 44 || (weeks.length - 1 - i) % 2 === 0) && <text x={x} y={228} textAnchor="middle">{md(w.from)}</text>}
-          <Hit x={x - cw / 2} y={0} w={cw} h={H} tip={`${md(w.from)}~${md(w.to)}\n${who} ${w.mine === null ? '모르는 돈이 있어 계산하지 않았어요' : pct(w.mine)}\n코스피 ${w.kospi === null ? '자료 없음' : pct(w.kospi)}${beat ? '\n코스피를 이겼어요' : ''}`} />
+          <Hit x={x - cw / 2} y={0} w={cw} h={H} tip={`${md(w.from)}~${md(w.to)}\n${who} ${w.mine === null ? '입출금 확인 필요' : pct(w.mine)}\n코스피 ${w.kospi === null ? '자료 없음' : pct(w.kospi)}`} />
         </Fragment>
       })}
     </>
@@ -196,7 +240,7 @@ export function LineChart({ days, series, height, label, format, refLine, range 
       {refLine && <><line x1={left} x2={left + pw} y1={y(refLine.v)} y2={y(refLine.v)} stroke={REF} strokeWidth={1.4} /><text x={left + pw + 8} y={y(refLine.v) + 4}>{refLine.name}</text></>}
       {series.map(s => <path key={s.name} d={path(s.values.flatMap((v, i) => v === null ? [] : [[x(i), y(v)] as [number, number]]))} fill="none" stroke={s.color} strokeWidth={s.bold ? 2.2 : 1.6} strokeLinejoin="round" />)}
       {ends.map(e => e.i >= 0 && <Fragment key={e.name}>
-        {e.bold && <circle cx={x(e.i)} cy={y(e.values[e.i]!)} r={4.5} fill={e.color} stroke="#fff" strokeWidth={2} />}
+        {e.bold && <circle cx={x(e.i)} cy={y(e.values[e.i]!)} r={4.5} fill={e.color} stroke={BG} strokeWidth={2} />}
         {e.name && <text x={left + pw + 8} y={e.y + 4} className={e.bold ? 'k' : ''}>{e.name}</text>}
       </Fragment>)}
       <text x={left} y={height - 6}>{md(days[0]!)}</text>
@@ -208,7 +252,7 @@ export function LineChart({ days, series, height, label, format, refLine, range 
 
 /** S1 6번, S4 6번: 가운데가 평단인 손익 막대 */
 export function HoldingBars({ account }: { account: Account }) {
-  const word = useWord()
+  const word = useWord(), talk = useContext(VoiceContext) === 'talk'
   const vals = account.rows.flatMap(h => [h.net_pct ?? 0, ...(h.stop ? [h.stop / h.avg - 1] : [])]).map(v => v * 100)
   const lim = Math.max(5, Math.ceil(Math.max(...vals.map(Math.abs)) / 5) * 5), x = (v: number) => (v + lim) / (2 * lim) * 100
   return <div>
@@ -217,12 +261,12 @@ export function HoldingBars({ account }: { account: Account }) {
       return <div className="ln" key={h.symbol}>
         <a href={`#/stock/${h.symbol}`}>{h.name}</a>
         <b className={h.net >= 0 ? 'up' : 'down'}>{h.net_pct === null ? '−' : pct(h.net_pct)}</b>
-        <div className="trk" role="img" aria-label={`비용 뺀 손익 ${pct(h.net_pct ?? 0)}, ${signed(h.net)}원`} data-tip={`${h.name}\n비용 뺀 손익 ${signed(h.net)}원 (${pct(h.net_pct ?? 0)})`}>
+        <div className="trk" role="img" aria-label={`평가손익 ${pct(h.net_pct ?? 0)}, ${signed(h.net)}원`} data-tip={`${h.name}\n평가손익 ${signed(h.net)}원 (${pct(h.net_pct ?? 0)})`}>
           <i style={{ left: `${Math.min(50, at)}%`, width: `${Math.abs(at - 50)}%`, background: v >= 0 ? UP : DOWN }} />
           {h.stop && <u style={{ left: `${x((h.stop / h.avg - 1) * 100)}%` }} />}
           <u className="mid" />
         </div>
-        <span><Term id={h.net >= 0 ? 'win' : 'stuck'} />{h.days !== null && `, ${h.days}일째`}</span>
+        <span>{signed(h.net)}원{talk && <> <Term id={h.net >= 0 ? 'win' : 'stuck'} /></>}</span>
       </div>
     })}
     <div className="ln axis"><span /><span /><span><i>−{lim}%</i><i>{word('avg')}</i><i>+{lim}%</i></span><span /></div>

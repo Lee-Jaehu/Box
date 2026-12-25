@@ -79,16 +79,16 @@ def test_one_page_in_the_morning(conn, collector, ready):
     got = body(conn)
     # 큰 보유 종목의 것부터. 내 목록에 없는 종목과 지분 보고는 없다
     assert [r["body"]["id"] for r in got["filing"]] == [second, first] and got["filing"][0]["url"].endswith(f"rcpNo={second}")
-    assert got["filing"][0]["body"]["plain"] == "앞서 낸 공시를 고쳤어요. 매출에 견줘 큰 공급 계약을 맺었어요"
+    assert got["filing"][0]["body"]["plain"] == "기존 공시 정정. 매출 대비 규모가 큰 공급 계약"
     assert got["schedule"] == got["care"] == got["relation"] == []
 
     m = {r["body"].get("id") or r["symbol"]: r for r in got["market"]}
     assert set(m) == {"USDKRW", "USDJPY", "SPX", "NASDAQ", "SOX", "VIX", "WTI", "COPPER", "GOLD", "US2Y", "US10Y", "US30Y", "US10Y_REAL", "DEMOA"}
     spx = m["SPX"]                                                                 # 가짜 값은 6900 + 날짜/100. 25일은 해외가 열린 날로 친다
     assert (spx["as_of"], spx["body"]["value"], spx["body"]["prev"], spx["body"]["prev_d"]) == (date(2026, 12, 28), 6900.28, 6900.25, "2026-12-25")
-    assert spx["body"]["change"] == pytest.approx(6900.28 / 6900.25 - 1, abs=1e-8) and spx["text"] == "S&P500 6,900.28, 앞 거래일과 같아요"
-    assert m["US10Y"]["text"] == "미국 10년물 금리 4.12%, 앞 거래일과 같아요" and m["US10Y"]["url"].endswith("month=202612")
-    assert m["DEMOA"]["us"] and m["DEMOA"]["text"] == "가상 DEMOA 103.00달러, 앞 거래일보다 3.00% 올랐어요" and m["DEMOA"]["url"] == "https://finance.yahoo.com/quote/DEMOA/history/"
+    assert spx["body"]["change"] == pytest.approx(6900.28 / 6900.25 - 1, abs=1e-8) and spx["text"] == "S&P500 6,900.28, 전 거래일과 동일"
+    assert m["US10Y"]["text"] == "미국 10년물 금리 4.12%, 전 거래일과 동일" and m["US10Y"]["url"].endswith("month=202612")
+    assert m["DEMOA"]["us"] and m["DEMOA"]["text"] == "가상 DEMOA 103.00달러, 전 거래일 대비 3.00% 상승" and m["DEMOA"]["url"] == "https://finance.yahoo.com/quote/DEMOA/history/"
     assert all(r["url"] and r["got_at"] and r["as_of"] and r["place"] for rows in got.values() for r in rows)
 
 
@@ -99,7 +99,7 @@ def test_second_version_only_when_something_changed(conn, collector, ready):
     conn.execute("INSERT INTO restriction (symbol, checked_at, blocked, reasons, payload) VALUES (%s, '2026-12-29 07:30+09', true, '{관리종목,거래정지}', '{}')", (SMALL,))
     assert brief.run(collector(at("08:20"))) and n() == 2
     care = body(conn)["care"][0]
-    assert care["text"] == "가상식품: 거래 제한이 걸렸어요: 관리종목, 거래정지" and "tradinghaltissue" in care["url"]
+    assert care["text"] == "가상식품: 거래 제한: 관리종목, 거래정지" and "tradinghaltissue" in care["url"]
     assert brief.run(collector(at("08:30")), again=True) and n() == 3
     with pytest.raises(psycopg.errors.RaiseException):
         conn.execute("UPDATE brief_line SET text = '고침'")
@@ -151,7 +151,7 @@ def test_after_a_long_holiday_adds_up_the_days_we_missed(conn, settings, collect
     # 국내 장은 22일에 21일(뉴욕)까지의 값을 봤고, 환율은 22일 값까지 봤다
     assert conn.execute("SELECT since FROM brief").fetchone()["since"] == date(2026, 12, 22)
     assert m["SPX"]["body"]["since"] == {"d": "2026-12-21", "base": 1.21, "change": pytest.approx(1.28 / 1.21 - 1, abs=1e-8)}
-    assert m["SPX"]["text"] == "S&P500 1.28, 앞 거래일보다 2.40% 올랐어요. 국내 장이 쉰 사이를 모두 합치면 5.79% 올랐어요"
+    assert m["SPX"]["text"] == "S&P500 1.28, 전 거래일 대비 2.40% 상승. 국내 휴장 기간 누적 5.79% 상승"
     assert m["USDKRW"]["body"]["since"]["d"] == "2026-12-22"
 
 
@@ -190,26 +190,26 @@ def test_schedule_uses_the_last_correction_and_marks_guesses(conn, collector, re
     brief.run(collector(at()))
     rows = body(conn)["schedule"]
     assert [(r["body"]["d"], r["text"], r["basis"]) for r in rows] == [
-        ("2026-12-29", "12월 29일 가상전자 현금배당 배당락, 한 주에 350원", "fact"),
-        ("2026-12-29", "12월 29일 가상조선 현금배당 배당락, 금액은 아직 정하지 않았어요", "fact"),
+        ("2026-12-29", "12월 29일 가상전자 현금배당 배당락, 주당 350원", "fact"),
+        ("2026-12-29", "12월 29일 가상조선 현금배당 배당락, 금액 미정", "fact"),
         ("2026-12-30", "12월 30일 가상식품 유상증자 권리락", "fact"),
-        (None, "가상조선은 작년 이맘때인 1월 2일에 잠정실적을 냈어요. 올해 날짜는 아직 몰라요", "est")]
+        (None, "가상조선 잠정실적, 전년 발표일 1월 2일. 올해 일정 미정", "est")]
     assert rows[0]["url"].endswith(paper) and "seibro" in rows[1]["url"] and rows[3]["url"].endswith(guess)
     meta = conn.execute("SELECT meta FROM brief").fetchone()["meta"]
     assert meta["until"] == "2027-01-06" and meta["closed"] == ["2026-12-31", "2027-01-01"]
 
 
 @pytest.mark.parametrize(("title", "want"), [
-    ("주요사항보고서(자기주식취득결정)", "회사가 자기 주식을 사기로 했어요"), ("자기주식처분결정", "넘기기로"), ("단일판매ㆍ공급계약해지", "끝냈어요"),
-    ("주요사항보고서(유무상증자결정)", "나눠 주기도"), ("최대주주변경을수반하는주식담보제공계약체결", "바뀔 수 있는"), ("주식등의대량보유상황보고서(일반)", "5% 넘게"),
-    ("연결재무제표기준영업(잠정)실적(공정공시)", "확정하기 전"), ("[첨부정정]주요사항보고서(감자결정)", "앞서 낸 공시를 고쳤어요. 주식 수나")])
+    ("주요사항보고서(자기주식취득결정)", "회사가 자기주식 매입 결정"), ("자기주식처분결정", "자기주식 처분"), ("단일판매ㆍ공급계약해지", "계약 종료"),
+    ("주요사항보고서(유무상증자결정)", "일부는 주주에게 무상 배정"), ("최대주주변경을수반하는주식담보제공계약체결", "최대주주가 바뀔 수 있는"), ("주식등의대량보유상황보고서(일반)", "5% 이상"),
+    ("연결재무제표기준영업(잠정)실적(공정공시)", "확정 전"), ("[첨부정정]주요사항보고서(감자결정)", "기존 공시 정정. 주식 수 또는")])
 def test_filing_names_in_plain_words(title, want):
     assert want in filings.explain(title)
 
 
 def test_undone_or_unknown_filings_are_not_explained():
     assert filings.explain("주요사항보고서(유상증자결정) 철회") is None and filings.explain("처음 보는 공시") is None
-    assert filings.explain("[기재정정]유상증자결정(철회)") == "앞서 낸 공시를 고쳤어요"
+    assert filings.explain("[기재정정]유상증자결정(철회)") == "기존 공시 정정"
 
 
 # ───────────── AI 문장 ─────────────
@@ -250,13 +250,13 @@ def test_ai_never_learns_what_i_hold(conn, collector, ready, ai, monkeypatch):
 
     def answer(sent):
         spx, sox, won = ref(sent, "S&P500"), ref(sent, "반도체"), ref(sent, "원·달러")
-        good = {"text": "S&P500은 2.40% 올랐고 미국 반도체 지수도 0.57% 올랐어요", "refs": [spx, sox]}
+        good = {"text": "S&P500 2.40%, 미국 반도체 지수 0.57% 상승", "refs": [spx, sox]}
         mine, other = note(sent, "가상전자"), note(sent, "다른39")
-        return {"market": [good, good | {"refs": []}, good | {"text": "S&P500은 2.4% 올랐어요"}, good | {"text": "S&P500은 2.40% 내렸어요"},
-                           {"text": "금리 때문에 S&P500이 올랐어요", "refs": [spx]}, {"text": "S&P500은 더 오를 전망이에요", "refs": [spx]}, {"text": "원·달러 환율은 그대로예요", "refs": [won, "M99"]}],
-                "stocks": [{"name": "가상전자", "text": "새 주식을 팔아 돈을 모으기로 했어요", "refs": [mine["filings"][0]["ref"]]},
-                           {"name": "가상전자", "text": "배당을 주기로 했어요", "refs": [other["filings"][0]["ref"]]},     # 남의 공시를 댔다
-                           {"name": "다른39", "text": "주주에게 배당을 주기로 했어요", "refs": [other["filings"][0]["ref"]]}]}
+        return {"market": [good, good | {"refs": []}, good | {"text": "S&P500 2.4% 상승"}, good | {"text": "S&P500 2.40% 하락"},
+                           {"text": "금리 영향으로 S&P500 상승", "refs": [spx]}, {"text": "S&P500 추가 상승 전망", "refs": [spx]}, {"text": "원·달러 환율 보합", "refs": [won, "M99"]}],
+                "stocks": [{"name": "가상전자", "text": "신주 발행으로 자금 조달 결정", "refs": [mine["filings"][0]["ref"]]},
+                           {"name": "가상전자", "text": "배당 결정", "refs": [other["filings"][0]["ref"]]},     # 남의 공시를 댔다
+                           {"name": "다른39", "text": "주주 배당 결정", "refs": [other["filings"][0]["ref"]]}]}
     s, c = Server(answer), collector(at())
     c.settings = ai
     monkeypatch.setattr(llm, "client", lambda _: s.api())
@@ -267,8 +267,8 @@ def test_ai_never_learns_what_i_hold(conn, collector, ready, ai, monkeypatch):
     assert [set(x) for x in sent["stocks"]] == [{"name", "filings"}] * 30          # 보유인지, 얼마인지 적지 않는다
     assert "DEMOA" not in text and "보유" not in text and "관심" not in text and "000010" not in text
     got = brief.view(conn, at().replace(tzinfo=KST))["brief"]["note"]
-    assert [m["text"] for m in got["market"]] == ["S&P500은 2.40% 올랐고 미국 반도체 지수도 0.57% 올랐어요"]
-    assert [(x["symbol"], x["text"]) for x in got["stocks"]] == [(MINE, "새 주식을 팔아 돈을 모으기로 했어요")]
+    assert [m["text"] for m in got["market"]] == ["S&P500 2.40%, 미국 반도체 지수 0.57% 상승"]
+    assert [(x["symbol"], x["text"]) for x in got["stocks"]] == [(MINE, "신주 발행으로 자금 조달 결정")]
     lines = {r["no"]: r["text"] for rows in body(conn).values() for r in rows}
     assert lines[got["market"][0]["nos"][0]].startswith("S&P500") and "유상증자" in lines[got["stocks"][0]["nos"][0]]
     brief.run(c)
@@ -324,8 +324,8 @@ def test_mail_says_only_that_it_is_ready(conn, collector, ready, monkeypatch):
     filing(conn, MINE, "유상증자결정", date(2026, 12, 28))
     brief.run(c)
     brief.run(c, again=True)                                                       # 새 판이 나와도 알림은 하루 한 번
-    assert len(sent) == 1 and sent[0]["Subject"] == "아침 요약이 준비됐어요"
-    assert sent[0].get_content().strip() == "아침 요약이 준비됐어요. 대시보드에서 볼 수 있어요."
+    assert len(sent) == 1 and sent[0]["Subject"] == "아침 요약 작성 완료"
+    assert sent[0].get_content().strip() == "아침 요약이 작성됐습니다. 내용은 대시보드에서 확인하세요."
 
 
 def test_verify_finds_wrong_numbers_and_forgives_later_corrections(conn, collector, ready, capsys):
@@ -363,7 +363,7 @@ def test_command_prints_the_page(conn, collector, ready, capsys):
     brief.run(collector(at()))
     assert brief.show(conn, DAY) and not brief.show(conn, DAY + timedelta(days=1))
     out = capsys.readouterr().out
-    assert "[밤사이 시장]" in out and "https://indexes.nasdaq.com/Index/Overview/SOX" in out and "[내 종목의 새 공시] 없음" in out
+    assert "[해외 시장]" in out and "https://indexes.nasdaq.com/Index/Overview/SOX" in out and "[보유·관심종목 공시] 없음" in out
     assert "brief" in cli.EXPECTED and "brief" in views.WORK_NAMES
 
 
@@ -379,13 +379,13 @@ def web(conn, settings, tmp_path):
 def test_pins_change_only_from_our_screen(conn, settings, ready, tmp_path):
     ok = {"X-Stockdash": "1"}
     with web(conn, settings, tmp_path) as c:
-        assert [p["symbol"] for p in c.get("/api/pins").json()] == [MINE, PINNED]
+        assert [(p["symbol"], p["change"]) for p in c.get("/api/pins").json()] == [(MINE, 0), (PINNED, 0)]
         for head in ({}, {"X-Stockdash": "0"}):
             assert c.post("/api/pins", json={"symbol": SMALL}, headers=head).status_code == 403
             assert c.delete(f"/api/pins?symbol={MINE}", headers=head).status_code == 403
         assert c.options("/api/pins", headers={"Origin": "https://evil.example", "Access-Control-Request-Method": "POST"}).status_code == 405   # 다른 사이트에 허락하지 않는다
         assert [p["symbol"] for p in c.post("/api/pins", json={"symbol": PINNED}, headers=ok).json()] == [PINNED, MINE]    # 다시 넣으면 맨 앞으로
-        assert c.post("/api/pins", json={"symbol": "DEMOA", "us": True}, headers=ok).json()[0] == {"symbol": "DEMOA", "name": "가상 DEMOA", "us": True}
+        assert c.post("/api/pins", json={"symbol": "DEMOA", "us": True}, headers=ok).json()[0] == {"symbol": "DEMOA", "name": "가상 DEMOA", "us": True, "change": None}
         assert [c.post("/api/pins", json=j, headers=ok).status_code for j in ({"symbol": "999999"}, {"symbol": "'; --"}, {"symbol": "TSLA", "us": True}, {})] == [404, 404, 404, 422]
         assert [p["symbol"] for p in c.delete("/api/pins?symbol=DEMOA&us=true", headers=ok).json()] == [PINNED, MINE]
         for i in range(28):

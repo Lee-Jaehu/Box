@@ -1,4 +1,4 @@
-"""S10 영향 요소 화면과, 종목·예측 화면에 붙는 검증 상태. 저장한 시험 결과만 읽고 다시 계산하지 않는다."""
+"""S10 영향 요인 화면과, 종목·예측 화면에 붙는 검증 상태. 저장한 시험 결과만 읽고 다시 계산하지 않는다."""
 
 import math
 from datetime import date, timedelta
@@ -122,7 +122,7 @@ def changes(conn, limit: int = 14) -> list[dict]:
         "SELECT w.hypo_id, w.as_of, w.at, h.target FROM factor_watch w JOIN factor_hypo h ON h.id = w.hypo_id WHERE h.status = '확인' AND w.state = '약해짐' "
         "AND w.as_of = (SELECT max(as_of) FROM factor_watch)").fetchall()
     return [{"id": r["hypo_id"], "name": cat.label(r["hypo_id"]), "was": "확인", "now": "약해짐", "as_of": r["as_of"], "at": r["at"], "target": r["target"],
-             "reason": "매일 점검에서 힘이 사라졌다는 증거가 문턱을 넘었어요. 다음 달 시험에서 보류할지 정해요"} for r in faded] + \
+             "reason": "일일 점검의 약화 점수 1 초과. 다음 월간 검증에서 상태 확정"} for r in faded] + \
         [{"id": r["hypo_id"], "name": cat.label(r["hypo_id"]), "was": cat.SHOW[r["was"]], "now": cat.SHOW[r["now"]], "as_of": r["as_of"], "at": r["at"], "target": r["target"],
           "reason": r["reason"]} for r in rows]
 
@@ -166,17 +166,17 @@ def ladder(conn, r: dict) -> list[dict]:
     """원인에 얼마나 가까운가. 위로 갈수록 강한 증거다. ok가 None이면 하지 않은 시험이다."""
     d = r["detail"]
     rest = d.get("partial") or d.get("adds") or d.get("within")
-    out = [{"name": "우연으로 보기 어려움", "ok": r["passed"]},
-           {"name": "닮은 요소를 빼도 남음", "ok": None if rest is None else rest["b"] * r["direction"] > 2 * rest["se"] and not r["covered"]},
-           {"name": "가짜 날짜로는 나오지 않음", "ok": None if d.get("fake") is None else d["fake"] <= 0.05}]
+    out = [{"name": "우연 가능성 낮음", "ok": r["passed"]},
+           {"name": "유사 요인 제외 후에도 유지", "ok": None if rest is None else rest["b"] * r["direction"] > 2 * rest["se"] and not r["covered"]},
+           {"name": "임의 날짜에서는 미발생", "ok": None if d.get("fake") is None else d["fake"] <= 0.05}]
     nat = None
     if r["kind"] == "PRED" and r["driver"].startswith("short_"):
         found = conn.execute("SELECT info->'natural' AS n FROM factor_run ORDER BY id DESC LIMIT 1").fetchone()["n"]
         nat = any(x["p"] < 0.05 for x in found) if found else None
-    return [*out, {"name": "제도가 갑자기 바뀐 날에도 나타남", "ok": nat}]
+    return [*out, {"name": "제도 변경 전후에도 확인", "ok": nat}]
 
 
-# ───────────── 열다섯 가지 질문 ─────────────
+# ───────────── 열다섯 가지 검증 항목 ─────────────
 def answers(r: dict, kin: list[dict]) -> list[dict]:
     """문장은 모두 시험 결과에서 정해진 틀로 만든다. good이 None이면 이 자료로는 답할 수 없다는 뜻이다."""
     d, k, s, b = r["detail"], r["kind"], r["direction"], r["whole"]
@@ -185,128 +185,126 @@ def answers(r: dict, kin: list[dict]) -> list[dict]:
     size = size_of(drv) if drv else 1
     sig = lambda x: x is not None and abs(x["b"]) > 2 * x["se"]
     sure = lambda x: x["b"] * s > 2 * x["se"]
-    whom = "코스피는" if r["target"] == cat.KOSPI else f"{r['target']} 업종은"
-    than = "" if r["target"] == cat.KOSPI else "시장보다 "
+    whom = "코스피" if r["target"] == cat.KOSPI else f"{r['target']} 업종"
+    than = "" if r["target"] == cat.KOSPI else "시장 대비 "
     out = []
 
     def say(q, text, good=None):
         out.append({"q": q, "a": text, "good": good})
 
     if not d:                          # 기준을 넘지 못했고 등록된 가설도 아니라 자세한 값을 남기지 않았다
-        say("영향이 있나요", f"아직 말할 수 없어요. 함께 시험한 수를 감안한 p는 {r['q']:.2f}이고, 0.10보다 작아야 해요", False)
+        say("영향 여부", f"근거 부족. 시험 횟수를 반영한 p {r['q']:.2f}, 기준 0.10 미만", False)
         return out
     faded = state_of(r) == "약해짐"
-    say("영향이 있나요", "지난 시험까지는 우연으로 보기 어려웠지만, 요즘 자료에서는 힘이 약해졌어요" if faded and r["passed"]
-        else f"우연으로 보기 어려워요. 함께 시험한 수를 감안한 p가 {_p(r['q'])}요" if r["passed"]
-        else f"아직 말할 수 없어요. 함께 시험한 수를 감안한 p는 {r['q']:.2f}이고, 0.10보다 작아야 하며 최근 250거래일에도 방향이 같아야 해요", r["passed"] and not faded)
+    say("영향 여부", "과거에는 유의했으나 최근 자료에서 약화" if faded and r["passed"]
+        else f"유의함. 시험 횟수를 반영한 p {_p(r['q'])}" if r["passed"]
+        else f"근거 부족. 시험 횟수를 반영한 p {r['q']:.2f}, 기준 0.10 미만과 최근 250거래일 같은 방향", r["passed"] and not faded)
 
-    up = "올라요" if b > 0 else "내려요"
+    up = "상승" if b > 0 else "하락"
     if k == "SENS":
-        say("어느 방향인가요", f"{josa(name, '이', '가')} 오르면 {whom} {than}{'더 ' if than else ''}{up}" + _written(r), _agree(r))
-        say("얼마나 큰가요", f"{josa(name, '이', '가')} {step_text(drv)} 오를 때 {than}{pct(b * size)}예요 (오차 ±{abs(r['whole_se'] * size * 196):.2f}%p). "
-            f"업종이 시장과 다르게 움직인 몫의 {d['r2'] * 100:.0f}%를 설명해요" if than and d.get("r2") is not None else
-            f"{josa(name, '이', '가')} {step_text(drv)} 오를 때 {pct(b * size)}예요 (오차 ±{abs(r['whole_se'] * size * 196):.2f}%p)")
+        say("방향", f"{name} 상승 시 {whom} {than}{up}" + _written(r), _agree(r))
+        say("크기", f"{name} {step_text(drv)} 상승 시 {than}{pct(b * size)} (오차 ±{abs(r['whole_se'] * size * 196):.2f}%p)" +
+            (f". 시장과 다른 업종 변동의 {d['r2'] * 100:.0f}% 설명" if than and d.get("r2") is not None else ""))
     elif k == "EVENT":
-        say("어느 방향인가요", f"{name} 뒤 {'당일과 다음 날' if h == 0 else f'{h}거래일 동안'} {than}{up}" + _written(r), _agree(r))
-        say("얼마나 큰가요", f"평균 {pct(b)}예요 (오차 ±{r['whole_se'] * 196:.2f}%p, {r['n'] + r['later_n']:,}건)")
+        say("방향", f"{name} 후 {'당일과 익일' if h == 0 else f'{h}거래일간'} {than}{up}" + _written(r), _agree(r))
+        say("크기", f"평균 {pct(b)} (오차 ±{r['whole_se'] * 196:.2f}%p, {r['n'] + r['later_n']:,}건)")
     else:
-        say("어느 방향인가요", (f"{josa(name, '이', '가')} 클수록 뒤에 {'더 올라요' if b > 0 else '덜 올라요'}" if k == "PRED" else
-                         f"둘이 함께 {'클 때' if b > 0 else '엇갈릴 때'} 뒤에 더 올라요") + _written(r), _agree(r))
+        say("방향", (f"{josa(name, '이', '가')} 클수록 이후 상대 {'강세' if b > 0 else '약세'}" if k == "PRED" else
+                      f"두 값이 {'함께 클 때' if b > 0 else '엇갈릴 때'} 이후 상대 강세") + _written(r), _agree(r))
         gap = d["bins"][9]["b"] - d["bins"][0]["b"] if k == "PRED" and d["bins"][0] and d["bins"][9] else None
-        say("얼마나 큰가요", f"IC는 {b:.3f}예요".replace("-", "−") + (f". 상위 10%와 하위 10%의 {h}거래일 수익 차이는 {pct(gap)}p예요" if gap is not None else ""))
+        say("크기", f"IC {b:.3f}".replace("-", "−") + (f". 상위 10%와 하위 10%의 {h}거래일 수익률 차이 {pct(gap)}p" if gap is not None else ""))
 
     # 시점, 지속, 선행
     if k == "SENS":
         lags = {x["h"]: x for x in d["lags"]}
         best = max(lags.values(), key=lambda x: abs(x["b"] / x["se"]), default=None)
         if best:
-            say("언제 나타나나요", "같은 날 바로 나타나요" if best["h"] == 0 else f"{best['h']}거래일에 걸쳐 나타나요")
+            say("시점", "당일 반영" if best["h"] == 0 else f"{best['h']}거래일에 걸쳐 반영")
         end = lags.get(20)
         if end and 0 in lags:
             keep = end["b"] / lags[0]["b"] if lags[0]["b"] else 0
-            say("얼마나 이어지나요", f"20거래일 뒤에도 처음 크기의 {keep * 100:.0f}%가 남아 있어요" if sure(end) else
-                "20거래일 뒤에는 남아 있는지 알 수 없어요. 오차가 커요", sure(end))
+            say("지속 기간", f"20거래일 후에도 초기 크기의 {keep * 100:.0f}% 유지" if sure(end) else
+                "20거래일 후 유지 여부 미확인 (오차 큼)", sure(end))
         ahead = next((x for x in kin if x["driver"] == r["driver"] and x["target"] == r["target"] and x["horizon"] == 5), None)
         if ahead:
-            say("미리 말해 주나요", "이 요소가 움직인 다음 5거래일에도 같은 쪽으로 움직여요" if ahead["passed"] else
-                "다음 5거래일을 미리 말해 주지는 않아요. 움직임을 설명하는 데만 쓸 수 있어요", ahead["passed"])
+            say("선행성", "이후 5거래일도 같은 방향" if ahead["passed"] else
+                "이후 5거래일 예측력 없음. 당일 변동의 설명에만 사용 가능", ahead["passed"])
     elif k == "PRED":
         own = sorted((x for x in kin if x["kind"] == "PRED" and x["driver"] == r["driver"]), key=lambda x: x["horizon"])
         ok = [x["horizon"] for x in own if x["passed"]]
         best = max(own, key=lambda x: abs(x["whole"] / x["whole_se"]))
-        say("언제 나타나나요", f"{best['horizon']}거래일 뒤 수익과 가장 뚜렷하게 이어져요")
-        say("얼마나 이어지나요", f"{', '.join(map(str, ok))}거래일에서 기준을 넘었어요" if ok else "기준을 넘은 기간이 없어요", bool(ok))
-        say("미리 말해 주나요", "전날까지의 값으로 다음 날 시가부터의 수익을 견줬으니 미리 알 수 있는 정보예요" if r["passed"] else "아직 말할 수 없어요", r["passed"])
+        say("시점", f"{best['horizon']}거래일 후 수익률과 관계가 가장 뚜렷함")
+        say("지속 기간", f"{', '.join(map(str, ok))}거래일에서 기준 통과" if ok else "기준을 통과한 기간 없음", bool(ok))
+        say("선행성", "전일까지의 값과 익일 시가 이후 수익률의 관계로, 사전에 확인 가능한 정보" if r["passed"] else "근거 부족", r["passed"])
     elif k == "EVENT":
         long = next((x for x in kin if x["driver"] == r["driver"] and x["horizon"] == AFTER), None)
         if long:
-            say("언제 나타나나요", f"당일과 다음 날 {pct(d['day']['b'] if d.get('day') else b)}, 그 뒤 {AFTER}거래일에 {pct(long['whole'])}예요")
-            say("얼마나 이어지나요", "20거래일까지 같은 쪽으로 더 움직여요" if long["passed"] and long["whole"] * s > 0 else "당일 반응 뒤로 더 이어진다고 보기는 어려워요",
-                long["passed"])
-            say("미리 말해 주나요", "공시를 본 다음 날에 사도 그 뒤의 움직임이 남아 있어요" if long["passed"] else "공시가 나온 날과 다음 날에 거의 끝나서, 보고 나서 사면 늦어요", long["passed"])
-    say("원인인가요", _cause(r))
+            say("시점", f"당일과 익일 {pct(d['day']['b'] if d.get('day') else b)}, 이후 {AFTER}거래일 {pct(long['whole'])}")
+            say("지속 기간", "20거래일까지 같은 방향 지속" if long["passed"] and long["whole"] * s > 0 else "당일 반응 이후 지속 근거 부족", long["passed"])
+            say("선행성", "공시 익일 이후에도 추가 변동" if long["passed"] else "당일과 익일에 대부분 반영. 공시 확인 후 매수 시 효과 없음", long["passed"])
+    say("인과관계", _cause(r))
 
     if k == "SENS":
         same = [x for x in kin if x["driver"] == r["driver"] and x["horizon"] == h and x["target"] != cat.KOSPI]
         hit = [x["target"] for x in same if x["passed"]]
-        say("업종마다 다른가요", f"{len(same)}개 업종 가운데 {len(hit)}개에서만 기준을 넘었어요" + (f": {', '.join(hit[:6])}{' 등' if len(hit) > 6 else ''}" if hit else ""))
+        say("업종별 차이", f"{len(same)}개 업종 중 {len(hit)}개 기준 통과" + (f": {', '.join(hit[:6])}{' 등' if len(hit) > 6 else ''}" if hit else ""))
         if d.get("stocks"):
-            say("회사마다 다른가요", f"{d['stocks']['n']}개 회사의 80%가 {pct(d['stocks']['lo'] * size)}~{pct(d['stocks']['hi'] * size)} 사이예요. 종목 하나의 값은 오차가 커요")
+            say("종목별 차이", f"{d['stocks']['n']}개 종목의 80%가 {pct(d['stocks']['lo'] * size)}~{pct(d['stocks']['hi'] * size)}. 개별 종목 값은 오차 큼")
     elif d.get("groups"):
         good = sum(x["b"] * s > 0 for x in d["groups"])
-        say("업종마다 다른가요", f"{len(d['groups'])}개 업종 가운데 {good}개에서 방향이 같아요", good >= 0.7 * len(d["groups"]))
-        say("회사마다 다른가요", "종목 하나로는 표본이 모자라 재지 않아요")
+        say("업종별 차이", f"{len(d['groups'])}개 업종 중 {good}개 같은 방향", good >= 0.7 * len(d["groups"]))
+        say("종목별 차이", "종목별 표본 부족으로 미측정")
     if d.get("regimes"):
         on = sorted(d["regimes"], key=lambda x: x["b"] * s)
         weak, strong = on[0], on[-1]
-        say("시장 상황을 타나요", f"{cat.REGIMES[strong['id']]}에 가장 크고 {cat.REGIMES[weak['id']]}에 가장 작아요" +
-            (". 가장 작은 때는 방향이 반대예요" if weak["b"] * s < 0 else ""), weak["b"] * s > 0)
+        say("시장 상황별 차이", f"{cat.REGIMES[strong['id']]} 최대, {cat.REGIMES[weak['id']]} 최소" +
+            (" (방향 반대)" if weak["b"] * s < 0 else ""), weak["b"] * s > 0)
     pair = [x for x in kin if x["kind"] == "PAIR" and r["driver"] in x["driver"].split("*") and x["passed"]]
     if k == "PRED":
-        say("다른 요소와 만나면 달라지나요", f"{', '.join(cat.name_of('PAIR', x['driver']) for x in pair[:3])}에서 더해지는 힘이 있어요" if pair else
-            "힘이 큰 정보끼리 짝지어 봤지만 더해지는 힘을 찾지 못했어요")
+        say("요인 결합", f"{', '.join(cat.name_of('PAIR', x['driver']) for x in pair[:3])} 결합 시 예측력 증가" if pair else
+            "주요 정보 간 결합 효과 없음")
     else:
-        say("다른 요소와 만나면 달라지나요", "둘을 짝지은 시험은 종목 정보끼리만 해요. 대신 시장 상황별로 나눠 봐요")
+        say("요인 결합", "미검증 (종목 정보 간 결합만 검증)")
     if k == "EVENT":
-        say("큰 값에서 달라지나요", "공시의 금액은 아직 나눠 보지 않아요. 계약이나 증자의 크기에 따라 다를 수 있어요")
+        say("규모별 차이", "공시 금액별 구분 미검증. 계약·증자 규모에 따라 다를 수 있음")
     if k == "SENS":
         bend = d["bend"] < 0.05 and d["small"] and d["big"]
-        say("큰 움직임에서 달라지나요", f"평소보다 크게 움직인 날에는 {step_text(drv)}에 {pct(d['big']['b'] * size)}, 작은 날에는 {pct(d['small']['b'] * size)}예요" if bend else
-            "크게 움직인 날과 작게 움직인 날의 힘이 다르다고 볼 근거가 없어요")
+        say("변동 폭별 차이", f"{step_text(drv)}당 변동이 큰 날 {pct(d['big']['b'] * size)}, 작은 날 {pct(d['small']['b'] * size)}" if bend else
+            "변동 폭에 따른 차이 없음")
     elif k == "PRED" and all(d["bins"]):
         v = [x["b"] for x in d["bins"]]
         rises = sum((v[i + 1] - v[i]) * s > 0 for i in range(9))
-        say("큰 값에서 달라지나요", "값이 커질수록 고르게 달라져요" if rises >= 7 else "고르게 달라지지 않아요. 양쪽 끝이나 일부 구간에서만 차이가 나요", rises >= 7)
+        say("구간별 차이", "값이 커질수록 일정하게 변화" if rises >= 7 else "일부 구간에서만 차이", rises >= 7)
     if (e := d.get("before")):
         early = sig(e) and e["b"] * s > 0
         days = "5거래일" if k == "SENS" else "20거래일"
-        say("이미 주가에 들어 있었나요", f"{days} 전부터 {pct(e['b'] * size)} 먼저 움직였어요. 미리 알려졌거나 순서가 거꾸로일 수 있어요" if early else
-            f"앞선 {days} 동안 미리 움직인 흔적은 없어요", not early)
+        say("사전 반영", f"{days} 전부터 {pct(e['b'] * size)} 선반영. 사전 유출 또는 역방향 관계 가능성" if early else
+            f"직전 {days}간 사전 변동 없음", not early)
     elif k in ("PRED", "PAIR"):
-        say("이미 주가에 들어 있었나요", "다음 날 시가에 산 뒤의 수익으로 쟀어요. 시가까지 이미 반영된 몫은 빠져 있어요")
+        say("사전 반영", "익일 시가 매수 이후 수익률 기준. 시가까지 반영된 부분 제외")
     years = d.get("years", [])
     good = sum(y["b"] * s > 0 for y in years)
-    say("되풀이되나요", f"{len(years)}개 해 가운데 {good}개 해에 방향이 같고, 재는 데 쓰지 않은 최근 250거래일에는 {'같은' if (r['later'] or 0) * s > 0 else '반대'} 방향이에요",
+    say("반복성", f"{len(years)}개 연도 중 {good}개 같은 방향, 이후 자료(최근 250거래일) {'같은' if (r['later'] or 0) * s > 0 else '반대'} 방향",
         good >= 0.8 * len(years) and (r["later"] or 0) * s > 0)
     if k == "PRED" and d.get("net"):
         e = d["net"]
-        say("투자에 쓸 수 있나요", f"상위 10%를 {h}거래일마다 갈아타면 비용 {COST * 100:.2f}%를 빼고 평균 {pct(e['b'])}예요 (오차 ±{e['se'] * 196:.2f}%p)" +
-            ("" if e["b"] > 2 * e["se"] else ". 비용을 넘는다고 보기 어려워요"), e["b"] > 2 * e["se"])
+        say("투자 활용", f"상위 10%를 {h}거래일마다 교체 시 비용 {COST * 100:.2f}% 차감 후 평균 {pct(e['b'])} (오차 ±{e['se'] * 196:.2f}%p)" +
+            ("" if e["b"] > 2 * e["se"] else ". 비용 초과 수익 근거 부족"), e["b"] > 2 * e["se"])
     elif k == "SENS" and h == 0:
-        say("투자에 쓸 수 있나요", "같은 날 함께 움직이므로 알고 나서 사면 늦어요. 종목이 왜 움직였는지 읽고, 한 요소에 몰려 있는지 보는 데 써요")
+        say("투자 활용", "당일 동시 변동으로 확인 후 매수 시 효과 없음. 변동 원인과 요인 집중도 확인용")
     elif k == "EVENT":
-        say("투자에 쓸 수 있나요", f"사고파는 비용 {COST * 100:.2f}%보다 " + ("커요" if abs(b) > COST + 2 * r["whole_se"] else "크다고 보기 어려워요"), abs(b) > COST + 2 * r["whole_se"])
+        say("투자 활용", f"매매 비용 {COST * 100:.2f}% 대비 " + ("변동 폭이 큼" if abs(b) > COST + 2 * r["whole_se"] else "초과 근거 부족"), abs(b) > COST + 2 * r["whole_se"])
     if abs(t) < 1:
         out[1]["good"] = None
     return out
 
 
 def _p(q: float) -> str:
-    return "0.001보다 작아" if q < 0.001 else f"{q:.3f}이에"
+    return "0.001 미만" if q < 0.001 else f"{q:.3f}"
 
 
 def _written(r: dict) -> str:
-    return "" if r["sign"] is None else ". 시험 전에 적어 둔 방향과 같아요" if _agree(r) else ". 시험 전에 적어 둔 방향과 반대예요"
+    return "" if r["sign"] is None else ". 사전 가설과 일치" if _agree(r) else ". 사전 가설과 반대"
 
 
 def _agree(r: dict) -> bool | None:
@@ -317,10 +315,10 @@ def _cause(r: dict) -> str:
     d = r["detail"]
     rest = d.get("partial") or d.get("adds")
     if rest is not None and rest["b"] * r["direction"] > 2 * rest["se"] and not r["covered"]:
-        return "확인하지 못했어요. 다른 요소를 빼도 남지만, 함께 움직인다는 것까지만 알 수 있어요"
+        return "미확정. 다른 요인을 제외해도 관계 유지, 동반 변동까지만 확인"
     if r["covered"]:
-        return f"확인하지 못했어요. {_covered(r['covered'])}와 겹쳐서, 이 요소만의 몫은 찾지 못했어요"
-    return "확인하지 못했어요. 함께 움직인다는 것까지만 알 수 있어요"
+        return f"미확정. {josa(_covered(r['covered']), '과', '와')} 중복되어 고유 효과 없음"
+    return "미확정. 동반 변동까지만 확인"
 
 
 # ───────────── 예측 모델의 입력 ─────────────
@@ -354,9 +352,9 @@ def leaning(conn) -> dict | None:
 def todo(conn, add) -> None:
     """S1 '확인할 것'. 사람이 정해야 하는 것과, 예측이 기대는 정보가 크게 약해진 것만 알린다."""
     if (n := conn.execute("SELECT count(*) AS n FROM factor_hypo WHERE status = '제안'").fetchone()["n"]):
-        add("정할 가설이 있어요", f"검증 에이전트가 낸 가설 {n}개를 받아들일지 정해 주세요 (stockdash factors list)")
+        add("AI 제안 가설 검토 대기", f"{n}건", "tests")
     if (x := leaning(conn)) and x["weak"] >= 0.2:
-        add("예측이 기대는 정보가 약해졌어요", f"비중의 {x['weak'] * 100:.0f}%가 요즘 힘을 잃었어요: {', '.join(x['weak_names'])}. 영향 요소 화면을 봐 주세요")
+        add("예측 근거 약화", f"비중의 {x['weak'] * 100:.0f}%가 최근 자료에서 유의하지 않음 · {', '.join(x['weak_names'])}", "tests")
 
 
 # ───────────── S7 종목 ─────────────

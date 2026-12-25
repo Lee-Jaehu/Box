@@ -178,9 +178,9 @@ def test_stopped_us_balance_shows_up_in_todo(conn, watcher, settings):
     watcher("23:00").step()
     now = account.load_now(conn)
     titles = [t["title"] for t in views.todo(conn, at("23:30"), now, False, views.price_days(conn, D))]
-    assert "미국 주식 잔고가 멈췄어요" not in titles
+    assert "미국 주식 잔고 수신 중단" not in titles
     titles = [t["title"] for t in views.todo(conn, at("23:30", D + timedelta(1)), now, False, views.price_days(conn, D + timedelta(1)))]
-    assert "미국 주식 잔고가 멈췄어요" in titles
+    assert "미국 주식 잔고 수신 중단" in titles
 
 
 def test_api_and_domestic_total_stay_apart(conn, watcher, settings):

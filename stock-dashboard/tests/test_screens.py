@@ -10,6 +10,8 @@ import psycopg
 import pytest
 from fake import ACCOUNT, KEYS, is_open
 from fastapi.testclient import TestClient
+from test_words import bad as talky
+from test_words import words
 
 from stockdash import account, cal, cli, db, demo, doctor, health, views
 from stockdash.api import create_app
@@ -306,20 +308,20 @@ def test_todo_lists_real_problems_only(conn, days):
     fill(conn, days, [1000] * 25)
     account.save_now(conn, snapshot([("000010", 1, 900, 1000, 0)]), at("10:00"))
     assert titles(conn) == []
-    assert titles(conn, "10:02") == ["잔고가 멈췄어요"] and titles(conn, "20:00") == []
+    assert titles(conn, "10:02") == ["국내 잔고 수신 중단"] and titles(conn, "20:00") == []
     conn.execute("INSERT INTO restriction (symbol, checked_at, blocked, reasons, payload) VALUES ('000010', %s, true, %s, '{}')",
                  (at("08:00"), ["거래정지"]))
     conn.execute("INSERT INTO job_run (job, run_date, status, detail) VALUES ('index', %s, 'FAILED', %s)",
                  (D, psycopg.types.json.Jsonb({"error": "응답 없음"})))
-    assert titles(conn) == ["가상에 거래 제한이 있어요", "지수 받기에 실패했어요"]
+    assert titles(conn) == ["가상 거래 제한", "지수 수신 실패"]
     conn.execute("INSERT INTO job_run (job, run_date, status) VALUES ('index', %s, 'OK')", (D,))
-    assert titles(conn) == ["가상에 거래 제한이 있어요"]
+    assert titles(conn) == ["가상 거래 제한"]
 
 
 def test_todo_when_empty_and_when_late(conn, days):
-    assert titles(conn) == ["잔고가 없어요", "저장한 시세가 없어요"]
+    assert titles(conn) == ["국내 잔고 미수신", "저장된 시세 없음"]
     fill(conn, days[:-3], [1000] * 25)
-    assert "시세가 밀렸어요" in titles(conn)
+    assert "시세 지연" in titles(conn)
 
 
 # ───────────── 데이터 상태 ─────────────
@@ -335,8 +337,8 @@ def test_sources_when_empty(conn):
     """달력조차 없어도 화면은 뜨고, 없는 자료를 정상이라고 하지 않는다"""
     d, rows = sources(conn)
     assert {r["state"] for r in rows.values()} == {"none"} and d["late"] == 0
-    assert {r["name"] for r in rows.values() if not r["fix"]} == {"5거래일 예측", "다시 계산한 예측"}   # 모델이 합격해야 생긴다
-    assert rows.keys() >= {"잔고", "공식 시세", "거래일 달력", "5거래일 예측", "증권사 앱의 평가액"} and "미국 주식 잔고" not in rows
+    assert {r["name"] for r in rows.values() if not r["fix"]} == {"5거래일 예측", "예측 재계산"}   # 모델이 합격해야 생긴다
+    assert rows.keys() >= {"잔고", "공식 시세", "거래일 달력", "5거래일 예측", "증권사 앱 평가액"} and "미국 주식 잔고" not in rows
 
 
 def test_sources_tell_what_is_late(conn, days):
@@ -347,7 +349,7 @@ def test_sources_tell_what_is_late(conn, days):
     assert rows["현재가"]["state"] == "none"                                 # 보유 종목이 있는데 가격이 없다
     account.save_now(conn, snapshot([("000010", 1, 900, 1000, 0), ("000020", 1, 900, 1000, 0)]), at("10:00"))
     save_quotes(conn, [QUOTE], D, at("10:00"))
-    assert sources(conn)[1]["현재가"]["text"] == "1종목의 가격이 없어요"      # 하나라도 빠지면 정상이 아니다
+    assert sources(conn)[1]["현재가"]["text"] == "1종목 가격 없음"      # 하나라도 빠지면 정상이 아니다
     save_quotes(conn, [QUOTE | {"symbol": "000020"}], D, at("10:00"))
     assert sources(conn)[1]["현재가"]["state"] == "ok"
     d, rows = sources(conn, "10:02")
@@ -358,16 +360,16 @@ def test_sources_tell_what_is_late(conn, days):
 
 
 def test_sources_compare_with_the_broker(conn, days):
-    assert sources(conn)[1]["증권사 앱의 평가액"]["state"] == "none"
-    for mine, broker, state, text in ((1000, 1000, "ok", "1원까지 같아요"), (1000, 1003, "bad", "3원 달라요")):
+    assert sources(conn)[1]["증권사 앱 평가액"]["state"] == "none"
+    for mine, broker, state, text in ((1000, 1000, "ok", "일치"), (1000, 1003, "bad", "3원 차이")):
         conn.execute("INSERT INTO recon_result (item, mine, broker) VALUES ('증권사 앱 총평가금액', %s, %s)", (mine, broker))
-        got = sources(conn)[1]["증권사 앱의 평가액"]
+        got = sources(conn)[1]["증권사 앱 평가액"]
         assert (got["state"], got["text"]) == (state, text)
     for status, detail, state in (("FAILED", {"not_ready": True, "error": "아직"}, "none"), ("OK", {"both": 5, "diff": []}, "ok"),
                                   ("FAILED", {"not_ready": False, "error": "종가가 다른 종목 1개"}, "bad")):
         conn.execute("INSERT INTO job_run (job, run_date, status, detail) VALUES ('compare', %s, %s, %s)",
                      (days[-1], status, psycopg.types.json.Jsonb(detail)))
-        assert sources(conn)[1]["두 출처의 종가"]["state"] == state, detail
+        assert sources(conn)[1]["종가 비교"]["state"] == state, detail
 
 
 def test_state_shows_account_and_prices_apart(conn, days):
@@ -376,6 +378,16 @@ def test_state_shows_account_and_prices_apart(conn, days):
     account.save_now(conn, snapshot([("000010", 1, 900, 1000, 0)]), at("10:00"))
     s = views.state(conn, at("10:00"), False)
     assert not s["stale"] and s["prices"]["late"] and s["prices"]["day"] == days[-4]
+
+
+def test_pins_show_the_newer_of_quote_and_close(conn, days):
+    """장이 끝나 새 종가가 들어오면 전날 가격이 아니라 종가의 등락률을 보인다"""
+    fill(conn, days, [1000] * 24 + [1100])
+    assert views.changes(conn, ["000010", "999999"]) == {"000010": 0.1}
+    save_quotes(conn, [QUOTE], days[-2], at("10:00"))
+    assert views.changes(conn, ["000010"]) == {"000010": 0.1}
+    save_quotes(conn, [QUOTE], D, at("10:00"))
+    assert views.changes(conn, ["000010"]) == {"000010": 0.01}
 
 
 def test_old_quote_is_marked_only_while_open(conn, days):
@@ -420,7 +432,7 @@ def test_api_explains_a_missing_db(settings):
 def test_demo_fills_only_an_empty_db(conn, settings, client, capsys):
     demo.fill(conn, settings)
     s, a = client.get("/api/state").json(), client.get("/api/summary").json()
-    assert s["demo"] and [t["title"] for t in s["todo"]] == ["정할 가설이 있어요"] and s["session"] and s["diff"] == 0
+    assert s["demo"] and [(t["title"], t["to"]) for t in s["todo"]] == [("AI 제안 가설 검토 대기", "tests")] and s["session"] and s["diff"] == 0
     assert a["account"]["total"] == 5_045_000 and a["account"]["today"] == -12_350
     assert a["performance"]["unexplained"] == [] and a["market"]["mood"]
     assert a["signals"]["current"] and 0 < len(a["signals"]["rows"]) <= 3
@@ -434,6 +446,17 @@ def test_demo_fills_only_an_empty_db(conn, settings, client, capsys):
     assert m["status"] == "PASSED" and all(c["ok"] for c in m["shown"]["checks"]) and len(m["shown"]["checks"]) == 7
     assert m["shown"]["sharpe"] > m["need"] and [t["passed"] for t in m["trials"]].count(True) == 1
     assert m["models"][0]["id"] == "v1.0-2027H1" and m["retrain_failed"] is None
+    # 화면에 나가는 글은 모두 같은 문체다. 명령은 데이터 상태 화면에서만 준다 (docs/03 5절)
+    one = [client.get("/api/factors/one", params={"id": h}).json() for h in ("SENS:SOX:반도체:0", "SENS:GOLD:게임:0", "PRED:frgn_5:전체 종목:5", "EVENT:RIGHTS:전체 종목:20")]
+    held, paths = [h["symbol"] for h in a["account"]["rows"]], ("sources", "brief", "pins", "positions", "market", "factors", "brain/movers", "us/chart?symbol=DEMOA")
+    per = [f"{p.format(x)}" for x in (*held, sig["rows"][0]["symbol"], "0D0060", "0D0050", "0D0070") for p in ("symbols/{}/chart", "symbols/{}/factors", "brain/{}")]
+    pages = {p: client.get(f"/api/{p}") for p in (*paths, *per)}
+    assert {r.status_code for r in pages.values()} == {200}
+    got = {p: r.json() for p, r in pages.items()} | {"state": s, "summary": a, "signals": sig, "old": old, "scorecard": card, "model": m, "one": one}
+    for p, d in got.items():
+        for text in words(d):
+            assert not talky(text), (p, text)
+            assert p == "sources" or "stockdash " not in text, (p, text)
     with pytest.raises(RuntimeError, match="빈|새 DB"):
         demo.fill(conn, settings)
     with pytest.raises(RuntimeError, match="예시 자료"):

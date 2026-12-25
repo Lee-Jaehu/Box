@@ -217,8 +217,8 @@ def test_expired_model_only_judges_exits(conn, ready, collector):
     assert run["no_buy"] == "이번 반기 모델 없음" and run["candidates"] == 0 and run["row_count"] == 40
     assert conn.execute("SELECT decision FROM exit_decision").fetchone()["decision"] == "SELL"
     todo = []
-    views._forecast_todo(conn, at(d, 9).replace(tzinfo=KST), lambda a, b: todo.append(a))
-    assert todo == ["이번 반기 모델이 없어요"]
+    views._forecast_todo(conn, at(d, 9).replace(tzinfo=KST), lambda a, *_: todo.append(a))
+    assert todo == ["모델 재학습 필요"]
 
 
 def test_retired_version_stops(conn, ready, collector):
@@ -274,8 +274,8 @@ def test_when_nothing_is_saved(conn, ready, collector, world, monkeypatch):
     msgs = [r["message"] for r in conn.execute("SELECT message FROM alert_log")]
     assert any("예측이 없습니다" in m for m in msgs)
     todo = []
-    views._forecast_todo(conn, at(d, 9).replace(tzinfo=KST), lambda a, b: todo.append(a))
-    assert todo == [f"{d:%-m월 %-d일} 예측이 없어요"]
+    views._forecast_todo(conn, at(d, 9).replace(tzinfo=KST), lambda a, *_: todo.append(a))
+    assert todo == [f"{d:%-m월 %-d일} 예측 없음"]
 
 
 def test_partial_prices_wait(conn, ready, collector, monkeypatch):

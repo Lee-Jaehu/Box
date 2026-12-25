@@ -364,15 +364,15 @@ def _factors(conn, days: list[date], symbols: list[str]) -> None:
     who = conn.execute("INSERT INTO agent_run (kind, tier, prompt_version, reserved_usd, cost_usd, ended_at, status, detail) "
                        "VALUES ('검증', '분석', '예시', 0.01, 0, now(), '끝', %s) RETURNING id", (Jsonb({"run": got["run"]}),)).fetchone()["id"]
     conn.execute("INSERT INTO factor_note (run_id, body, agent_run_id) VALUES (%s, %s, %s)", (
-        got["run"], ("외국인 순매수와 5거래일 뒤 수익의 관계가 약해져서 이제 확인된 요소로 세지 않아요. 미국 반도체 지수와 반도체 업종의 관계는 새로 쌓인 자료에서도 이어졌어요. "
-                     "함께 움직였다는 결과이고, 원인은 확인하지 못했어요."), who))
+        got["run"], ("외국인 순매수와 이후 5거래일 수익률의 관계가 약화되어 확인 목록에서 제외. 미국 반도체 지수와 반도체 업종의 관계는 최근 자료에서도 유지. "
+                     "동반 변동 결과로 인과관계는 미확인"), who))
     for key, channel, why, other in (
-            ("SENS:SOX:반도체:0", "수익성", "미국 반도체 주가에는 전 세계 반도체 주문에 대한 기대가 먼저 담겨서, 다음 날 국내 반도체 회사의 이익 기대도 함께 바뀌어요.",
-             "미국 주식 전체가 오른 날이라 함께 올랐을 수 있어요."),
-            ("SENS:SPX:코스피:0", "위험", "세계 투자자가 위험을 더 지려는 날에는 한국 주식도 함께 사요.", "같은 뉴스에 두 시장이 차례로 반응했을 뿐일 수 있어요.")):
+            ("SENS:SOX:반도체:0", "수익성", "세계 반도체 주문 기대가 미국 주가에 먼저 반영된 뒤 국내 반도체 기업의 이익 기대도 변화",
+             "미국 주식 전체 상승에 따른 동반 상승 가능성"),
+            ("SENS:SPX:코스피:0", "위험", "세계 투자자의 위험 선호 확대 시 한국 주식 동반 매수", "같은 뉴스에 두 시장이 차례로 반응했을 가능성")):
         conn.execute("UPDATE factor_hypo SET channel = %s, why = %s, other = %s, plausible = '높음' WHERE id = %s AND why IS NULL", (channel, why, other, key))
-    run.add(conn, "SENS", "USDKRW", "자동차", 0, "KRW_WEAK", 1, "원화가 약해지는 흐름이 이어질 때 환율이 이익 전망에 더 크게 반영될 수 있어요.", "AI", "수익성",
-            "원화가 약한 때는 세계 경기가 나쁜 때와 겹쳐요.")
+    run.add(conn, "SENS", "USDKRW", "자동차", 0, "KRW_WEAK", 1, "원화 약세가 이어질 때 환율이 이익 전망에 더 크게 반영될 가능성", "AI", "수익성",
+            "원화 약세기와 세계 경기 둔화기의 중복")
 
 
 def _morning(conn, days: list[date]) -> None:
@@ -422,9 +422,9 @@ def _morning(conn, days: list[date]) -> None:
     at = lambda i: next(x for x in lines if x["body"].get("id") == i)
     pct = lambda i: f"{abs(at(i)['body']['change']) * (1 if at(i)['body']['diff'] else 100):.2f}"
     deal = next(x for x in lines if x["part"] == "filing" and x["symbol"] == code(4))
-    body = {"market": [{"text": f"미국 반도체 지수가 {pct('SOX')}% 내려 가장 크게 움직였고, 나스닥 종합은 {pct('NASDAQ')}%, S&P500은 {pct('SPX')}% 내렸어요", "nos": [at(i)["no"] for i in ("SOX", "NASDAQ", "SPX")]},
-                       {"text": f"미국 10년물 금리는 {pct('US10Y')}%p, WTI 원유는 {pct('WTI')}% 올랐어요", "nos": [at(i)["no"] for i in ("US10Y", "WTI")]}],
-            "stocks": [{"symbol": code(4), "text": "매출에 견줘 큰 공급 계약을 맺었다고 알렸어요. 금액과 기간은 원문에 있어요", "nos": [deal["no"]]}]}
+    body = {"market": [{"text": f"미국 반도체 지수 {pct('SOX')}% 하락. 나스닥 종합 {pct('NASDAQ')}%, S&P500 {pct('SPX')}% 하락", "nos": [at(i)["no"] for i in ("SOX", "NASDAQ", "SPX")]},
+                       {"text": f"미국 10년물 금리 {pct('US10Y')}%p, WTI 원유 {pct('WTI')}% 상승", "nos": [at(i)["no"] for i in ("US10Y", "WTI")]}],
+            "stocks": [{"symbol": code(4), "text": "매출 대비 규모가 큰 공급 계약 체결. 금액과 기간은 원문 참고", "nos": [deal["no"]]}]}
     known = {str(x["no"]): {"text": x["text"], "change": x["body"].get("change")} for x in lines}
     assert all(writer.usable(x["text"], [str(n) for n in x["nos"]], known) for x in body["market"] + body["stocks"])
     who = conn.execute("INSERT INTO agent_run (kind, tier, prompt_version, reserved_usd, cost_usd, ended_at, status, detail) "
@@ -438,7 +438,7 @@ JUMP = {6: ("11:22", 0.047, 0.0612), 5: ("10:38", -0.036, -0.0287)}      # 갑�
 
 
 def _moves(conn, settings: Settings, last: date) -> None:
-    """S9와 S1 '눈에 띄는 움직임'용. 1분마다의 가격은 지어내지만, 나누고 문턱을 넘었는지 보고 답을 검사하는 일은 진짜 코드가 한다."""
+    """S9와 S1 '주요 변동 종목'용. 1분마다의 가격은 지어내지만, 나누고 문턱을 넘었는지 보고 답을 검사하는 일은 진짜 코드가 한다."""
     from .brain import split, why
     day, rng = cal.get(conn, TODAY), random.Random(3)
     t = lambda hhmm, s=0: datetime.combine(TODAY, time.fromisoformat(hhmm), KST) + timedelta(seconds=s)
@@ -492,7 +492,7 @@ def _moves(conn, settings: Settings, last: date) -> None:
     save_quotes(conn, quotes, TODAY, NOW - timedelta(seconds=4))
 
     # AI의 답도 예시다. 진짜 답과 같은 검사를 지나야 저장된다
-    for i, wait, dollars, verdict, unknown in ((5, 130, 0.17, "못 찾음", "크게 움직이기 시작한 무렵에 새로 나온 소식은 찾지 못했어요"), (6, 125, 0.21, "찾음", "사들인 주식을 없앨지는 공시에 없어요")):
+    for i, wait, dollars, verdict, unknown in ((5, 130, 0.17, "못 찾음", "변동 시작 시점의 신규 소식 미확인"), (6, 125, 0.21, "찾음", "매입 주식의 소각 여부는 공시에 없음")):
         m = conn.execute("SELECT * FROM move WHERE id = %s", (crossed[i],)).fetchone()
         at = min(m["at"] + timedelta(seconds=wait), NOW - timedelta(seconds=20))
         case = why.Case(Collector(conn, settings, now=lambda at=at: at), m)
@@ -501,9 +501,9 @@ def _moves(conn, settings: Settings, last: date) -> None:
         if i == 6:
             deal, *press = no["공시", "주요사항보고서(자기주식취득결정)"], no["뉴스", "가상종목 F, 자사주 1200억 원 매입"], no["뉴스", "가상종목 F 자사주 매입 결정"]
             case.seen[deal] += " 취득예정금액(원) 120,000,000,000 취득예상기간 2027년 02월 26일 2027년 08월 25일"           # 원문을 읽었을 때 보이는 글
-            claims = [("자기 회사 주식 1,200억 원어치를 8월 25일까지 사들이기로 했다고 공시했어요", "이유", [deal]), ("같은 내용의 기사가 이어서 나왔어요", "뒤에 나온 보도", press)]
+            claims = [("자기주식 1,200억 원 매입 결정 공시, 기한 8월 25일", "이유", [deal]), ("같은 내용의 기사 보도", "뒤에 나온 보도", press)]
         else:
-            claims = [("아침 7시 31분에 유상증자 결정을 공시했어요. 크게 움직이기 세 시간쯤 전이에요", "배경", [no["공시", "주요사항보고서(유상증자결정)"]])]
+            claims = [("오전 7시 31분 유상증자 결정 공시, 변동 약 세 시간 전", "배경", [no["공시", "주요사항보고서(유상증자결정)"]])]
         out = why.Answer(verdict=verdict, claims=[why.Claim(text=a, role=b, nos=c, quote="") for a, b, c in claims], unknown=unknown)
         assert not (wrong := case.check(out)), wrong
         who = conn.execute("INSERT INTO agent_run (kind, tier, prompt_version, day, started_at, reserved_usd, cost_usd, ended_at, status, detail) "

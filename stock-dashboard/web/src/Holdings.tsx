@@ -1,75 +1,101 @@
-import type { Holding, Positions, State } from './api'
-import { HoldingBars, LineChart, MiniChart } from './charts'
-import { eok, md, mdk, pct, signed, tone, won } from './format'
+import { Fragment, useState, type ReactNode } from 'react'
+import type { Account, Holding, Positions, State } from './api'
+import { LineChart, ME, MiniChart, Spark } from './charts'
+import { eok, md, mdk, pct, pp, signed, tone, won } from './format'
 import { dayWord } from './Home'
+import { load, keep } from './saved'
 import { Term, useWord } from './terms'
-import { Card, Kpi, Row, Table, Tag } from './ui'
+import { Card, Help, Icon, Kpi, Row, Table, Tag } from './ui'
 import { UsStocks } from './Us'
 
 const rate = (v: number) => `${+(v * 100).toFixed(3)}%`
 
 export function Holdings({ data, state }: { data: Positions; state: State }) {
   const { account: a, performance: p, costs, expected, us } = data
-  if (!a) return <><section className="card"><p className="empty">아직 받은 국내 잔고가 없어요. stockdash watch를 켜면 여기에 나와요.</p></section>{us && <UsStocks us={us} />}</>
-  const day = dayWord(state, a.at)
+  if (!a) return <><p className="empty">국내 잔고 미수신 · <a href="#/sources">데이터 상태</a></p>{us && <UsStocks us={us} />}</>
+  const day = dayWord(state, a.at), before = a.rows.reduce((s, h) => s + h.pnl, 0)
   // 오늘 지금 값은 마감 기록에 아직 없으므로 끝에 붙인다
   const now = { d: a.at.slice(0, 10), v: a.total }
   const equity = [...p.equity.filter(e => e.d < now.d), now]
   const share = a.total ? a.stock / a.total * 100 : 0
   return <>
-    <section className="card"><div className="kpi">
-      <Kpi label="보유 평가금액" value={`${won(a.stock)}원`}><Tag>{a.rows.length}종목</Tag></Kpi>
-      <Kpi label={`${day} 평가 변화`} value={a.today === null ? '−' : `${signed(a.today)}원`} tone={tone(a.today)}>
-        {a.today === null ? <Tag>기준가를 아직 받지 못했어요</Tag> : a.stock > a.today && <Tag kind={a.today > 0 ? 'r' : a.today < 0 ? 'b' : ''}>{pct(a.today / (a.stock - a.today))}</Tag>}</Kpi>
-      <Kpi label="예상 비용 뺀 평가손익" value={`${signed(a.net)}원`} tone={tone(a.net)}>
-        {a.net_pct !== null && <Tag kind={a.net > 0 ? 'r' : a.net < 0 ? 'b' : ''}>{pct(a.net_pct)}</Tag>}</Kpi>
-      <Kpi label="비용 빼기 전 손익" value={`${signed(a.rows.reduce((s, h) => s + h.pnl, 0))}원`}><Tag>증권사가 준 값</Tag></Kpi>
+    <section className="card bare"><div className="kpi">
+      <Kpi label="주식 평가금액" value={`${won(a.stock)}원`}>{a.rows.length}종목 · 비중 {share.toFixed(1)}%</Kpi>
+      <Kpi label={`${day} 변동`} value={a.today === null ? '−' : `${signed(a.today)}원`} tone={tone(a.today)}>{a.today === null ? '전일 기준가 미수신' : a.stock > a.today ? pct(a.today / (a.stock - a.today)) : null}</Kpi>
+      <Kpi label="평가손익 · 비용 차감" value={`${signed(a.net)}원`} tone={tone(a.net)}>{a.net_pct !== null && pct(a.net_pct)}</Kpi>
+      <Kpi label="평가손익 · 비용 차감 전" value={`${signed(before)}원`} tone={tone(before)}>증권사 제공</Kpi>
     </div></section>
 
-    {a.rows.length ? <div className="g3">{a.rows.map(h => <HoldingCard key={h.symbol} h={h} day={day} exp={expected[h.symbol]} />)}</div>
-      : <section className="card"><p className="empty">보유한 종목이 없어요.</p></section>}
+    <section className="card">
+      {a.rows.length ? <List a={a} day={day} expected={expected} /> : <p className="empty">보유 종목 없음</p>}
+      <Help>비용은 매매 수수료 {rate(costs.fee)}(매수·매도 각각), 거래세 {rate(costs.tax)}, 체결 오차 {rate(costs.slippage)}로 추정. 비중은 국내 계좌 평가액 기준.</Help>
+    </section>
 
-    <div className="g2">
-      {a.rows.length > 0 && <Card title="종목 비교" sub={<><Term id="avg" /> 대비 손익</>}>
-        <HoldingBars account={a} />
-        <p className="note">비용은 수수료 {rate(costs.fee)}(살 때와 팔 때), 세금 {rate(costs.tax)}, 불리하게 체결되는 몫 {rate(costs.slippage)}로 어림했어요.</p>
-      </Card>}
-      <Card title="국내 계좌 평가액" sub={p.seed !== null ? <>{mdk(equity[0]!.d)}부터, <Term id="seed" /> {won(p.seed)}원</> : undefined}>
-        {equity.length > 1 ? <>
-          <LineChart days={equity.map(e => e.d)} series={[{ name: '', color: '#5546D6', values: equity.map(e => e.v), bold: true }]} height={200}
-            label="국내 계좌 평가액 추이" format={v => `${won(v / 1e4)}만`} refLine={p.seed !== null ? { v: p.seed, name: '원금' } : undefined} />
-          <Table title="숫자로 보기" head={['날짜', '평가액']} rows={equity.slice(-20).reverse().map(e => [md(e.d), `${won(e.v)}원`])} />
-        </> : <p className="empty">마감 기록이 모이면 추이를 보여드려요.</p>}
-        <div className="lg"><span><i className="box" style={{ background: 'var(--me)' }} />주식 {share.toFixed(1)}%</span><span><i className="box" style={{ background: '#DCDCE8' }} />현금 {(100 - share).toFixed(1)}%</span></div>
-        <div className="split" role="img" aria-label={`주식 ${eok(a.stock)}, 현금 ${eok(a.cash)}`}><i style={{ width: `${share}%` }} /></div>
-      </Card>
-    </div>
+    <Card title="국내 계좌 평가액" sub={p.seed !== null ? <>{mdk(equity[0]!.d)}~ · <Term id="seed" /> {won(p.seed)}원</> : undefined}>
+      {equity.length > 1 ? <>
+        <LineChart days={equity.map(e => e.d)} series={[{ name: '', color: ME, values: equity.map(e => e.v), bold: true }]} height={220}
+          label="국내 계좌 평가액 추이" format={v => `${won(v / 1e4)}만`} refLine={p.seed !== null ? { v: p.seed, name: '원금' } : undefined} />
+        <Table head={['날짜', '평가액']} rows={equity.slice(-20).reverse().map(e => [md(e.d), `${won(e.v)}원`])} />
+      </> : <p className="empty">마감 기록 2일 필요</p>}
+      <div className="split" role="img" aria-label={`주식 ${eok(a.stock)}, 현금 ${eok(a.cash)}`}><i style={{ width: `${share}%` }} /></div>
+      <div className="lg"><span><i className="box" style={{ background: ME }} />주식 {share.toFixed(1)}%</span><span><i className="box" style={{ background: 'var(--band2)' }} />현금 {(100 - share).toFixed(1)}%</span></div>
+    </Card>
     {us && <UsStocks us={us} />}
   </>
 }
 
-function HoldingCard({ h, day, exp }: { h: Holding; day: string; exp: number | undefined }) {
+type Col = { id: string; name: string; by: (h: Holding) => number | null; cell: (h: Holding) => ReactNode; total?: (a: Account) => ReactNode; on?: string }
+const SORT = 'stockdash.hold'
+
+/** 증권사 잔고처럼 한 줄에 한 종목. 제목을 누르면 정렬하고, 화살표를 누르면 나머지 값과 차트가 열린다 */
+function List({ a, day, expected }: { a: Account; day: string; expected: Positions['expected'] }) {
+  const [[by, down], setSort] = useState<[string, boolean]>(() => { const [id = 'value', way] = (load(SORT) ?? 'value,down').split(','); return [id, way !== 'up'] })
+  const [open, setOpen] = useState<string | null>(null)
+  const part = (h: Holding) => a.total ? h.value / a.total : 0
+  const cols: Col[] = [
+    { id: 'change', name: '현재가', by: h => h.change, cell: h => <>{won(h.price)}<small className={tone(h.change)}>{h.change === null ? '−' : pct(h.change)}</small></> },
+    { id: 'bars', name: '추이', by: h => (h.bars.length > 1 ? h.price / h.bars[0]!.c : null), cell: h => <Spark bars={h.bars} />, on: 'w2' },
+    { id: 'today', name: `${day} 변동`, by: h => h.today, cell: h => <span className={tone(h.today)}>{h.today === null ? '−' : signed(h.today)}</span>, total: x => <span className={tone(x.today)}>{x.today === null ? '−' : signed(x.today)}</span>, on: 'w1' },
+    { id: 'qty', name: '수량', by: h => h.qty, cell: h => won(h.qty), on: 'w1' },
+    { id: 'avg', name: '평균 매입가', by: h => h.avg, cell: h => won(h.avg), on: 'w1' },
+    { id: 'value', name: '평가금액', by: h => h.value, cell: h => <>{won(h.value)}<small>{(part(h) * 100).toFixed(1)}%</small></>, total: x => won(x.stock), on: 'w1' },
+    { id: 'exp', name: '5일 기대', by: h => expected[h.symbol] ?? null, cell: h => (expected[h.symbol] === undefined ? '−' : pct(expected[h.symbol]!)), on: 'w2' },
+    { id: 'net', name: '평가손익', by: h => h.net_pct, cell: h => <b className={tone(h.net)}>{signed(h.net)}<small className={tone(h.net)}>{h.net_pct === null ? '−' : pct(h.net_pct)}</small></b>, total: x => <span className={tone(x.net)}>{signed(x.net)}</span> },
+  ]
+  const col = cols.find(c => c.id === by) ?? cols[5]!, last = down ? -Infinity : Infinity
+  const rows = [...a.rows].sort((x, y) => { const p = col.by(x) ?? last, q = col.by(y) ?? last; return p === q ? 0 : (down ? q - p : p - q) || 0 })
+  const sort = (id: string) => { const way = id === col.id ? !down : true; keep(SORT, `${id},${way ? 'down' : 'up'}`); setSort([id, way]) }
+  return <div className="scroll"><table className="list hold">
+    <thead><tr><th>종목</th>{cols.map(c => <th key={c.id} className={c.on} aria-sort={c === col ? (down ? 'descending' : 'ascending') : undefined}>
+      <button onClick={() => sort(c.id)}>{c.name}{c === col && <Icon name={down ? 'down' : 'up'} />}</button></th>)}</tr></thead>
+    <tbody>{rows.map(h => <Fragment key={h.symbol}>
+      <tr><th><div><button className="icon" aria-label={`${h.name} 상세`} aria-expanded={open === h.symbol} onClick={() => setOpen(open === h.symbol ? null : h.symbol)}><Icon name="next" /></button>
+        <span><a href={`#/stock/${h.symbol}`}>{h.name}</a> <Labels h={h} /></span></div></th>{cols.map(c => <td key={c.id} className={c.on}>{c.cell(h)}</td>)}</tr>
+      {open === h.symbol && <tr className="open"><td colSpan={cols.length + 1}><More h={h} exp={expected[h.symbol]} day={day} part={part(h)} /></td></tr>}
+    </Fragment>)}</tbody>
+    {rows.length > 1 && <tfoot><tr><th>합계</th>{cols.map(c => <td key={c.id} className={c.on}>{c.total?.(a)}</td>)}</tr></tfoot>}
+  </table></div>
+}
+
+/** 표에서는 그냥 지나치면 안 되는 것만 붙인다 */
+function Labels({ h }: { h: Holding }) {
+  return <>{h.labels.includes('surge') && <Tag kind="r"><Term id="surge" /></Tag>}{h.labels.includes('plunge') && <Tag kind="b"><Term id="plunge" /></Tag>}{h.limits.map(l => <Tag kind="warn" key={l}>{l}</Tag>)}</>
+}
+
+function More({ h, exp, day, part }: { h: Holding; exp: number | undefined; day: string; part: number }) {
   const word = useWord()
-  const own = (id: string) => h.labels.includes(id)
-  return <Card title={<a href={`#/stock/${h.symbol}`}>{h.name}</a>} sub={<>{won(h.qty)}주{h.days !== null && `, ${h.days}일째`}</>}>
-    <div className="chips"><span className="big">{won(h.price)}원</span>
-      {h.diff !== null && h.change !== null && <b className={tone(h.diff)}>{h.diff > 0 ? '▲' : h.diff < 0 ? '▼' : ''} {won(Math.abs(h.diff))}원 ({pct(h.change)})</b>}</div>
-    <div className="chips">
-      <Tag kind={h.net >= 0 ? 'r' : 'b'}><Term id={own('win') ? 'win' : 'stuck'} /></Tag>
-      {h.floor && word('floor') === '층' && <Tag kind="b"><Term id="floor">{h.floor}</Term></Tag>}
-      {own('rescue') && <Tag kind="r"><Term id="rescue" /></Tag>}
-      {own('surge') && <Tag kind="r">{day} <Term id="surge" /></Tag>}
-      {own('plunge') && <Tag kind="b">{day} <Term id="plunge" /></Tag>}
-      {h.limits.map(l => <span className="tag warn" key={l}>{l}</span>)}
-    </div>
-    {h.bars.length > 1 ? <MiniChart h={h} /> : <p className="empty">이 종목의 일봉이 없어요. ETF는 일봉을 모으지 않아요.</p>}
+  return <div className="pair half">
+    {h.bars.length > 1 ? <MiniChart h={h} /> : <p className="empty">일봉 없음 · ETF는 일봉 미수집</p>}
     <div>
-      <Row label="비용 뺀 손익"><span className={tone(h.net)}>{h.net_pct !== null && pct(h.net_pct)} {signed(h.net)}원</span></Row>
-      <Row label="비용 빼기 전">{signed(h.pnl)}원</Row>
-      <Row label={<Term id="even" />}>{h.even_pct === null ? '−' : h.even_pct > 0 ? `${pct(h.even_pct, 1)} 남음` : '이미 넘음'}</Row>
-      {h.stop && <Row label={<><Term id="stop" />까지</>}>{pct(h.stop / h.price - 1, 1)}</Row>}
+      <div className="chips">{h.labels.includes('rescue') && <Tag kind="r"><Term id="rescue" /></Tag>}{h.floor && word('floor') === '층' && <Tag kind="b"><Term id="floor">{h.floor}</Term></Tag>}</div>
+      <Row label="보유 수량">{won(h.qty)}주{h.days !== null && ` · ${h.days}거래일째`}</Row>
       <Row label={<Term id="avg" />}>{won(h.avg)}원</Row>
-      {exp !== undefined && <Row label="앞으로 5일 기대수익률">{pct(exp)}</Row>}
+      <Row label="비중">{(part * 100).toFixed(1)}%</Row>
+      <Row label={`${day} 변동`}><span className={tone(h.today)}>{h.today === null ? '전일 기준가 미수신' : `${signed(h.today)}원`}</span></Row>
+      <Row label="평가손익 · 비용 차감 전">{signed(h.pnl)}원</Row>
+      <Row label={<Term id="even" />}>{h.even_pct === null ? '−' : h.even_pct > 0 ? pct(h.even_pct, 1) : '도달'}</Row>
+      {h.stop && <Row label={<><Term id="stop" /> {won(h.stop)}원</>}>{pp(h.stop / h.price - 1, 1).replace('%p', '%')}</Row>}
+      {exp !== undefined && <Row label="5거래일 기대수익률">{pct(exp)}</Row>}
     </div>
-  </Card>
+  </div>
 }

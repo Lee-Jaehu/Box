@@ -57,17 +57,16 @@ def test_overview_matches_what_was_stored(filled, web):
 @pytest.mark.parametrize("key", ["SENS:SOX:반도체:0", "SENS:SPX:코스피:0", "SENS:GOLD:게임:0", "PRED:frgn_5:전체 종목:5", "PRED:ret_5:전체 종목:1", "EVENT:RIGHTS:전체 종목:20"])
 def test_every_factor_answers_the_fifteen_questions(web, key):
     d = web.get("/api/factors/one", params={"id": key}).json()
-    # 코스피 전체에는 업종 물음이 없다. 기준을 넘지 못한 조합은 '아직 말할 수 없어요' 하나만 답한다
+    # 코스피 전체에는 업종 물음이 없다. 기준을 넘지 못한 조합은 '근거 부족' 하나만 답한다
     assert d["id"] == key and len(d["answers"]) == {"SENS:SPX:코스피:0": 14, "SENS:GOLD:게임:0": 1}.get(key, 15) and len(d["checks"]) == 4
     assert d["mark"] in MARKS
     for a in d["answers"]:
-        assert re.search(r"요( \(.*\))?$|: [^:]+$", a["a"]), a                       # 말투를 섞지 않는다
-        assert not re.search(r"사세요|파세요|매수하|매도하|업종는|이에요예요|None|nan", a["a"]), a
+        assert not re.search(r"사세요|파세요|매수하|매도하|업종는|None|nan|[가-힣][어아해예에]요|니다", a["a"]), a     # 명사형 한 줄
     if key == "SENS:GOLD:게임:0":
-        assert d["mark"] == "근거 부족" and "아직 말할 수 없어요" in d["answers"][0]["a"]
+        assert d["mark"] == "근거 부족" and d["answers"][0]["a"].startswith("근거 부족") and "0.10" in d["answers"][0]["a"]
     else:
-        cause = next(a for a in d["answers"] if a["q"] == "원인인가요")
-        assert "확인하지 못했" in cause["a"] and cause["good"] is None                  # 시험을 모두 지나도 원인이라고 말하지 않는다
+        cause = next(a for a in d["answers"] if a["q"] == "인과관계")
+        assert cause["a"].startswith("미확정") and cause["good"] is None                  # 시험을 모두 지나도 원인이라고 말하지 않는다
 
 
 def test_unknown_factor_is_a_404(web):
@@ -126,11 +125,11 @@ def test_forecast_inputs_do_not_change_by_themselves(filled):
 
 def test_todo_only_when_a_person_has_to_act(filled, monkeypatch):
     said = []
-    view.todo(filled, lambda title, body: said.append(title))
-    assert said == ["정할 가설이 있어요"]
-    monkeypatch.setattr(view, "leaning", lambda conn: {"weak": 0.31, "weak_names": ["최근 5일 수익"]})
-    view.todo(filled, lambda title, body: said.append(body))
-    assert "31%" in said[-1] and "최근 5일 수익" in said[-1]
+    view.todo(filled, lambda title, body, to: said.append((title, to)))
+    assert said == [("AI 제안 가설 검토 대기", "tests")]
+    monkeypatch.setattr(view, "leaning", lambda conn: {"weak": 0.31, "weak_names": ["5일 수익률"]})
+    view.todo(filled, lambda title, body, to: said.append(body))
+    assert "31%" in said[-1] and "5일 수익률" in said[-1]
 
 
 def test_screen_sizes_use_real_percent_moves():
@@ -159,4 +158,4 @@ def test_command_line_decisions(conn, collector, capsys):
 def test_command_line_shows_the_same_words(filled, collector, capsys):
     report.show_one(filled, "SENS:SOX:반도체:0")
     out = capsys.readouterr().out
-    assert "상태 확인" in out and "원인인가요" in out and json.dumps(out)
+    assert "상태 확인" in out and "인과관계" in out and json.dumps(out)

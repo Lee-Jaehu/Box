@@ -23,7 +23,7 @@ def add(conn, symbol: str, abroad: bool) -> list[dict] | None:
         conn.execute("LOCK TABLE pin IN SHARE ROW EXCLUSIVE MODE")     # 두 창에서 함께 넣어도 30개를 넘지 않게
         n = conn.execute("SELECT count(*) AS n FROM pin WHERE NOT (us = %s AND symbol = %s)", (abroad, symbol)).fetchone()["n"]
         if n >= MOST:
-            raise Full(f"관심종목은 {MOST}개까지 넣을 수 있어요. 하나를 빼고 다시 넣어 주세요")
+            raise Full(f"관심종목은 최대 {MOST}개. 하나를 삭제한 뒤 추가하세요")
         conn.execute("INSERT INTO pin (symbol, us, name) VALUES (%s, %s, %s) ON CONFLICT (us, symbol) "
                      "DO UPDATE SET name = EXCLUDED.name, at = clock_timestamp()", (symbol, abroad, name))
     return load(conn)

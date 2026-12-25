@@ -1,47 +1,86 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
+import type { Loaded } from './api'
+import { signOf } from './format'
+import { keep, load } from './saved'
+
+const ICONS = {
+  star: 'M9 2.2l2.1 4.4 4.7.6-3.5 3.3.9 4.7L9 12.9l-4.2 2.3.9-4.7L2.2 7.2l4.7-.6z', next: 'M7 4.5L11.5 9 7 13.5', up: 'M9 14V4.5M5 8.2L9 4.2l4 4', down: 'M9 4v9.5M5 9.8l4 4 4-4', close: 'M4.8 4.8l8.4 8.4M13.2 4.8l-8.4 8.4',
+  plus: 'M9 4v10M4 9h10', minus: 'M4 9h10', tall: 'M9 2.5v13M5.8 5.6L9 2.4l3.2 3.2M5.8 12.4L9 15.6l3.2-3.2', check: 'M3.8 9.4l3.4 3.4 7-7.4', warn: 'M9 2.8L16 15H2zM9 7.6v3.4M9 13v.1', edit: 'M3 15h3l8-8-3-3-8 8z',
+} as const
+
+export const Icon = ({ name, fill, className = '' }: { name: keyof typeof ICONS; fill?: boolean; className?: string }) =>
+  <svg className={`i ${className}`} viewBox="0 0 18 18" aria-hidden="true"><path d={ICONS[name]} fill={fill ? 'currentColor' : undefined} /></svg>
 
 export function Card({ title, sub, right, children, className = '' }:
-  { title?: ReactNode; sub?: ReactNode; right?: ReactNode; children: ReactNode; className?: string }) {
-  return (
-    <section className={`card ${className}`}>
-      {title && <div className="head"><div><h2>{title}</h2>{sub && <><span className="bar" /><span className="sub">{sub}</span></>}</div>{right}</div>}
-      {children}
-    </section>
-  )
+  { title?: ReactNode; sub?: ReactNode; right?: ReactNode; children?: ReactNode; className?: string }) {
+  return <section className={`card ${className}`}>
+    {title && <div className="head"><div><h2>{title}</h2>{sub && <span className="sub">{sub}</span>}</div>{right}</div>}
+    {children}
+  </section>
 }
 
 export function Kpi({ label, value, tone = '', children }: { label: ReactNode; value: ReactNode; tone?: string; children?: ReactNode }) {
-  return <div><div className="l">{label}</div><div className={`v ${tone}`}>{value}</div>{children}</div>
+  return <div><div className="l">{label}</div><div className={`v ${tone}`}>{value}</div>{children && <div className="d">{children}</div>}</div>
 }
 
-export function Tag({ kind = '', children }: { kind?: '' | 'r' | 'b' | 'ok' | 'me'; children: ReactNode }) {
+export function Tag({ kind = '', children }: { kind?: '' | 'r' | 'b' | 'ok' | 'me' | 'warn'; children: ReactNode }) {
   return <span className={`tag ${kind}`}>{children}</span>
 }
 
+/** 오르고 내린 값. 색만으로 구분하지 않게 세모를 함께 쓴다 */
+export const Delta = ({ v, children }: { v: number; children: ReactNode }) =>
+  <b className={v > 0 ? 'up' : v < 0 ? 'down' : ''}>{signOf(v)}{children}</b>
+
 const BASIS = {
-  fact: ['', '확인된 사실', '공시, 공식 발표, 실제 거래 자료예요'],
-  est: ['', '통계적 추정', '지난 자료로 계산한 값이에요. 원인이라는 뜻은 아니에요'],
-  sum: ['me', 'AI 요약', 'AI가 저장된 줄을 이어 적은 글이에요. 줄에 없는 숫자나 이유가 든 문장은 버려요'],
-  ai: ['me', 'AI 가설', 'AI가 적은 설명이에요. 자료로 확인한 것이 아니에요'],
+  fact: ['확인된 사실', '공시, 공식 발표, 실제 거래 자료'],
+  est: ['통계적 추정', '과거 자료로 계산한 값. 원인을 뜻하지 않음'],
+  sum: ['AI 요약', '저장된 자료를 AI가 이어 적은 글. 자료에 없는 숫자와 이유는 제외'],
+  ai: ['AI 가설', 'AI가 적은 설명. 자료로 확인되지 않음'],
 } as const
 
-/** 설명이 무엇에 기대는지. 움직인 이유를 말하는 카드에는 이 가운데 하나를 꼭 붙인다 */
+/** 설명이 무엇에 기대는지. 움직인 이유를 말하는 구역에는 이 가운데 하나를 꼭 붙인다 */
 export function Basis({ kind }: { kind: keyof typeof BASIS }) {
-  const [color, name, help] = BASIS[kind]
-  return <span className={`tag ${color}`} data-tip={help} tabIndex={0}>{name}</span>
+  const [name, help] = BASIS[kind]
+  return <span className="basis" data-tip={help} tabIndex={0}>{name}</span>
 }
 
 export const Row = ({ label, children }: { label: ReactNode; children: ReactNode }) =>
   <div className="row"><span>{label}</span><b>{children}</b></div>
 
-export function Table({ title, head, rows }: { title: string; head: string[]; rows: (string | number)[][] }) {
-  return (
-    <details><summary>{title}</summary><div className="scroll"><table>
-      <thead><tr>{head.map(h => <th key={h}>{h}</th>)}</tr></thead>
-      <tbody>{rows.map((r, i) => <tr key={i}>{r.map((c, j) => j ? <td key={j}>{c}</td> : <th key={j}>{c}</th>)}</tr>)}</tbody>
-    </table></div></details>
-  )
+/** 통과 여부. 모르면 '대기' */
+export const Result = ({ ok, words = ['통과', '미달', '대기'] }: { ok: boolean | null; words?: [string, string, string] }) =>
+  <span className={ok ? 'res' : 'res no'}>{ok !== null && <Icon name={ok ? 'check' : 'close'} />}{ok === null ? words[2] : ok ? words[0] : words[1]}</span>
+
+/** 늘 보일 필요는 없는 계산 기준. 접어 두고 필요할 때 연다 */
+export function Help({ title = '계산 기준', children }: { title?: string; children: ReactNode }) {
+  return <details><summary><Icon name="next" />{title}</summary><div className="note">{children}</div></details>
 }
+
+/** 근거와 검증 자료처럼 먼저 볼 필요가 없는 구역. id가 있으면 열어 둔 것을 기억한다 */
+export function Fold({ title, id, children }: { title: string; id?: string; children: ReactNode }) {
+  const key = `stockdash.fold.${id}`, [open] = useState(() => !!id && load(key) === 'open')
+  return <details className="fold" open={open} onToggle={e => { if (id) keep(key, e.currentTarget.open ? 'open' : 'closed') }}><summary><Icon name="next" />{title}</summary><div className="stack">{children}</div></details>
+}
+
+export function Table({ title = '숫자로 보기', head, rows }: { title?: string; head: string[]; rows: (string | number)[][] }) {
+  return <details><summary><Icon name="next" />{title}</summary><div className="scroll"><table>
+    <thead><tr>{head.map(h => <th key={h}>{h}</th>)}</tr></thead>
+    <tbody>{rows.map((r, i) => <tr key={i}>{r.map((c, j) => j ? <td key={j}>{c}</td> : <th key={j}>{c}</th>)}</tr>)}</tbody>
+  </table></div></details>
+}
+
+export function Seg<T extends string | number>({ label, items, value, pick }: { label: string; items: readonly (readonly [T, string])[]; value: T; pick: (v: T) => void }) {
+  return <div className="seg" role="group" aria-label={label}>{items.map(([v, name]) => <button key={v} aria-pressed={v === value} onClick={() => pick(v)}>{name}</button>)}</div>
+}
+
+/** 받지 못했을 때. 남은 자료가 있으면 그렇다고 알리고, 없으면 그 자리에 오류를 둔다 */
+export function Fail({ got, what }: { got: Loaded<unknown>; what: string }) {
+  if (!got.error) return null
+  return <p className="warnbar" role="alert"><b>{what} 수신 실패</b> {got.error}{got.data ? ' · 마지막 수신 자료 표시 중' : ''}<button className="lk" onClick={got.retry}>다시 시도</button></p>
+}
+
+/** 처음 받는 동안과 받지 못했을 때 */
+export const Wait = ({ got, what }: { got: Loaded<unknown>; what: string }) => got.error ? <Fail got={got} what={what} /> : <p className="empty" role="status">불러오는 중…</p>
 
 /** 차트를 실제 너비로 그린다. 줄여서 그리면 휴대폰에서 글자가 읽히지 않는다 */
 export function Sized({ height, label, children }: { height: number; label: string; children: (width: number) => ReactNode }) {

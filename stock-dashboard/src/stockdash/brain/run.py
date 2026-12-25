@@ -56,23 +56,23 @@ def next_status(h: dict, i: exam.Item, before: bool | None, faded: bool) -> tupl
     """(새 상태, 까닭). 바뀌지 않으면 None. before는 지난달 시험을 통과했는지, faded는 매일 점검이 '약해짐'인지."""
     now, old = h["status"], h["origin"] in ("SEED", "MODEL")
     fresh = old or enough_fresh(i.kind, i.h, i.direction, i.fresh)
-    twice = "두 번 이어서 기준을 넘지 못했어요"
+    twice = "2회 연속 기준 미달"
     if now == "후보" and i.passed and not i.covered:
-        return "관찰", "처음으로 기준을 넘었어요. 이제부터 쌓이는 자료로 다시 확인해요"
+        return "관찰", "기준 최초 통과. 이후 자료로 재확인"
     if now == "관찰":
         if i.passed and not i.covered and fresh:
-            return "확인", f"찾은 날 뒤에 쌓인 {i.fresh[1]:,}{'건' if i.kind == 'EVENT' else '일'}에서도 방향이 같고 다시 기준을 넘었어요"
+            return "확인", f"발견 후 {i.fresh[1]:,}{'건' if i.kind == 'EVENT' else '일'}에서 같은 방향, 기준 재통과"
         if not i.passed and before is False:
             return "후보", twice
     if now == "가설" and i.passed and fresh:
-        return "확인", "앞 기간과 뒤 기간에서 모두 기준을 넘었어요"
+        return "확인", "학습 기간과 이후 자료 모두 기준 통과"
     if now == "확인":
         if faded:
-            return "보류", "최근 자료에서 힘이 사라졌다는 증거가 문턱을 넘었어요"
+            return "보류", "최근 자료의 약화 점수 1 초과"
         if not i.passed and before is False:
             return "보류", twice
     if now == "보류" and i.passed and before and not faded and fresh:
-        return "확인", "두 번 이어서 기준을 넘었어요"
+        return "확인", "2회 연속 기준 통과"
     return None
 
 
@@ -213,7 +213,7 @@ def add(conn, kind: str, driver: str, target: str, h: int, cond: str | None, sig
     conn.execute("INSERT INTO factor_hypo (id, kind, driver, target, horizon, cond, sign, channel, why, other, origin, status, reason, found_on) "
                  "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
                  (key, kind, driver, target, h, cond, sign, channel, why.strip(), other, origin, "제안" if origin == "AI" else "가설",
-                  "AI가 제안했어요" if origin == "AI" else "직접 등록했어요", seen))
+                  "AI 제안" if origin == "AI" else "직접 등록", seen))
     return key
 
 
@@ -228,5 +228,5 @@ def decide(conn, hypo_id: str, yes: bool, reason: str = "") -> str:
         raise ValueError("쓰지 않는 까닭을 --why로 적어 주세요")
     new = "가설" if yes else "기각"
     conn.execute("UPDATE factor_hypo SET status = %s, reason = %s, approved_by = CASE WHEN %s THEN '나' ELSE approved_by END WHERE id = %s",
-                 (new, reason.strip() or "받아들였어요. 다음 시험부터 재요", yes, hypo_id))
+                 (new, reason.strip() or "승인. 다음 월간 검증부터 적용", yes, hypo_id))
     return new

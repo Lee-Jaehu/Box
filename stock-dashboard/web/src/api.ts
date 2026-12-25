@@ -28,7 +28,7 @@ export type Signals = { version: string | null; stage: string | null; date: stri
   saved_at: string | null; on_time?: boolean; no_buy: string | null; rows: Signal[]; more: number; count: number; total: number; base: number | null; cost: number; leaning: Leaning | null }
 export type Goal = { id: 'days' | 'signals' | 'saved' | 'same'; value: number; need: number; ok: boolean | null }
 export type Brief = { version: string; stage: string; current: boolean; date: string; count: number; rows: Signal[]; base: number | null
-  no_buy: string | null; checks: Goal[]; ready: boolean }
+  no_buy: string | null; checks: Goal[]; ready: boolean; record: { n: number; hits: number; hit_err: number | null; base: number | null } | null }
 export type Decile = { pred: number; real: number; n: number; se: number }
 export type Live = { days: number; first: string | null; last: string | null; ic: number | null; ic_err: number | null
   gain: number | null; gain_err: number | null; cover: number | null; slope: number | null; rows: number
@@ -56,20 +56,20 @@ export type StockChart = { symbol: string; name: string; as_of: string | null; b
 export type UsChart = StockChart & { at: string | null; late: boolean
   own: { qty: number; avg: number; rate: number; pct: number | null; pnl_krw: number | null; pct_krw: number | null } | null }
 export type State = { now: string; demo: boolean; market: string; session: boolean; account_at: string | null
-  account_age: number | null; stale: boolean; diff: number | null; todo: { title: string; text: string }[]
+  account_age: number | null; stale: boolean; diff: number | null; todo: { title: string; text: string; to: string | null }[]
   prices: { day: string | null; official: string | null; late: boolean | null } }
 export type Source = { name: string; used: string; last: string | null; state: 'ok' | 'late' | 'bad' | 'none'; text: string; fix: string | null }
 export type Sources = { at: string; late: number; groups: { name: string; note: string | null; rows: Source[] }[] }
 export type MorningLine = { no: number; part: string; basis: 'fact' | 'est'; symbol: string | null; us: boolean; held: boolean; as_of: string; got_at: string; url: string; place: string
   body: { id?: string; name: string; unit?: string; value?: number; change?: number; diff?: boolean; since?: { d: string; change: number } | null; title?: string; plain?: string | null
-    d?: string | null; what?: string; last?: string; driver?: string; move?: number; effect?: number; err?: number; was?: string; now?: string; reason?: string; near?: string[] } }
+    d?: string | null; what?: string; last?: string; driver?: string; move?: number; effect?: number; err?: number; was?: Mark; now?: Mark; reason?: string; near?: string[] } }
 /** 아침 요약 한 판. 줄마다 원문, 기준일, 받은 시각이 있다 */
 export type Morning = { day: string; version: number; at: string; since: string; today: boolean; watching: number; missing: { name: string; last: string | null }[]; failed: string[]
   minor: number; account: boolean; until: string; closed: string[]; hours: { d: string; open: string }[]; parts: { id: string; name: string; lines: MorningLine[] }[]
   note: { at: string; market: { text: string; nos: number[] }[]; stocks: { symbol: string; text: string; nos: number[] }[] } | null
   news: { at: string; title: string; from: string; names: string[] }[] }
 export type MorningPage = { days: string[]; late: boolean; brief: Morning | null }
-export type Pin = { symbol: string; name: string; us: boolean }
+export type Pin = { symbol: string; name: string; us: boolean; change?: number | null }
 export type Found = { symbol: string; name: string; held: boolean; us: boolean }
 
 export type Check = { id: string; ok: boolean; value: number | null; need: number; t?: number }
@@ -131,7 +131,7 @@ export type LiveStock = { symbol: string; name: string; now: string; session: bo
 export type Movers = { day: string; at: string | null; late: boolean; threshold: number; watching: number; crossed: number; undivided: number
   rows: { symbol: string; name: string; total: number; rest: number | null; z: number | null; why: string | null; move: { at: string; z: number; state: MoveState; text: string | null } | null }[] }
 
-export type Loaded<T> = { data: T | null; error: string | null; path: string | null }
+export type Loaded<T> = { data: T | null; error: string | null; retry: () => void }
 
 /** 서버가 거절했을 때의 까닭. status로 무엇을 할지 고른다 */
 export class Refused extends Error {
@@ -141,13 +141,14 @@ export class Refused extends Error {
 export async function get<T>(path: string, signal?: AbortSignal, change?: { method: 'POST' | 'DELETE'; body?: unknown }): Promise<T> {
   const res = await fetch(path, { signal, ...(change && { method: change.method, body: change.body ? JSON.stringify(change.body) : undefined,
     headers: { 'X-Stockdash': '1', 'Content-Type': 'application/json' } }) })
-  if (!res.ok) throw new Refused(((await res.json().catch(() => null)) as { detail?: string } | null)?.detail ?? '자료를 읽지 못했어요', res.status)
+  if (!res.ok) throw new Refused(((await res.json().catch(() => null)) as { detail?: string } | null)?.detail ?? '자료를 읽지 못함', res.status)
   return res.json() as Promise<T>
 }
 
-/** 주소를 주기적으로 다시 읽는다. 실패하면 마지막 자료를 남기고 error로 알린다. */
+/** 주소를 주기적으로 다시 읽는다. 실패하면 마지막 자료를 남기고 error로 알린다. retry는 기다리지 않고 바로 다시 읽는다 */
 export function usePoll<T>(path: string | null, seconds: number): Loaded<T> {
-  const [state, set] = useState<Loaded<T>>({ data: null, error: null, path: null })
+  const [state, set] = useState<{ data: T | null; error: string | null; path: string | null }>({ data: null, error: null, path: null })
+  const [turn, setTurn] = useState(0)
   useEffect(() => {
     if (!path) return
     const stop = new AbortController()
@@ -159,7 +160,7 @@ export function usePoll<T>(path: string | null, seconds: number): Loaded<T> {
         set({ data, error: null, path })
       } catch (e) {
         if (stop.signal.aborted) return
-        const error = e instanceof TypeError || (e as Error).name === 'TimeoutError' ? '서버와 연결이 끊겼어요' : (e as Error).message
+        const error = e instanceof TypeError || (e as Error).name === 'TimeoutError' ? '서버 연결 끊김' : (e as Error).message
         // 다른 종목의 지난 자료를 지금 종목인 것처럼 남기지 않는다
         set(old => ({ data: old.path === path ? old.data : null, error, path }))
       }
@@ -169,6 +170,14 @@ export function usePoll<T>(path: string | null, seconds: number): Loaded<T> {
     void load()
     document.addEventListener('visibilitychange', wake)
     return () => { stop.abort(); window.clearTimeout(timer); document.removeEventListener('visibilitychange', wake) }
-  }, [path, seconds])
-  return state.path === path ? state : { data: null, error: null, path }
+  }, [path, seconds, turn])
+  const retry = () => setTurn(t => t + 1)
+  return state.path === path ? { data: state.data, error: state.error, retry } : { data: null, error: null, retry }
+}
+
+/** 조회 기간처럼 조건만 바뀐 동안 앞의 자료를 남긴다. 다른 종목으로 넘어갈 때는 key로 새로 시작한다 */
+export function useKept<T>(data: T | null): T | null {
+  const [kept, keep] = useState(data)
+  if (data && data !== kept) keep(data)
+  return data ?? kept
 }

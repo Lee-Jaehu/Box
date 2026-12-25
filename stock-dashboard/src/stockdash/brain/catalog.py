@@ -11,7 +11,7 @@ from ..model.features import HOW, LABELS, MARKET, NAMES
 KOSPI = "코스피"
 STOCKS = "전체 종목"
 SENS_H, PRED_H, EVENT_H = (0, 5, 20), (1, 5, 20, 60), (0, 5, 20)
-KINDS = {"SENS": "시장 요소", "PRED": "종목 정보", "PAIR": "종목 정보 둘을 함께", "EVENT": "공시"}
+KINDS = {"SENS": "시장 요인", "PRED": "종목 정보", "PAIR": "종목 정보 결합", "EVENT": "공시"}
 CHANNELS = ("수익성", "성장성", "위험", "기대", "자금")
 
 
@@ -82,36 +82,38 @@ EVENTS = {
 # 자연실험: 제도가 갑자기 바뀐 날. 공매도가 많던 종목과 적던 종목이 그 뒤 20거래일 동안 얼마나 벌어졌는지 본다
 NATURAL = [("SHORT_BAN", "공매도 전면 금지", date(2023, 11, 6), "short_60"), ("SHORT_BACK", "공매도 전면 재개", date(2025, 3, 31), "short_60")]
 
-STATUS_HELP = {"후보": "코드가 훑어본 조합이에요. 아직 기준을 넘지 못했어요", "관찰": "기준을 넘었지만 새로 찾은 것이라 60거래일을 더 지켜봐요",
-               "제안": "AI가 낸 가설이에요. 받아들여야 시험해요", "가설": "길을 적어 두고 시험하는 중이에요",
-               "확인": "기준을 모두 넘었어요. 원인이라는 뜻은 아니에요", "보류": "예전에는 맞았지만 지금은 근거가 부족해요", "기각": "쓰지 않기로 했어요"}
+STATUS_HELP = {"후보": "자동 탐색 조합, 기준 미달", "관찰": "기준 최초 통과, 60거래일 후 재확인",
+               "제안": "AI 제안 가설, 승인 후 검증", "가설": "사전 등록 가설, 검증 중",
+               "확인": "기준 모두 통과, 인과관계 미확정", "보류": "과거 통과, 현재 근거 부족", "기각": "사용하지 않음"}
 # 화면에 붙이는 한 단어. AI에게 보낼 때도 같은 말을 쓴다
 SHOW = {"확인": "확인", "관찰": "새로 찾음", "보류": "약해짐", "후보": "근거 부족", "가설": "근거 부족", "제안": "제안", "기각": "기각"}
+# 글로 적을 때의 이름. 화면의 상태 꼬리표(web/src/Factors.tsx의 MARK)와 같다
+SHOWN = {"확인": "확인", "흔들림": "약화 조짐", "약해짐": "약화", "새로 찾음": "관찰 중", "근거 부족": "근거 부족", "제안": "검토 대기", "기각": "기각"}
 
-REGIMES = {"UP": "오르는 장", "SIDE": "횡보하는 장", "DOWN": "내리는 장", "VOL_HI": "변동이 큰 때", "VOL_LO": "잔잔한 때",
-           "RATE_UP": "미국 금리가 오르는 때", "RATE_DN": "미국 금리가 내리는 때", "KRW_WEAK": "원화가 약해지는 때",
-           "KRW_STRONG": "원화가 강해지는 때"}
+REGIMES = {"UP": "상승장", "SIDE": "횡보장", "DOWN": "하락장", "VOL_HI": "고변동 구간", "VOL_LO": "저변동 구간",
+           "RATE_UP": "미국 금리 상승기", "RATE_DN": "미국 금리 하락기", "KRW_WEAK": "원화 약세기",
+           "KRW_STRONG": "원화 강세기"}
 
 # 처음 목록(config/edges_seed.csv)의 관계 가운데 지금 모으는 자료로 시험할 수 있는 것.
 # 길(수익성, 위험 등)은 그 파일에서 읽고, 이유는 화면 말투로 여기에 적는다. E002는 실질금리 → 할인율(+) → 주가(−)를 이어 붙였다
 SEEDS = [
-    ("E002", "SENS", "US10Y_REAL", KOSPI, 0, -1, "물가를 뺀 이자가 할인율의 바탕이에요"),
-    ("E011", "SENS", "WTI", KOSPI, 0, None, "원유를 파는 회사와 쓰는 회사에 반대로 작용해요"),
-    ("E035", "SENS", "USDKRW", "자동차", 0, 1, "수출과 해외 매출의 원화 금액이 커져요"),
-    ("E039", "SENS", "KTB3Y", "은행", 0, None, "대출 이자가 먼저 올라요"),
-    ("E042", "SENS", "KTB10Y", "보험", 0, None, "새로 굴리는 돈의 이자가 올라요"),
-    ("E045", "SENS", "TURNOVER", "증권", 0, 1, "수수료 수입이 늘어요"),
-    ("E047", "SENS", "DEPOSIT", "증권", 0, 1, "거래할 돈이 들어와요"),
-    ("E055", "SENS", "USDKRW", "조선", 0, None, "배값을 달러로 받아요"),
-    ("E057", "SENS", "WTI", "정유", 0, None, "싸게 산 원유의 가치가 올라요"),
-    ("E065", "SENS", "WTI", "항공", 0, -1, "연료비 비중이 커요"),
-    ("E066", "SENS", "USDKRW", "항공", 0, -1, "기름값과 항공기 빌린 값을 달러로 내요"),
-    ("E093", "SENS", "USDKRW", "식품", 0, None, "원료를 달러로 사요"),
-    ("E019", "PRED", "frgn_5", STOCKS, 5, None, "같은 날에는 함께 움직이지만 앞날을 알려 주는지는 확인해야 해요"),
-    ("E015", "PRED", "short_5", STOCKS, 5, None, "빌려서 파는 주문이 늘었다는 뜻이에요"),
-    ("E014", "EVENT", "RIGHTS", STOCKS, 5, None, "주식 수가 늘어 한 주의 몫이 줄어요"),
-    ("E017", "EVENT", "BUYBACK", STOCKS, 5, None, "회사가 사는 주문이 생겨요"),
-    ("E016", "EVENT", "CANCEL", STOCKS, 5, 1, "주식 수가 줄어 한 주의 몫이 커져요"),
+    ("E002", "SENS", "US10Y_REAL", KOSPI, 0, -1, "물가를 뺀 금리가 할인율의 기준"),
+    ("E011", "SENS", "WTI", KOSPI, 0, None, "원유 판매 기업과 사용 기업에 반대로 작용"),
+    ("E035", "SENS", "USDKRW", "자동차", 0, 1, "수출·해외 매출의 원화 환산액 증가"),
+    ("E039", "SENS", "KTB3Y", "은행", 0, None, "대출 금리가 먼저 상승"),
+    ("E042", "SENS", "KTB10Y", "보험", 0, None, "신규 운용 자금의 이자율 상승"),
+    ("E045", "SENS", "TURNOVER", "증권", 0, 1, "수수료 수입 증가"),
+    ("E047", "SENS", "DEPOSIT", "증권", 0, 1, "거래 대기 자금 유입"),
+    ("E055", "SENS", "USDKRW", "조선", 0, None, "선박 대금 달러 수령"),
+    ("E057", "SENS", "WTI", "정유", 0, None, "보유 원유의 재고 가치 상승"),
+    ("E065", "SENS", "WTI", "항공", 0, -1, "높은 연료비 비중"),
+    ("E066", "SENS", "USDKRW", "항공", 0, -1, "유류비와 항공기 임차료 달러 결제"),
+    ("E093", "SENS", "USDKRW", "식품", 0, None, "원재료 달러 매입"),
+    ("E019", "PRED", "frgn_5", STOCKS, 5, None, "당일 동반 변동, 선행성은 확인 필요"),
+    ("E015", "PRED", "short_5", STOCKS, 5, None, "주식을 빌려 파는 주문 증가"),
+    ("E014", "EVENT", "RIGHTS", STOCKS, 5, None, "주식 수 증가로 주당 가치 희석"),
+    ("E017", "EVENT", "BUYBACK", STOCKS, 5, None, "회사의 매수 주문 발생"),
+    ("E016", "EVENT", "CANCEL", STOCKS, 5, 1, "주식 수 감소로 주당 가치 상승"),
 ]
 
 
@@ -128,9 +130,9 @@ def name_of(kind: str, driver: str) -> str:
 
 
 def label(hypo_id: str) -> str:
-    """'WTI 원유 → 항공, 같은 날, 원화가 약해지는 때'"""
+    """'WTI 원유 → 항공, 당일, 원화 약세기'"""
     kind, driver, target, h, *cond = hypo_id.split(":")
-    when = "같은 날" if h == "0" and kind == "SENS" else "당일과 다음 날" if h == "0" else f"{h}거래일"
+    when = "당일" if h == "0" and kind == "SENS" else "당일~익일" if h == "0" else f"{h}거래일"
     return f"{name_of(kind, driver)} → {target}, {when}{', ' + REGIMES[cond[0]] if cond else ''}"
 
 
@@ -157,7 +159,7 @@ def seeds() -> list[dict]:
     out = [{"kind": k, "driver": d, "target": t, "horizon": h, "sign": s, "channel": edges[e]["channel"], "why": why,
             "origin": "SEED", "edge_id": e} for e, k, d, t, h, s, why in SEEDS]
     return out + [{"kind": "PRED", "driver": n, "target": STOCKS, "horizon": 5, "sign": None, "channel": None,
-                   "why": "예측 모델이 쓰는 정보예요", "origin": "MODEL", "edge_id": None} for n in INPUTS]
+                   "why": "예측 모델의 입력 정보", "origin": "MODEL", "edge_id": None} for n in INPUTS]
 
 
 def load_groups() -> tuple[dict[str, str], dict[str, str]]:

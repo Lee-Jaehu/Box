@@ -21,12 +21,12 @@ from .views import num
 
 log = logging.getLogger("stockdash")
 
-PARTS = {"market": "밤사이 시장", "filing": "내 종목의 새 공시", "schedule": "다가오는 일정", "care": "주의할 것", "relation": "바뀐 영향 관계"}
+PARTS = {"market": "해외 시장", "filing": "보유·관심종목 공시", "schedule": "예정 일정", "care": "주의 종목", "relation": "영향 요인 변경"}
 READY = time(6, 50)                    # 이때까지는 첫 판이 있어야 한다
 MOST = 30                              # 지켜보는 종목. 보유와 관심을 합쳐서
 BACK = 10                              # 요약을 오래 쉬었어도 이보다 앞은 보지 않는다
 AHEAD = 5                              # 일정을 보는 거래일
-FELT = 0.003                           # 요소의 몫이 이보다 작으면 주의할 것에 넣지 않는다
+FELT = 0.003                           # 요소의 몫이 이보다 작으면 주의 종목에 넣지 않는다
 CARES, CHANGES = 6, 8
 
 KIND = "https://kind.krx.co.kr/"
@@ -62,7 +62,7 @@ def run(c: Collector, again: bool = False) -> bool:
     if ok:
         writer.after(c, day)
         if c.settings.mail_ready and not c.done("brief_mail", day):
-            c.run("brief_mail", day, lambda: {"sent": mail.send(c.settings, "아침 요약이 준비됐어요", "아침 요약이 준비됐어요. 대시보드에서 볼 수 있어요.\n")})
+            c.run("brief_mail", day, lambda: {"sent": mail.send(c.settings, "아침 요약 작성 완료", "아침 요약이 작성됐습니다. 내용은 대시보드에서 확인하세요.\n")})
     return ok and all(got.values())
 
 
@@ -144,10 +144,10 @@ def size(v: float, unit: str = "") -> str:
     return f"{v:,.2f}".replace("-", "−") + unit
 
 
-def moved(change: float, diff: bool, than: str = "앞 거래일보다 ", same: str = "앞 거래일과 같아요") -> str:
-    """'앞 거래일보다 0.53% 올랐어요'. 금리는 %p 차이, 나머지는 비율이다."""
+def moved(change: float, diff: bool, than: str = "전 거래일 대비 ", same: str = "전 거래일과 동일") -> str:
+    """'전 거래일 대비 0.53% 상승'. 금리는 %p 차이, 나머지는 비율이다."""
     t = f"{abs(change) if diff else abs(change) * 100:.2f}"
-    return same if float(t) == 0 else f"{than}{t}{'%p' if diff else '%'} {'올랐어요' if change > 0 else '내렸어요'}"
+    return same if float(t) == 0 else f"{than}{t}{'%p' if diff else '%'} {'상승' if change > 0 else '하락'}"
 
 
 def _change(new: float, old: float, diff: bool) -> float:
@@ -178,7 +178,7 @@ def overnight(conn, day: date, before: date, want: date) -> tuple[list[dict], li
         if seen and rows.index(seen[0]) >= 2 and (diff or seen[0]["v"] > 0):
             total = _change(new["v"], seen[0]["v"], diff)
             body["since"] = {"d": seen[0]["obs_date"].isoformat(), "change": total, "base": seen[0]["v"]}
-            text += f". 국내 장이 쉰 사이를 모두 합치면 {moved(total, diff, '', '제자리예요')}"
+            text += f". 국내 휴장 기간 누적 {moved(total, diff, '', '변동 없음')}"
         lines.append(_line("market", text, body, as_of=new["obs_date"], got_at=max(new["received_at"], old["received_at"]),
                            link=(s.place, s.page.format(month=f"{new['obs_date']:%Y%m}"))))
     return lines, missing, fresh
@@ -237,8 +237,8 @@ def schedule(conn, who: list[dict], day: date) -> tuple[list[dict], dict]:
     for r in conn.execute("SELECT * FROM (SELECT DISTINCT ON (symbol, record_date) * FROM cash_dividend WHERE symbol = ANY(%s) "
                           "ORDER BY symbol, record_date, id DESC) x WHERE ex_date BETWEEN %s AND %s OR pay_date BETWEEN %s AND %s",
                           (names, day, until, day, until)):
-        won = f"한 주에 {num(r['amount']):,}원" if r["amount"] else "금액은 아직 정하지 않았어요"
-        for d, what in ((r["ex_date"], "현금배당 배당락"), (r["pay_date"], "배당금 주는 날")):
+        won = f"주당 {num(r['amount']):,}원" if r["amount"] else "금액 미정"
+        for d, what in ((r["ex_date"], "현금배당 배당락"), (r["pay_date"], "배당금 지급일")):
             if d and day <= d <= until:
                 add(d, r, f"{what}, {won}", _source(conn, r["symbol"], PAID, day), table="cash_dividend", id=r["id"], amount=num(r["amount"]))
     out.sort(key=lambda x: (x[0], x[1]["text"]))
@@ -262,13 +262,13 @@ def _last_year(conn, at: dict[str, dict], day: date, until: date) -> list[dict]:
     rows = conn.execute("SELECT DISTINCT ON (symbol) * FROM disclosure d WHERE symbol = ANY(%s) AND report_nm ~ %s AND report_nm !~ '정정' AND rcept_dt BETWEEN %s AND %s "
                         "AND NOT EXISTS (SELECT 1 FROM disclosure n WHERE n.symbol = d.symbol AND n.report_nm ~ %s AND n.report_nm !~ '정정' AND n.rcept_dt > %s) "
                         "ORDER BY symbol, rcept_dt", ([*at], cat.EVENTS["EARNINGS"][1], day - year, until - year, cat.EVENTS["EARNINGS"][1], day - timedelta(days=28))).fetchall()
-    return [_line("schedule", f"{factors.josa(at[r['symbol']]['name'], '은', '는')} 작년 이맘때인 {r['rcept_dt'].month}월 {r['rcept_dt'].day}일에 잠정실적을 냈어요. 올해 날짜는 아직 몰라요",
+    return [_line("schedule", f"{at[r['symbol']]['name']} 잠정실적, 전년 발표일 {r['rcept_dt'].month}월 {r['rcept_dt'].day}일. 올해 일정 미정",
                   {"d": None, "name": at[r["symbol"]]["name"], "last": r["rcept_dt"].isoformat(), "what": "잠정실적", "id": r["rcept_no"]},
                   as_of=r["rcept_dt"], got_at=r["received_at"], who=at[r["symbol"]], basis="est", link=(DART, filings.URL.format(r["rcept_no"])))
             for r in sorted(rows, key=lambda r: r["rcept_dt"])]
 
 
-# ───────────── 주의할 것 ─────────────
+# ───────────── 주의 종목 ─────────────
 def limits(conn, who: list[dict], start: datetime) -> list[dict]:
     """지난 요약 뒤에 새로 걸리거나 풀린 거래 제한"""
     out = []
@@ -277,7 +277,7 @@ def limits(conn, who: list[dict], start: datetime) -> list[dict]:
         if r is None or r["checked_at"] < start:
             continue
         link = next((RULES[x] for x in r["reasons"] if x in RULES), ("한국거래소 공시채널", KIND))
-        what = f"거래 제한이 걸렸어요: {', '.join(r['reasons'])}" if r["blocked"] else "거래 제한이 풀렸어요"
+        what = f"거래 제한: {', '.join(r['reasons'])}" if r["blocked"] else "거래 제한 해제"
         out.append(_line("care", f"{w['name']}: {what}", {"name": w["name"], "what": what, "reasons": r["reasons"], "on": r["blocked"], "id": r["id"]},
                          as_of=r["checked_at"].astimezone(KST).date(), got_at=r["checked_at"], who=w, link=link))
     return out
@@ -306,9 +306,9 @@ def exposures(conn, who: list[dict], day: date, fresh: set[str]) -> list[dict]:
         w = at[r["symbol"]]
         shown = f"{'+' if move > 0 else '−'}{abs(move):.2f}%p" if d["diff"] else factors.pct(move)
         out.append((abs(effect), _line(
-            "care", f"{w['name']}: 밤사이 {d['name']} {shown}. 지난 자료에서 이만큼 움직인 날의 평균 반응은 {factors.pct(effect)}예요 (오차 ±{err * 100:.2f}%p)",
+            "care", f"{w['name']}: 밤사이 {d['name']} {shown}. 과거 같은 변동 시 평균 {factors.pct(effect)} (오차 ±{err * 100:.2f}%p)",
             {"name": w["name"], "driver": d["name"], "move": num(move, 6), "diff": d["diff"], "effect": num(effect, 6), "err": num(err, 6), "hypo": d["hypo"]},
-            as_of=r["as_of"], got_at=r["tested"], who=w, basis="est", link=("영향 요소 시험", f"#/factors/{quote(d['hypo'], safe='')}"))))
+            as_of=r["as_of"], got_at=r["tested"], who=w, basis="est", link=("영향 요인 검증", f"#/factors/{quote(d['hypo'], safe='')}"))))
     return [x for _, x in sorted(out, key=lambda o: -o[0])[:CARES]]
 
 
@@ -325,9 +325,9 @@ def relations(conn, who: list[dict], since: date, day: date) -> list[dict]:
         if old and old["now"] == x["now"]:
             continue
         near = [w["name"] for w in who if group.get(w["symbol"]) and group[w["symbol"]] == x["target"]]
-        out.append(_line("relation", f"{x['name']}: {x['was']}에서 {factors.josa(x['now'], '으로', '로')} 바뀌었어요. {x['reason']}",
+        out.append(_line("relation", f"{x['name']}: {cat.SHOWN[x['was']]} → {cat.SHOWN[x['now']]}. {x['reason']}",
                          {"id": x["id"], "name": x["name"], "was": x["was"], "now": x["now"], "reason": x["reason"], "near": near},
-                         as_of=x["as_of"], got_at=x["at"], basis="est", link=("영향 요소 시험", f"#/factors/{quote(x['id'], safe='')}")))
+                         as_of=x["as_of"], got_at=x["at"], basis="est", link=("영향 요인 검증", f"#/factors/{quote(x['id'], safe='')}")))
     out.sort(key=lambda x: not x["body"]["near"])       # 내 종목의 업종과 이어진 것부터
     return out[:CHANGES]
 

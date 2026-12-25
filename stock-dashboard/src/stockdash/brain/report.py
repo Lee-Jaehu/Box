@@ -22,7 +22,7 @@ def main(c, a) -> bool:
         return show_list(conn, a.all)
     if step == "add":
         if len(what) != 4 or not what[3].isdigit():
-            raise ValueError("이렇게 적습니다: stockdash factors add SENS WTI 항공 0 --sign - --why '연료비가 큰 비용이에요'")
+            raise ValueError("이렇게 적습니다: stockdash factors add SENS WTI 항공 0 --sign - --why '연료비 비중이 큼'")
         key = run.add(conn, what[0], what[1], what[2], int(what[3]), a.when, {"+": 1, "-": -1, None: None}[a.sign], a.why)
         print(f"등록했습니다: {cat.label(key)} ({key})\n다음 시험부터 재고, 오늘 뒤에 새로 쌓인 자료에서도 맞아야 확인으로 바뀝니다")
         return True

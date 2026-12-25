@@ -71,6 +71,17 @@ def quotes(conn, symbols: list[str]) -> dict[str, dict]:
     return {r["symbol"]: r for r in conn.execute("SELECT * FROM quote_now WHERE symbol = ANY(%s)", (symbols,))}
 
 
+def changes(conn, symbols: list[str]) -> dict[str, float]:
+    """종목 → 전일 대비 등락률. 현재가가 마지막 종가보다 오래됐으면 종가의 등락률을 쓴다."""
+    out = {r["symbol"]: (r["d"], float(r["close"]) / float(r["close"] - r["diff"]) - 1) for r in conn.execute(
+        "SELECT DISTINCT ON (symbol) symbol, trade_date AS d, close, diff FROM price_raw WHERE symbol = ANY(%s) "
+        "ORDER BY symbol, trade_date DESC, source = 'DATA_GO_KR' DESC, revision DESC", (symbols,)) if r["diff"] is not None and r["close"] > r["diff"]}
+    for s, q in quotes(conn, symbols).items():
+        if q["base"] > 0 and (s not in out or q["trade_date"] >= out[s][0]):
+            out[s] = (q["trade_date"], float(q["price"] / q["base"]) - 1)
+    return {s: num(v, 6) for s, (_, v) in out.items()}
+
+
 def bars(df: pd.DataFrame) -> list[dict]:
     return [{"d": r.trade_date.date().isoformat(), "o": num(r.open, 2), "h": num(r.high, 2), "l": num(r.low, 2),
              "c": num(r.close, 2), "v": num(r.volume, 0), "live": bool(r.live)} for r in df.itertuples()]
@@ -345,14 +356,14 @@ def events(conn, symbol: str, days: int) -> list[dict]:
              "CAP_REDUCTION": "감자", "MERGER": "합병·분할", "UNKNOWN": "권리 변동"}
     for r in conn.execute("SELECT ex_date, kind, factor, status FROM corp_action_now WHERE symbol = %s "
                           "AND ex_date >= %s AND status <> 'REJECTED'", (symbol, since)):
-        text = f"{names.get(r['kind'], r['kind'])}, 앞의 가격에 {float(r['factor']):.3f}을 곱했어요"
+        text = f"{names.get(r['kind'], r['kind'])}, 이전 가격에 {float(r['factor']):.3f} 반영"
         if r["status"] == "DETECTED":
-            text = "가격 조정을 확인하고 있어요"
+            text = "기준가 변경 사유 확인 중"
         found.append({"d": r["ex_date"], "kind": "권리락", "text": text, "url": None})
     for r in conn.execute("SELECT checked_at, reasons, blocked FROM restriction WHERE symbol = %s AND checked_at >= %s",
                           (symbol, since)):
         found.append({"d": r["checked_at"].astimezone(KST).date(), "kind": "거래 제한",
-                      "text": ", ".join(r["reasons"]) if r["blocked"] else "거래 제한이 풀렸어요", "url": None})
+                      "text": ", ".join(r["reasons"]) if r["blocked"] else "거래 제한 해제", "url": None})
     found.sort(key=lambda e: e["d"], reverse=True)
     return [{**e, "d": e["d"].isoformat()} for e in found]
 
@@ -404,58 +415,56 @@ def state(conn, now: datetime, demo: bool) -> dict:
 JOB_NAMES = {"token": "접속 토큰", "calendar": "거래일 달력", "master": "종목 목록", "disclosures": "공시",
              "prices_official": "공식 시세", "prices_evening": "당일 시세", "index": "지수", "schedules": "권리 일정",
              "corp_actions": "권리 변동", "compare": "종가 비교", "breadth": "시장 요약", "account_close": "마감 잔고",
-             "overseas": "해외 시장 값"}
-WORK_NAMES = {"predict": "내일 예측", "lock": "예측 잠그기", "recheck": "예측 다시 계산하기", "score": "예측 채점",
-              "factor_exam": "영향 요소 시험", "factor_watch": "영향 요소 매일 점검", "factor_agent": "영향 요소 AI 해석",
-              "brief": "아침 요약 만들기", "brief_ai": "아침 요약에 AI 문장 붙이기", "brief_mail": "아침 요약 알림 보내기"}
+             "overseas": "해외 시장"}
+WORK_NAMES = {"predict": "다음 거래일 예측", "lock": "예측 확정", "recheck": "예측 재계산", "score": "예측 성과 집계",
+              "factor_exam": "영향 요인 검증", "factor_watch": "영향 요인 일일 점검", "factor_agent": "영향 요인 AI 해석",
+              "brief": "아침 요약 작성", "brief_ai": "아침 요약 AI 문장 작성", "brief_mail": "아침 요약 알림 발송"}
 
 
 def todo(conn, now: datetime, acct: dict | None, stale: bool, prices: dict) -> list[dict]:
     """사람이 봐야 할 것. 문제가 없으면 비어 있다."""
     out = []
 
-    def add(title, text):
-        out.append({"title": title, "text": text})
+    def add(title, text, to=None):  # to는 바로 처리할 화면
+        out.append({"title": title, "text": text, "to": to})
 
     if acct is None:
-        add("잔고가 없어요", "계좌번호(KIS_ACCOUNT)를 넣고 stockdash watch를 켜 주세요")
+        add("국내 잔고 미수신", "계좌 연결 설정 필요", "sources")
     elif stale:
-        add("잔고가 멈췄어요", f"{acct['at'].astimezone(KST):%H:%M} 뒤로 새 잔고가 없어요. stockdash watch를 확인해 주세요")
+        add("국내 잔고 수신 중단", f"마지막 수신 {acct['at'].astimezone(KST):%-m월 %-d일 %H:%M}", "sources")
     if acct:
         for c in account.check(acct["body"]):
             if c["diff"]:
-                add("잔고 합계가 달라요", f"{c['item']}: 증권사 값과 {abs(c['diff']):,}원 달라요")
+                add("잔고 합계 불일치", f"{c['item']} · 증권사와 {abs(c['diff']):,}원 차이")
         held = {h["symbol"]: h["name"] for h in acct["body"]["holdings"]}
         for s, reasons in restrictions(conn, list(held)).items():
-            add(f"{held[s]}에 거래 제한이 있어요", ", ".join(reasons))
+            add(f"{held[s]} 거래 제한", ", ".join(reasons))
         for r in conn.execute("SELECT symbol, ex_date FROM corp_action_now WHERE status = 'DETECTED' "
                               "AND symbol = ANY(%s)", (list(held),)):
-            add(f"{held[r['symbol']]}의 가격 조정을 확인해 주세요",
-                f"{r['ex_date']}에 기준가가 바뀌었는데 이유를 찾지 못했어요. stockdash corp-action으로 확인해요")
+            add(f"{held[r['symbol']]} 기준가 변경 사유 미확인",
+                f"{r['ex_date']:%-m월 %-d일} 변경 · 증자·분할 공시 확인 필요")
     for d in account.series(conn):
         if d["unexplained"]:
-            add(f"{d['date']:%-m월 %-d일}에 모르는 돈 {d['unexplained']:+,}원", "입출금이면 stockdash cash-flow로 적어 주세요. "
-                "적기 전에는 수익률을 계산하지 않아요")
+            add(f"{d['date']:%-m월 %-d일} 미확인 금액 {d['unexplained']:+,}원", "입출금 기록 필요 · 기록 전까지 수익률 계산 제외")
     if (at := us.last_at(conn)) and now - at > us.STALE_AFTER:
-        add("미국 주식 잔고가 멈췄어요", f"{at.astimezone(KST):%-m월 %-d일 %H:%M} 뒤로 새 잔고가 없어요. "
-            "stockdash doctor로 확인해 주세요")
+        add("미국 주식 잔고 수신 중단", f"마지막 수신 {at.astimezone(KST):%-m월 %-d일 %H:%M}", "sources")
     if prices["day"] is None:
-        add("저장한 시세가 없어요", "stockdash backfill로 과거 시세를 받아 주세요")
+        add("저장된 시세 없음", "과거 시세 수신 필요", "sources")
     elif prices["late"] is None:
-        add("거래일 달력이 비었어요", "stockdash morning을 실행해 주세요")
+        add("거래일 달력 없음", "달력 수신 필요", "sources")
     elif prices["late"]:
-        add("시세가 밀렸어요", f"공식 시세는 {prices['official']}까지, 저녁 시세는 {prices['day']}까지 있어요")
+        add("시세 지연", " · ".join(f"{n} {d:%-m월 %-d일}까지" if d else f"{n} 없음" for n, d in (("공식 시세", prices["official"]), ("당일 시세", prices["day"]))), "sources")
     for r in conn.execute("SELECT DISTINCT ON (job, run_date) job, run_date, status, detail FROM job_run "
                           "WHERE run_date >= %s ORDER BY job, run_date, started_at DESC",
                           (now.date() - timedelta(days=1),)):
         if r["status"] == "FAILED" and not (r["detail"] or {}).get("not_ready"):
-            what = WORK_NAMES.get(r["job"]) or f"{JOB_NAMES.get(r['job'], r['job'])} 받기"
-            add(f"{what}에 실패했어요", (r["detail"] or {}).get("error", "")[:160])
+            what = WORK_NAMES.get(r["job"]) or f"{JOB_NAMES.get(r['job'], r['job'])} 수신"
+            add(f"{what} 실패", (r["detail"] or {}).get("error", "")[:160])
     _forecast_todo(conn, now, add)
     from .brain import view  # 이 파일을 불러다 쓰는 쪽이라 여기서만 부른다
     view.todo(conn, add)
     for w in cal.warnings(conn, now.date()):
-        add("개장 시각을 확인해 주세요", w)
+        add("개장 시각 확인 필요", w)
     return out
 
 
@@ -472,11 +481,10 @@ def _forecast_todo(conn, now: datetime, add) -> None:
         left = now < datetime.combine(d, scorecard.DEADLINE, KST)
         for m in scorecard.models_for(conn, d):
             if m["version"] not in done:
-                add(f"{d:%-m월 %-d일} 예측이 없어요", f"{m['version']}: " + ("07:50 전에 stockdash predict를 실행하면 저장할 수 있어요" if left
-                    else "이미 07:50이 지나 이날은 관찰 기록에서 빠져요"))
+                add(f"{d:%-m월 %-d일} 예측 없음", f"{m['version']} · " + ("07:50까지 저장 가능" if left else "07:50 마감 · 성과 집계 제외"))
             if d > m["valid_to"]:
-                add("이번 반기 모델이 없어요", f"{m['version']}: 새로 사지 않고 있어요. stockdash train으로 다시 학습해 주세요")
+                add("모델 재학습 필요", f"{m['version']} 사용 기간 종료 · 신규 매수 제외 중", "model")
     for r in conn.execute("SELECT trade_date, version, same, digest_ok FROM prediction_check WHERE at >= %s AND "
                           "(NOT same OR digest_ok = false) ORDER BY trade_date", (now - timedelta(days=2),)):
-        add(f"{r['trade_date']:%-m월 %-d일} 예측을 확인해 주세요", "저장한 예측이 잠근 뒤에 바뀌었어요" if r["digest_ok"] is False else
-            "확정 시세로 다시 계산하니 모델 선정 종목이 달라요. 성적표에서 볼 수 있어요")
+        add(f"{r['trade_date']:%-m월 %-d일} 예측 기록 불일치", "저장된 예측이 확정 후 변경됨" if r["digest_ok"] is False else
+            "확정 시세로 재계산한 선정 종목과 다름", "records")

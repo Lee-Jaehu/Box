@@ -68,13 +68,13 @@ def test_missing_sources_stop_only_what_needs_them(conn, collector, world, fake)
     quote(conn, now, world, a=0.05, b=0.05, c=0.05)
     fake.feeds.codes["FX@KRW"] = ""
     minute(collector(now.replace(tzinfo=None)), "11:24")
-    assert last(conn, A)["why"] == "원·달러 환율을 받지 못했어요" and last(conn, A)["rest"] is None and last(conn, A)["total"] == pytest.approx(0.05, abs=1e-4)
+    assert last(conn, A)["why"] == "원·달러 환율 미수신" and last(conn, A)["rest"] is None and last(conn, A)["total"] == pytest.approx(0.05, abs=1e-4)
     assert last(conn, B)["rest"] is not None and last(conn, C)["rest"] is not None and last(conn, C)["sector"] == 0
     del fake.moves["0013"]
     fake.moves["0014"] = 0.01
     quote(conn, now := at("11:25"), world, a=0.05, b=0.05, c=0.05)
     minute(collector(now.replace(tzinfo=None)), "11:25")
-    assert last(conn, B)["why"] == "업종 지수를 받지 못했어요" and last(conn, C)["rest"] is not None
+    assert last(conn, B)["why"] == "업종 지수 미수신" and last(conn, C)["rest"] is not None
     assert not conn.execute("SELECT 1 FROM move WHERE symbol = %s", (A,)).fetchone()          # 나누지 못했으면 이유도 찾지 않는다
 
 
@@ -83,15 +83,15 @@ def test_days_that_cannot_be_divided_say_why(conn, collector, world):
     quote(conn, now, {"last": {**world["last"], A: world["last"][A] / 2}}, a=0.0, b=0.01)    # 기준가가 어제 종가와 다르다
     conn.execute("UPDATE quote_now SET volume = 0 WHERE symbol = %s", (B,))
     minute(collector(now.replace(tzinfo=None)), "11:24")
-    assert "기준가가 바뀐 날" in last(conn, A)["why"] and last(conn, B)["why"] == "오늘 거래가 없어요"
+    assert last(conn, A)["why"] == "당일 기준가 변경" and last(conn, B)["why"] == "당일 거래 없음"
     quote(conn, at("11:20"), world, a=0.05)                                                   # 멈춘 가격은 나누지 않는다
     minute(collector(datetime(2026, 12, 29, 11, 26)), "11:26")
     assert last(conn, A)["at"] == now
 
 
 def test_short_history_and_late_close_are_not_divided(conn, world):
-    assert split.fit(conn, "999999", DAY) == "어제 거래가 없던 종목이에요"
-    assert split.fit(conn, A, cal.next_open(conn, DAY)) == "어제 종가를 아직 받지 못했어요"
+    assert split.fit(conn, "999999", DAY) == "전일 거래 없음"
+    assert split.fit(conn, A, cal.next_open(conn, DAY)) == "전일 종가 미수신"
 
 
 def test_fit_uses_nothing_from_today(conn, settings, world):
@@ -208,7 +208,7 @@ def test_watch_divides_every_minute_and_survives_failures(conn, collector, world
     fake.moves = {"0001": 0.01, "1001": 0.01}                                  # 업종 지수가 비어서 오는 날
     now[0] += timedelta(minutes=1)
     assert w.step() == 10
-    assert last(conn, A)["why"] == "지수를 받지 못했어요"
+    assert last(conn, A)["why"] == "지수 미수신"
     assert conn.execute("SELECT at FROM account_now").fetchone()["at"] == now[0] and conn.execute("SELECT at FROM quote_now WHERE symbol = %s", (A,)).fetchone()["at"] == now[0]
 
 

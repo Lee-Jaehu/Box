@@ -115,16 +115,16 @@ def _today(conn, run: dict, stage_name: str, symbols: list[str]) -> dict[str, di
 
 
 def brief(conn, now: datetime) -> dict | None:
-    """S1 '모델 선정 종목'. 앞의 셋과 관찰이 어디까지 왔는지"""
+    """S1 '모델 선정 종목'. 앞의 셋, 관찰이 어디까지 왔는지, 지난 선정이 얼마나 맞았는지"""
     run = latest(conn)
     if not run:
         return None
     s = signals(conn, now) if (current := is_current(conn, run, now)) else None
-    p = scorecard.progress(conn, run["version"], now)
+    p, past = scorecard.progress(conn, run["version"], now), scorecard.signals(conn, run["version"])
     return {"version": run["version"], "stage": run["stage"], "current": current, "date": run["trade_date"],
             "count": s["count"] if s else 0, "rows": [r for r in s["rows"] if r["candidate"]][:3] if s else [],
             "base": s["base"] if s else None, "no_buy": run["no_buy"],
-            "checks": p["checks"], "ready": p["ready"]}
+            "checks": p["checks"], "ready": p["ready"], "record": {k: past[k] for k in ("n", "hits", "hit_err", "base")}}
 
 
 # ───────────── S7 종목 ─────────────
@@ -182,7 +182,7 @@ def _ahead(conn, d: date) -> list[date]:
 def _why_not(conn, symbol: str, last: date) -> str:
     got = universe.select(conn, last, [symbol])
     found = got["reasons"].iloc[0] if len(got) else []
-    return universe.REASON_TEXT[found[0]] if found else "어제 거래 자료가 없어 예측하지 않아요"
+    return universe.REASON_TEXT[found[0]] if found else "전일 거래 자료가 없어 예측 제외"
 
 
 def _past(conn, version: str, symbol: str, closes: dict[date, float]) -> list[dict]:

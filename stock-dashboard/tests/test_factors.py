@@ -244,7 +244,7 @@ def test_people_decide_on_new_hypotheses(conn):
     run.register(conn)
     why = "연료비와 달러 비용이 함께 올라요"
     key = run.add(conn, "SENS", "WTI", "항공", 0, "KRW_WEAK", -1, why)
-    assert key == "SENS:WTI:항공:0:KRW_WEAK" and cat.label(key) == "WTI 원유 → 항공, 같은 날, 원화가 약해지는 때"
+    assert key == "SENS:WTI:항공:0:KRW_WEAK" and cat.label(key) == "WTI 원유 → 항공, 당일, 원화 약세기"
     with pytest.raises(ValueError, match="이미"):
         run.add(conn, "SENS", "WTI", "항공", 0, "KRW_WEAK", -1, why)
     with pytest.raises(ValueError, match="모으지 않는"):

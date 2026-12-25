@@ -1,4 +1,4 @@
-"""종목 분석(S9)과 눈에 띄는 움직임(S1)이 읽는 값. 나누기와 이유 찾기 자체는 test_moves.py와 test_why.py에서 본다."""
+"""종목 분석(S9)과 주요 변동 종목(S1)이 읽는 값. 나누기와 이유 찾기 자체는 test_moves.py와 test_why.py에서 본다."""
 
 import json
 from contextlib import contextmanager
@@ -158,11 +158,11 @@ def test_api_answers_and_never_tells_what_is_held(conn, collector, world, settin
 def test_sources_show_when_dividing_stops(conn, collector, world):
     def rows(hhmm, day=DAY):
         return {r["name"]: r for g in health.sources(conn, at(hhmm, day))["groups"] for r in g["rows"]}
-    assert rows("11:00")["움직임 나누기"]["state"] == "none" and rows("11:00")["이유 찾기"]["state"] == "none" and rows("11:00")["업종 지수"]["state"] == "ok"
+    assert rows("11:00")["변동 요인 분해"]["state"] == "none" and rows("11:00")["AI 원인 분석"]["state"] == "none" and rows("11:00")["업종 지수"]["state"] == "ok"
     step(collector, world, "11:25", a=0.01)
     beat(conn, at("11:25"))
-    assert rows("11:26")["움직임 나누기"]["state"] == rows("11:26")["이유 찾기"]["state"] == "ok"
+    assert rows("11:26")["변동 요인 분해"]["state"] == rows("11:26")["AI 원인 분석"]["state"] == "ok"
     late = rows("11:30")
-    assert late["움직임 나누기"]["state"] == late["이유 찾기"]["state"] == "late" and late["움직임 나누기"]["fix"] == "stockdash watch"
-    assert rows("16:00")["이유 찾기"]["state"] == "ok"                                           # 장이 끝나면 쉬는 것이 맞다
+    assert late["변동 요인 분해"]["state"] == late["AI 원인 분석"]["state"] == "late" and late["변동 요인 분해"]["fix"] == "stockdash watch"
+    assert rows("16:00")["AI 원인 분석"]["state"] == "ok"                                           # 장이 끝나면 쉬는 것이 맞다
     assert rows("08:30", cal.next_open(conn, DAY))["업종 지수"]["state"] == "late"                  # 어제 저녁의 moves가 빠진 아침

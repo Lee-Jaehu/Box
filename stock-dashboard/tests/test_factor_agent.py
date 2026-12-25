@@ -67,7 +67,7 @@ def test_reads_only_exam_results_and_keeps_checked_text(examined, ai):
     s = Server({"notes": [note(sox), note(other[0], why=""), note(other[1], other="37.5% 확률로 우연이에요"), note("SENS:없는:것:0")],
                 "proposals": [idea(), idea(cond=None), idea(driver="CPI"), idea(target="없는 업종"), idea(why="지금 사야 하는 까닭이에요"),
                               idea(kind="PAIR", driver="frgn_5*ret_5", target="전체 종목", horizon=5, cond=None, sign=None)],
-                "summary": ["새로 찾은 관계를 지켜보고 있어요", "승률이 91.7%예요"]})
+                "summary": ["새로 찾은 관계 관찰 중", "승률이 91.7%예요"]})
     out = agent.read(examined, ai, agent.pending(examined), s.api())
     assert out["notes"] == 2 and out["proposals"] == 1 and len(out["dropped"]) == 6            # 여섯째 제안은 다섯 개 밖이다
 
@@ -82,7 +82,7 @@ def test_reads_only_exam_results_and_keeps_checked_text(examined, ai):
     assert row(other[1])["other"] is None                                                       # 자료에 없는 숫자가 든 글은 버린다
     new = row("SENS:WTI:항공:0:KRW_WEAK")
     assert (new["status"], new["origin"], new["sign"], new["found_on"]) == ("제안", "AI", -1, LAST)
-    assert examined.execute("SELECT body FROM factor_note").fetchone()["body"] == "새로 찾은 관계를 지켜보고 있어요"
+    assert examined.execute("SELECT body FROM factor_note").fetchone()["body"] == "새로 찾은 관계 관찰 중"
     paid = examined.execute("SELECT * FROM agent_run").fetchone()
     assert paid["status"] == "끝" and float(paid["cost_usd"]) == pytest.approx(6000 * 3e-6 + 2000 * 15e-6)
     assert float(paid["reserved_usd"]) == pytest.approx(8000 * 3e-6 + agent.MAX_TOKENS * 15e-6)

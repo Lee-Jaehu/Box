@@ -41,7 +41,7 @@ class Pin(BaseModel):
 def by_screen(x_stockdash: Annotated[str | None, Header()] = None) -> None:
     """다른 사이트가 내 브라우저를 시켜 목록을 바꾸지 못하게 한다. 이 머리글을 붙이려면 브라우저가 먼저 허락을 묻는데, 우리는 답하지 않는다."""
     if x_stockdash != "1":
-        raise HTTPException(403, "대시보드 화면에서만 바꿀 수 있어요")
+        raise HTTPException(403, "대시보드 화면에서만 변경 가능")
 
 
 def create_app(settings: Settings, connect=None, dist=DIST) -> FastAPI:
@@ -65,11 +65,11 @@ def create_app(settings: Settings, connect=None, dist=DIST) -> FastAPI:
     @app.exception_handler(psycopg.OperationalError)
     def no_db(_: Request, e: Exception):
         log.error("DB 연결 실패: %s", type(e).__name__)
-        return JSONResponse({"detail": "DB에 연결하지 못했어요. PostgreSQL이 켜져 있는지 확인해 주세요"}, 503)
+        return JSONResponse({"detail": "데이터베이스 연결 실패"}, 503)
 
     @app.exception_handler(psycopg.errors.UndefinedTable)
     def no_table(_: Request, __: Exception):
-        return JSONResponse({"detail": "표가 없어요. stockdash init-db를 실행해 주세요"}, 503)
+        return JSONResponse({"detail": "데이터베이스 초기화 필요"}, 503)
 
     @app.middleware("http")
     async def headers(request: Request, call_next):
@@ -98,25 +98,29 @@ def create_app(settings: Settings, connect=None, dist=DIST) -> FastAPI:
     def morning(c: Conn, day: Annotated[date | None, Query(alias="date")] = None):
         return brief.view(c, clock(c)[0], day)
 
+    def with_change(c, rows: list[dict]) -> list[dict]:
+        at = views.changes(c, [r["symbol"] for r in rows if not r["us"]])
+        return [r | {"change": None if r["us"] else at.get(r["symbol"])} for r in rows]
+
     @app.get("/api/pins")
     def pinned(c: Conn):
-        return pins.load(c)
+        return with_change(c, pins.load(c))
 
     @app.post("/api/pins", dependencies=[Depends(by_screen)])
     def pin(c: Conn, p: Pin):
         if not re.fullmatch(US_SYMBOL if p.us else SYMBOL, p.symbol):
-            raise HTTPException(404, "그런 종목이 없어요")
+            raise HTTPException(404, "종목을 찾을 수 없음")
         try:
             rows = pins.add(c, p.symbol, p.us)
         except pins.Full as e:
             raise HTTPException(409, str(e)) from None
         if rows is None:
-            raise HTTPException(404, "미국 주식은 보유한 종목만 넣을 수 있어요" if p.us else "그런 종목이 없어요")
-        return rows
+            raise HTTPException(404, "미국 주식은 보유 종목만 추가 가능" if p.us else "종목을 찾을 수 없음")
+        return with_change(c, rows)
 
     @app.delete("/api/pins", dependencies=[Depends(by_screen)])
     def unpin(c: Conn, symbol: Annotated[str, Query(max_length=16)], abroad: Annotated[bool, Query(alias="us")] = False):
-        return pins.drop(c, symbol, abroad)
+        return with_change(c, pins.drop(c, symbol, abroad))
 
     @app.get("/api/signals")
     def signals(c: Conn, day: Annotated[date | None, Query(alias="date")] = None):
@@ -144,14 +148,14 @@ def create_app(settings: Settings, connect=None, dist=DIST) -> FastAPI:
     @app.get("/api/symbols/{symbol}/chart")
     def chart(c: Conn, symbol: str, days: Days = 60):
         if not re.fullmatch(SYMBOL, symbol) or (out := views.chart(c, symbol, days, clock(c)[0])) is None:
-            raise HTTPException(404, "그런 종목이 없어요")
+            raise HTTPException(404, "종목을 찾을 수 없음")
         c.execute(TOUCH, (symbol,))
         return out | {"forecast": forecast_view.stock(c, clock(c)[0], symbol, out.pop("closes"))}
 
     @app.get("/api/symbols/{symbol}/factors")
     def stock_factors(c: Conn, symbol: str):
         if not re.fullmatch(SYMBOL, symbol):
-            raise HTTPException(404, "그런 종목이 없어요")
+            raise HTTPException(404, "종목을 찾을 수 없음")
         return factor_view.stock(c, symbol)
 
     @app.get("/api/brain/movers")
@@ -161,7 +165,7 @@ def create_app(settings: Settings, connect=None, dist=DIST) -> FastAPI:
     @app.get("/api/brain/{symbol}")
     def why_moving(c: Conn, symbol: str):
         if not re.fullmatch(SYMBOL, symbol) or (out := live.stock(c, clock(c)[0], symbol)) is None:
-            raise HTTPException(404, "그런 종목이 없어요")
+            raise HTTPException(404, "종목을 찾을 수 없음")
         c.execute(TOUCH, (symbol,))           # 화면에서 보는 동안에는 이 종목도 1분마다 나눈다
         return out
 
@@ -172,13 +176,13 @@ def create_app(settings: Settings, connect=None, dist=DIST) -> FastAPI:
     @app.get("/api/factors/one")
     def factor(c: Conn, hypo: Annotated[str, Query(alias="id", max_length=80)]):
         if (out := factor_view.detail(c, hypo)) is None:
-            raise HTTPException(404, "아직 시험하지 않은 조합이에요")
+            raise HTTPException(404, "검증 결과 없음")
         return out
 
     @app.get("/api/us/chart")
     def us_chart(c: Conn, symbol: Annotated[str, Query(pattern=US_SYMBOL)], days: Days = 60):
         if (out := views.us_chart(c, symbol, days, clock(c)[0])) is None:
-            raise HTTPException(404, "미국 주식은 보유한 종목만 볼 수 있어요")
+            raise HTTPException(404, "미국 주식은 보유 종목만 조회 가능")
         return out | {"forecast": forecast_view.EMPTY}
 
     @app.get("/api/market")
@@ -194,6 +198,6 @@ def create_app(settings: Settings, connect=None, dist=DIST) -> FastAPI:
     else:
         @app.get("/", response_class=HTMLResponse)
         def not_built():
-            return "<meta charset=utf-8><p>화면이 아직 없어요. <code>cd web &amp;&amp; npm ci &amp;&amp; " \
-                   "npm run build</code>를 실행한 뒤 다시 켜 주세요.</p>"
+            return "<meta charset=utf-8><p>화면 파일이 없습니다. <code>cd web &amp;&amp; npm ci &amp;&amp; " \
+                   "npm run build</code>를 실행한 뒤 다시 시작하세요.</p>"
     return app

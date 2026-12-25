@@ -57,23 +57,23 @@ def fit(conn, symbol: str, day: date) -> dict | str:
         return old
     last = conn.execute("SELECT max(trade_date) AS d FROM price_raw WHERE trade_date < %s", (day,)).fetchone()["d"]
     if last is None or last < cal.prev_open(conn, day):
-        return "어제 종가를 아직 받지 못했어요"
+        return "전일 종가 미수신"
     try:
         df = with_factors(load_prices(conn, last, since=last - timedelta(days=420), symbols=[symbol]))
     except (StaleData, ValueError):
-        return "지난 시세가 비어 있어요"
+        return "과거 시세 없음"
     if df.empty or df["trade_date"].iloc[-1].date() != last:
-        return "어제 거래가 없던 종목이에요"
+        return "전일 거래 없음"
     r = pd.Series((df["close"] / df["base"] - 1).to_numpy(), df["trade_date"].dt.date)
     index_code = "KOSDAQ" if df["market"].dropna().iloc[-1:].tolist() == ["KOSDAQ"] else "KOSPI"
     index = views.index_closes(conn, index_code, 420)
     index = index[[d <= last for d in index.index]]
     if index.empty or index.index[-1] != last:
-        return "어제 지수를 아직 받지 못했어요"
+        return "전일 지수 미수신"
     m = index.pct_change().iloc[1:]
     days = [d for d in m.index if d in r.index][-FIT_DAYS:]
     if len(days) < NEED:
-        return f"시세가 {NEED}거래일보다 짧은 종목이에요"
+        return f"시세 {NEED}거래일 미만"
     r, m = r[days].to_numpy(), m[days].to_numpy()
 
     known = conn.execute("SELECT s.grp, s.market, s.betas FROM factor_stock s JOIN factor_run f ON f.id = s.run_id WHERE s.symbol = %s AND f.as_of < %s "
@@ -96,7 +96,7 @@ def fit(conn, symbol: str, day: date) -> dict | str:
         s = closes.reindex(index.index).pct_change(fill_method=None)[days].to_numpy()
         ok = np.isfinite(s) & np.isfinite(x).all(axis=1)
         if ok.sum() < NEED or not np.isfinite(s[-1]):
-            return "업종 지수의 지난 값이 모자라요"
+            return "업종 지수의 과거 자료 부족"
         # 업종 지수에서 시장과 요소를 따라간 부분을 빼야 같은 움직임을 두 번 세지 않는다
         g = _ols(s[ok], np.column_stack([m[ok], x[ok]]))
         own = s - g[0] * m - np.nan_to_num(x) @ g[1:]
@@ -107,7 +107,7 @@ def fit(conn, symbol: str, day: date) -> dict | str:
                   "sector_betas": Jsonb({k: float(v) for k, v in zip(betas, g[1:], strict=True)})}
     sd = float(np.sqrt(np.mean(left[-SD_DAYS:] ** 2)))
     if not sd > 1e-5:
-        return "거의 움직이지 않는 종목이에요"
+        return "가격 변동이 거의 없는 종목"
     row = {"symbol": symbol, "day": day, "as_of": last, "index_code": index_code, "grp": known["grp"] if known else None, "market": market,
            "betas": Jsonb(betas), **sector, "sd": sd, "n": len(days)}
     conn.execute(f"INSERT INTO move_fit ({', '.join(row)}) VALUES ({', '.join(f'%({k})s' for k in row)}) ON CONFLICT DO NOTHING", row)
@@ -127,11 +127,11 @@ def divide(f: dict, total: float, index: dict[str, float], sectors: dict[str, fl
            "market": None, "sector": None, "factors": {}, "factor_sum": None, "rest": None, "z": None, "why": None}
     lost = [cat.DRIVER[k].name for k in LIVE if k in f["betas"] and factors.get(k) is None]
     if out["index_move"] is None:
-        return out | {"why": "지수를 받지 못했어요"}
+        return out | {"why": "지수 미수신"}
     if f["sector_code"] and out["sector_move"] is None:
-        return out | {"why": "업종 지수를 받지 못했어요"}
+        return out | {"why": "업종 지수 미수신"}
     if lost:
-        return out | {"why": f"{view.josa(lost[0], '을', '를')} 받지 못했어요"}
+        return out | {"why": f"{lost[0]} 미수신"}
     x = {k: v for k in f["betas"] if (v := factors.get(k)) is not None}
     parts = {k: {"move": v, "effect": f["betas"][k] * v} for k, v in x.items()}
     market, factor_sum = f["market"] * out["index_move"], sum(p["effect"] for p in parts.values())
@@ -203,9 +203,9 @@ class Minute:
             if isinstance(f, str):
                 row = _undivided(total, f)
             elif q["volume"] <= 0:
-                row = _undivided(total, "오늘 거래가 없어요")
+                row = _undivided(total, "당일 거래 없음")
             elif abs(float(q["base"]) / closes[q["symbol"]] - 1) > 1e-6:
-                row = _undivided(total, "오늘은 기준가가 바뀐 날이라 나누지 않아요")
+                row = _undivided(total, "당일 기준가 변경")
             else:
                 row = divide(f, total, index, sectors, factors, usual)
             if (n := save(self.conn, q["symbol"], now, q["price"], row, f, usual, day)):

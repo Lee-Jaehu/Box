@@ -1,95 +1,96 @@
+import { type ReactNode } from 'react'
 import type { Market, State, Summary } from './api'
 import { BriefCard } from './Brief'
-import { HoldingBars, WeeklyChart } from './charts'
+import { HoldingBars, LineChart, ME, WeeklyChart } from './charts'
+import { md, mdk, pct, pp, signed, tone, won } from './format'
 import { MoversCard } from './Live'
-import { md, mdk, pct, signed, tone, won } from './format'
+import { useSaved } from './saved'
+import type { HomeItem, Item } from './Settings'
 import { nowTag } from './Signals'
 import { Term } from './terms'
-import { Card, Kpi, Table, Tag } from './ui'
+import { Card, Delta, Help, Kpi, Seg, Table, Tag } from './ui'
 import { UsLine } from './Us'
 
 const MOOD = { bull: 'r', bear: 'b', flat: '' } as const
+const SPANS = [[20, '1개월'], [60, '3개월'], [0, '전체']] as const
 
 export function Mood({ m }: { m: Market }) {
   return m.mood ? <Tag kind={MOOD[m.mood as keyof typeof MOOD]}><Term id={m.mood} /></Tag> : null
 }
 
-/** 평가액 옆의 오늘 변화 */
-export function Today({ v, day }: { v: number | null; day: string }) {
-  if (v === null) return <Tag>기준가를 아직 받지 못했어요</Tag>
-  return <Tag kind={v > 0 ? 'r' : v < 0 ? 'b' : ''}>{v > 0 ? '▲ ' : v < 0 ? '▼ ' : ''}{day} {won(Math.abs(v))}원</Tag>
-}
-
 export const dayWord = (state: State, at: string) => (state.now.slice(0, 10) === at.slice(0, 10) ? '오늘' : mdk(at))
 
-export function Home({ data, state }: { data: Summary; state: State }) {
-  const { market: m, account: a, performance: p } = data
-  const gap = p.cum !== null && p.kospi !== null ? p.cum - p.kospi : null
-  const movers = (a?.rows ?? []).filter(r => r.today).sort((x, y) => Math.abs(y.today!) - Math.abs(x.today!)).slice(0, 3)
-  const last = p.equity.at(-1)
+/** 순서대로 답한다: 자산이 얼마나 변했나, 어느 종목 때문인가, 오늘 볼 일이 있나, 전망은, 얼마나 믿을 수 있나 (docs/06 6절) */
+export function Home({ data, state, items }: { data: Summary; state: State; items: HomeItem[] }) {
+  const parts: Record<Item, ReactNode> = {
+    brief: <BriefCard key="brief" />, movers: <MoversCard key="movers" />, forecast: data.signals && <Forecast key="forecast" b={data.signals} />,
+    market: <MarketLine key="market" m={data.market} />, us: data.us && <UsLine key="us" us={data.us} total={data.account?.total ?? null} />,
+    weekly: <Weekly key="weekly" p={data.performance} />, holdings: !!data.account?.rows.length && <Card key="holdings" title="보유 종목 손익" sub={<><Term id="avg" /> 기준</>}><HoldingBars account={data.account} /></Card>,
+  }
   return <>
-    <BriefCard />
-    <MoversCard />
-    <section className="card"><div className="chips">
-      <b><Term id="kook" /> 분위기</b>
-      {m.as_of ? <>
-        <Mood m={m} />
-        <Tag>코스피 <Term id={m.align!} /></Tag>
-        {m.above !== null && <Tag>20일 평균 위 {m.above}%</Tag>}
-        {m.surge !== null && <Tag kind="r"><Term id="surge" /> {m.surge}개</Tag>}
-        {m.plunge !== null && <Tag kind="b"><Term id="plunge" /> {m.plunge}개</Tag>}
-        <span className="sub">{mdk(m.as_of)} 종가 기준이에요</span>
-      </> : <span className="sub">지수가 60거래일 모이면 보여드려요</span>}
-    </div></section>
-
-    {a && <section className="card"><div className="kpi">
-      <Kpi label="국내 계좌 평가액" value={`${won(a.total)}원`}><Today v={a.today} day={`${dayWord(state, a.at)} 보유분`} /></Kpi>
-      <Kpi label={last ? `누적 수익률, ${mdk(last.d)} 종가까지` : '누적 수익률'} value={p.cum === null ? '−' : pct(p.cum)} tone={tone(p.cum)}>
-        {p.cum === null ? <Tag>{p.unexplained.length ? '입출금을 확인하면 계산해요' : '마감 기록이 이틀 모이면 나와요'}</Tag>
-          : gap !== null && <Tag kind={gap >= 0 ? 'r' : 'b'}>코스피보다 {pct(gap).replace('%', '%p')}</Tag>}
-      </Kpi>
-      <Kpi label="예상 비용 뺀 평가손익" value={`${signed(a.net)}원`} tone={tone(a.net)}>
-        {a.net_pct !== null && <Tag kind={a.net > 0 ? 'r' : a.net < 0 ? 'b' : ''}>{pct(a.net_pct)}</Tag>}</Kpi>
-      <Kpi label="현금" value={`${won(a.cash)}원`}><Tag>전체의 {a.total ? (a.cash / a.total * 100).toFixed(1) : 0}%</Tag></Kpi>
-    </div>
-      {movers.length > 0 && <div className="chips">
-        <b>{dayWord(state, a.at)} 많이 움직인 보유 종목</b>
-        {movers.map(r => <a key={r.symbol} href={`#/stock/${r.symbol}`}>{r.name} <strong className={tone(r.today)}>{signed(r.today!)}원</strong></a>)}
-      </div>}
-      {a.rows.length > 0 && <p className="note">변동은 지금 가진 수량을 전날 기준가와 견준 값이에요. 오늘 모두 새로 산 종목은 <Term id="avg" />와 견주고, 판 수량의 손익은 들어 있지 않아요.{a.rows.some(r => r.today === null) && ' 기준가를 받지 못한 종목은 뺐어요.'}</p>}
-    </section>}
-
-    {data.us && <UsLine us={data.us} total={a?.total ?? null} />}
-
-    {state.todo.length > 0 ? <Card title={`확인할 것 ${state.todo.length}건`}>
-      <ul className="todo">{state.todo.map((t, i) => <li key={i}><b>{t.title}</b><span>{t.text}</span></li>)}</ul>
-    </Card> : <section className="card slim"><i className="dot" /><b>확인할 것이 없어요</b><span className="sub">자료 받기, 잔고 합계, 거래 제한이 모두 정상이에요</span></section>}
-
-    {data.signals && <Brief b={data.signals} />}
-
-    <div className="g2">
-      <Card title="주별 수익" sub="나 vs 코스피" right={<span className="sub">세로 막대는 나, 가로선은 코스피</span>}>
-        {p.weekly.length ? <>
-          <WeeklyChart weeks={p.weekly} />
-          <Table title="숫자로 보기" head={['주', '나', '코스피']} rows={p.weekly.map(w => [`${md(w.from)}~${md(w.to)}`, w.mine === null ? '확인 필요' : pct(w.mine), w.kospi === null ? '−' : pct(w.kospi)])} />
-        </> : <p className="empty">마감 기록이 이틀 모이면 보여드려요. 지금은 {p.days}일 있어요.</p>}
-      </Card>
-      <Card title="보유 종목" sub={<><Term id="avg" /> 대비 손익</>} right={<a className="more" href="#/holdings">자세히</a>}>
-        {a?.rows.length ? <HoldingBars account={a} /> : <p className="empty">{a ? '보유한 종목이 없어요.' : '잔고를 받으면 보여드려요.'}</p>}
-      </Card>
-    </div>
-    {!data.signals && <p className="note">5거래일 예측은 모델이 검증을 통과하면 여기에 나와요. <a href="#/model">검증이 어디까지 왔는지 보기</a></p>}
+    {state.todo.length > 0 && <section className="warnbar" role="status" aria-label="확인 필요">{state.todo.map((t, i) => <div key={i}><b>{t.title}</b> {t.text}{t.to && <a className="more" href={`#/${t.to}`}>확인</a>}</div>)}</section>}
+    <Portfolio data={data} state={state} />
+    <div className="home">{items.filter(v => v.on).map(v => parts[v.id])}</div>
   </>
 }
 
-function Brief({ b }: { b: Summary['signals'] & {} }) {
-  const day = b.checks.find(c => c.id === 'days')!
-  return <Card title={b.current ? `${mdk(b.date)} 모델 선정 종목 ${b.count}개` : '모델 선정 종목'} sub={b.stage === 'OBSERVE' ? `관찰 ${day.value}거래일째, 주문하지 않아요` : undefined}
-    right={<a className="more" href="#/signals">자세히</a>}>
-    {!b.current ? <p className="empty">오늘 예측이 없어요. 마지막 예측은 {mdk(b.date)}이에요.</p>
-      : b.no_buy ? <p className="empty">새로 사지 않는 날이에요. 이유: {b.no_buy}</p>
-      : b.rows.length ? <ul className="sig">{b.rows.map(r => <li key={r.symbol}><a href={`#/stock/${r.symbol}`}>{r.name}</a>
-        <span>수익 확률 <b>{(r.prob * 100).toFixed(0)}%</b> (평소 {(b.base! * 100).toFixed(0)}%)</span><span>매수 상한 <b>{won(r.cap!)}원</b></span>{nowTag(r, true)}</li>)}</ul>
-      : <p className="empty">비용을 넘길 만한 종목이 없어요.</p>}
+function Portfolio({ data, state }: { data: Summary; state: State }) {
+  const { account: a, performance: p } = data, [span, setSpan] = useSaved<number>('stockdash.span', 60, SPANS.map(s => s[0]))
+  if (!a) return <p className="empty">국내 잔고 미수신 · <a href="#/sources">데이터 상태</a></p>
+  const last = p.equity.at(-1), points = p.equity.slice(-span), gap = p.cum !== null && p.kospi !== null ? p.cum - p.kospi : null
+  const moved = a.rows.filter(r => r.today).sort((x, y) => Math.abs(y.today!) - Math.abs(x.today!)), day = dayWord(state, a.at)
+  return <section className="portfolio">
+    <div>
+      <div className="total"><div className="l">국내 계좌 평가액</div><div className="v">{won(a.total)}원</div>
+        <div className="d">{a.today === null ? <span className="faint">전일 기준가 미수신</span> : <>{day} 보유분 <Delta v={a.today}>{won(Math.abs(a.today))}원</Delta></>}</div></div>
+      {points.length > 1 ? <>
+        <div className="history"><span className="sub">일별 마감 평가액 · {mdk(points[0]!.d)}~{mdk(last!.d)}</span><Seg label="평가액 조회 기간" items={SPANS} value={span} pick={setSpan} /></div>
+        <LineChart days={points.map(e => e.d)} height={200} label="국내 계좌 마감 평가액" format={v => `${won(v / 1e4)}만`} series={[{ name: '', color: ME, values: points.map(e => e.v), bold: true }]} />
+      </> : <p className="empty">자산 추이 · 마감 기록 2일 필요</p>}
+      <div className="metrics">
+        <Kpi label="평가손익 · 비용 차감" value={`${signed(a.net)}원`} tone={tone(a.net)}>{a.net_pct !== null && pct(a.net_pct)}</Kpi>
+        <Kpi label="누적 수익률" value={p.cum === null ? '−' : pct(p.cum)} tone={tone(p.cum)}>{p.cum === null ? (p.unexplained.length ? '입출금 확인 필요' : '마감 기록 2일 필요') : gap !== null ? `코스피 대비 ${pp(gap)}` : `${mdk(last!.d)} 종가 기준`}</Kpi>
+        <Kpi label="현금" value={`${won(a.cash)}원`}>{a.total ? `비중 ${(a.cash / a.total * 100).toFixed(1)}%` : null}</Kpi>
+      </div>
+    </div>
+    <div className="movers">
+      <div className="head"><h2>보유분 변동</h2><a className="more" href="#/holdings">보유 종목</a></div>
+      {moved.slice(0, 5).map(r => <a className="move" key={r.symbol} href={`#/stock/${r.symbol}`}><span>{r.name}<small>{won(r.price)}원</small></span>
+        <b className={tone(r.today)}>{signed(r.today!)}원<small>{r.change === null ? '' : pct(r.change)}</small></b></a>)}
+      {!moved.length && <p className="empty">{!a.rows.length ? '보유 종목 없음' : a.today === null ? '전일 기준가 미수신' : '변동 없음'}</p>}
+      <Help>현재 보유 수량 × (현재가 − 전일 기준가). 전량 당일 매수 종목은 평균 매입가 기준, 실현손익 제외.{a.rows.some(r => r.today === null) && ' 기준가 미수신 종목 제외.'}</Help>
+    </div>
+  </section>
+}
+
+function MarketLine({ m }: { m: Market }) {
+  if (!m.as_of) return <section className="strip"><b>시장 지표</b><span className="faint">지수 60거래일 필요</span></section>
+  return <section className="strip" aria-label="시장 지표"><b>코스피</b><Mood m={m} /><span><Term id={m.align!} /></span>
+    {m.above !== null && <span>20일 평균 상회 {m.above}%</span>}
+    {m.surge !== null && <span><Term id="surge" /> <b className="up">{m.surge}</b></span>}
+    {m.plunge !== null && <span><Term id="plunge" /> <b className="down">{m.plunge}</b></span>}
+    <span className="faint">{mdk(m.as_of)} 종가</span></section>
+}
+
+function Weekly({ p }: { p: Summary['performance'] }) {
+  return <Card title="주간 수익률" sub="막대 내 계좌 · 선 코스피">
+    {p.weekly.length ? <><WeeklyChart weeks={p.weekly} />
+      <Table head={['주', '내 계좌', '코스피']} rows={p.weekly.map(w => [`${md(w.from)}~${md(w.to)}`, w.mine === null ? '확인 필요' : pct(w.mine), w.kospi === null ? '−' : pct(w.kospi)])} />
+    </> : <p className="empty">마감 기록 {p.days}일 · 최소 2일 필요</p>}
+  </Card>
+}
+
+/** 전망과 그 신뢰도를 한자리에서 본다 */
+function Forecast({ b }: { b: Summary['signals'] & {} }) {
+  const day = b.checks.find(c => c.id === 'days')!, r = b.record
+  return <Card className="wide" title="5거래일 예측" sub={b.current ? `${mdk(b.date)} · 모델 선정 ${b.count}종목` : undefined} right={<a className="more" href="#/signals">전체 보기</a>}>
+    {!b.current ? <p className="empty">오늘 예측 없음 · 최근 {mdk(b.date)}</p>
+      : b.no_buy ? <p className="empty">신규 매수 제외일 · {b.no_buy}</p>
+      : b.rows.length ? <div className="scroll"><table className="list"><thead><tr><th>종목</th><th>수익 확률</th><th className="w1">기대수익률</th><th>매수 상한</th><th>현재 상태</th></tr></thead>
+        <tbody>{b.rows.map(x => <tr key={x.symbol}><th><a href={`#/stock/${x.symbol}`}>{x.name}</a></th><td><b>{(x.prob * 100).toFixed(0)}%</b> <small>평소 {(b.base! * 100).toFixed(0)}%</small></td>
+          <td className="w1">{pct(x.exp)}</td><td>{won(x.cap!)}원</td><td>{nowTag(x, true)}</td></tr>)}</tbody></table></div>
+      : <p className="empty">비용을 넘는 기대수익률의 종목 없음</p>}
+    <p className="note">{r && r.n > 0 ? <>과거 선정 {r.n}건 중 수익 {(r.hits / r.n * 100).toFixed(0)}% (평소 {(r.base! * 100).toFixed(0)}%{r.hit_err !== null && `, 오차 ±${(r.hit_err * 100).toFixed(0)}%p`})</> : '과거 성과 집계 전'}
+      {b.stage === 'OBSERVE' && ` · 검증 ${day.value}거래일째`} · <a href="#/scorecard">예측 성과</a></p>
   </Card>
 }
