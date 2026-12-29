@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import { useKept, usePoll, type Found, type Market, type State, type StockChart, type UsChart } from './api'
 import { AXIS, INK, LineChart, ME, PriceChart, PriceLegend } from './charts'
-import { eok, hm, md, mdk, pct, pp, signed, tone, USD, usd, won, WON, type Money } from './format'
+import { eok, hm, md, mdk, amt, pct, pp, signed, tone, USD, usd, won, WON, type Money } from './format'
 import { Past, Reasons } from './forecast'
 import { Mood } from './Home'
 import { WhyCard } from './Live'
@@ -9,19 +9,25 @@ import { StockHead } from './Pins'
 import { useSaved } from './saved'
 import { StockFactors } from './StockFactors'
 import { Term } from './terms'
-import { Basis, Card, Delta, Fail, Fold, Help, Icon, Kpi, Seg, Table, Tag, Wait } from './ui'
-import { shares } from './Us'
+import { Mono } from './Phone'
+import { Basis, Card, Delta, Fail, Fold, Help, Icon, Kpi, Seg, Table, Tag, usePhone, Wait } from './ui'
+import { shares, usLink } from './Us'
 
 export const PERIODS = [[20, '1개월'], [60, '3개월'], [250, '1년']] as const
 type Span = { days: number; setDays: (v: number) => void }
 
 export function Stock({ symbol, us, state, ...span }: { symbol: string | null; us: string | null; state: State } & Span) {
-  const first = usePoll<Found[]>(symbol || us ? null : '/api/symbols', 60)
+  const first = usePoll<Found[]>(symbol || us ? null : '/api/symbols', 60), phone = usePhone()
+  if (phone && !symbol && !us) return <><StockHead stock={null} view="stock" />{first.data ? <Owned rows={first.data} /> : <Wait got={first} what="종목 목록" />}</>
   const pick = us ? { symbol: us, us: true } : symbol ? { symbol, us: false } : first.data?.[0]
   if (pick?.us) return <UsStock key={pick.symbol} symbol={pick.symbol} {...span} />
   if (!pick) return <><StockHead stock={null} view="stock" />{first.data ? <p className="empty">종목명 또는 코드를 검색하세요.</p> : <Wait got={first} what="종목 목록" />}</>
   return <Domestic key={pick.symbol} code={pick.symbol} state={state} {...span} />
 }
+
+/** 휴대폰의 찾기 화면. 검색과 관심종목 아래에 보유 종목을 둔다 */
+const Owned = ({ rows }: { rows: Found[] }) => rows.length > 0 && <section className="rows"><h2>보유 종목</h2>{rows.map(f => <a className="move" key={f.symbol} href={f.us ? usLink(f.symbol) : `#/stock/${f.symbol}`}>
+  <Mono name={f.name} /><span>{f.name}<small>{f.us && '미국 '}{f.symbol}</small></span><Icon name="next" /></a>)}</section>
 
 function Domestic({ code, state, days, setDays }: { code: string; state: State } & Span) {
   const chart = usePoll<StockChart>(`/api/symbols/${code}/chart?days=${days}`, 10), market = usePoll<Market>(`/api/market?days=${days}`, 300)
@@ -124,7 +130,7 @@ function UsStock({ symbol, ...span }: { symbol: string } & Span) {
       {c.at && (c.late || !own) && <p className="warnbar" role="status">{own ? '일봉 수신 지연' : '미보유 종목 · 수신 중단'} · {mdk(c.at)} {hm(c.at)} 자료</p>}
       <Quote label={!p ? '시세 미수신' : c.quote_at ? `${mdk(c.quote_at)} ${hm(c.quote_at)} 기준` : `뉴욕 ${mdk(p.day)} 종가`} value={p ? usd(p.price) : '−'} late={false}
         change={p && <Delta v={p.diff}>{usd(Math.abs(p.diff))} ({pct(p.change)})</Delta>}>
-        {own && <Item name="평가손익 · 환율 반영" sub={own.pct_krw === null ? '원화 매입금액 미수신' : pct(own.pct_krw)}><span className={tone(own.pnl_krw)}>{own.pnl_krw === null ? '−' : `${signed(own.pnl_krw)}원`}</span></Item>}
+        {own && <Item name="평가손익 · 환율 반영" sub={own.pct_krw === null ? '원화 매입금액 미수신' : pct(own.pct_krw)}><span className={tone(own.pnl_krw)}>{own.pnl_krw === null ? '−' : amt(`${signed(own.pnl_krw)}원`)}</span></Item>}
         {own && <Item name={<Term id="avg" />} sub={`${shares(own.qty)}${own.pct === null ? '' : ` · 달러 기준 ${pct(own.pct)}`}`}>{usd(own.avg)}</Item>}
         <Item name="20거래일 수익률" sub="달러 기준"><span className={tone(c.ret20)}>{c.ret20 === null ? '−' : pct(c.ret20, 1)}</span></Item>
         {r && <Item name={range52(r)}>{usd(r.low)}~{usd(r.high)}{p && <Place at={(p.price - r.low) / (r.high - r.low || 1) * 100} />}</Item>}

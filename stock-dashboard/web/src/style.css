@@ -162,7 +162,7 @@ code{padding:2px 6px;border-radius:4px;background:var(--track);font-size:13px;ov
 svg{display:block;overflow:visible}
 svg text{font-family:inherit;font-size:12px;letter-spacing:0;fill:var(--mut);paint-order:stroke;stroke:var(--bg);stroke-width:3px;stroke-linejoin:round}
 svg .k{fill:var(--ink);font-weight:600}svg .inv{fill:var(--bg);stroke:none;font-weight:600}
-.plot{touch-action:pan-y;cursor:crosshair}.plot.move{cursor:grab}
+svg:has(.plot){touch-action:pan-y}.plot{cursor:crosshair}.plot.move{cursor:grab}
 .lg{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:13px;line-height:20px;color:var(--mut)}.lg span{display:inline-flex;align-items:center;gap:6px}.lg i{width:18px;border-top:2px solid}
 .lg i.box{height:12px;border:0;border-radius:2px}.lg i.dotk,.lg i.ring{width:10px;height:10px;border:0;border-radius:5px;background:var(--ink)}.lg i.ring{background:none;border:2px solid var(--ref)}
 .trk{position:relative;height:12px;background:var(--track);border-radius:2px}.trk i{position:absolute;top:0;height:100%}.trk .cap{background:var(--band)}.use .w2{width:22%;min-width:120px}.trk u{position:absolute;top:-4px;width:2px;height:20px;margin-left:-1px;background:var(--ref)}.trk .mid{left:50%;width:1px;margin:0;background:var(--axis)}
@@ -222,6 +222,13 @@ select:hover,input:hover{border-color:var(--mut)}::placeholder{color:var(--mut);
 #tip{position:fixed;inset:auto;margin:0;z-index:9;pointer-events:none;display:none;max-width:min(340px,calc(100vw - 16px));padding:8px 12px;border:0;border-radius:6px;background:light-dark(#142528,#E4ECEA);color:light-dark(#FFFFFF,#0F1817);font-size:13px;line-height:20px;white-space:pre-line}
 dialog{width:min(820px,calc(100vw - 32px));max-height:86vh;padding:0;border:0;border-radius:10px;background:var(--bg);color:var(--ink)}dialog>div{display:flex;flex-direction:column;gap:14px;padding:24px 28px}dialog::backdrop{background:#0F181799}
 
+/* 휴대폰 부품 (docs/13) */
+.mono{flex:none;display:grid;place-items:center;width:38px;height:38px;border-radius:50%;background:var(--me-soft);color:var(--me);font-size:14px;line-height:1;font-style:normal;font-weight:700;letter-spacing:-.04em}
+.move{justify-content:flex-start}.move>span{flex:1;min-width:0}.move em{font-style:normal}.move>svg{flex:none}.move>.i{color:var(--mut)}
+.eye{margin:-8px 0 -8px 4px;vertical-align:middle}.total .l .eye svg{display:block}
+.every,.turn,.thin{display:none}
+@media(min-width:901px) and (max-width:1280px){.portfolio .move>svg{display:none}}
+
 @media(max-width:1280px){.top{gap:18px}.menu{gap:16px}.engine{padding-left:16px}.top .end{gap:14px}.top a,.top button{font-size:14px}}
 @media(max-width:1040px){.kpi{grid-template-columns:1fr 1fr}.pair,.pair.half{grid-template-columns:minmax(0,1fr)}.hold .w2{display:none}.use .w2{display:none}}
 @media(max-width:1110px){.top{gap:12px;padding:0 16px}.menu{gap:12px}.engine{padding-left:12px}.top .words{display:none}}
@@ -229,16 +236,24 @@ dialog{width:min(820px,calc(100vw - 32px));max-height:86vh;padding:0;border:0;bo
 @media(max-width:900px){
   /* 손가락으로 누르는 자리는 44px. 접힌 제목은 줄 간격이 벌어지지 않게 위아래로만 넓힌다 */
   .seg button,details summary,tbody th button,.hold thead button,.lk,.check{min-height:44px}.icon{width:44px;height:44px}.hold tbody th .icon{margin-left:-14px}details:not(.fold)>summary{margin-block:-6px}
-  .top,.banner+.top{display:none}.sibs.phone{display:flex}
-  .tabs{position:fixed;z-index:6;left:0;right:0;bottom:0;display:grid;grid-template-columns:1.3fr repeat(4,1fr);padding-bottom:env(safe-area-inset-bottom);background:var(--bg);border-top:1px solid var(--line)}
-  .tabs a{display:flex;align-items:center;justify-content:center;gap:4px;white-space:nowrap;min-height:56px;color:var(--mut);font-size:14px;font-weight:500;text-decoration:none;box-shadow:inset 0 2px transparent}.tabs a[aria-current]{color:var(--me);font-weight:700;box-shadow:inset 0 2px var(--me)}
-  .badge{min-width:18px;height:18px;padding:0 5px;line-height:18px}
-  main{gap:26px;padding:18px 16px 24px}footer{padding:0 16px calc(76px + env(safe-area-inset-bottom))}.g2{gap:26px}.stack{gap:26px}.stack.tight{gap:10px}
-  .portfolio{grid-template-columns:minmax(0,1fr)}.home{gap:26px}.search{flex:1 1 100%}
+  .top,.banner+.top{display:none}.sibs.phone{display:flex}.thin{display:inline}.wide{display:none}
+  /* 묶음의 윗줄이 화면 이름을 이미 말하므로 제목은 읽기 프로그램에만 남긴다 */
+  header:has(+.sibs.phone){justify-content:flex-start}header:has(+.sibs.phone) h1{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}header:has(h1.sr){margin-bottom:-12px}header:has(+.sibs.phone){margin-bottom:-4px}
+  .turn{display:flex;justify-content:space-between;align-items:center;margin:-8px 0 -10px;font-size:14px;color:var(--mut)}.turn a{display:inline-flex;align-items:center;gap:2px;min-height:44px;margin-left:-6px;padding-right:12px;color:var(--ink);font-weight:600;text-decoration:none}.turn div{display:flex;align-items:center;margin-right:-12px}
+  .pick.one .search,.pick.one .pins:not(.strips):not(:has(.warnbar)){display:none}.pick.one .pins:not(.strips)>:not(.warnbar){display:none}
+  .rows{display:flex;flex-flow:row wrap;align-items:center;justify-content:space-between;gap:0}.pick .rows>h2{font-size:18px;line-height:28px}.rows>h2{flex:1}.rows .move,.rows .empty{flex:1 1 100%}.rows .move{gap:12px;min-height:58px;font-size:15px;padding:8px 0;border-radius:0}.rows .move small{font-weight:400;font-size:13px}.rows .move:hover{background:none}.rows>.icon{order:-1}.rows>h2{order:-2}
+  .every{display:grid;grid-template-columns:1fr 1fr;gap:0 20px}.every a,.every button{display:flex;align-items:center;gap:12px;min-height:54px;padding:0;border:0;border-bottom:1px solid var(--line);background:none;font-size:15px;font-weight:600;text-align:left;text-decoration:none;cursor:pointer}.every svg{color:var(--me)}
+  .prefs .lk{display:none}.pic{width:23px;height:23px;stroke-width:1.7}
+  .tabs{position:fixed;z-index:6;left:0;right:0;bottom:0;display:grid;grid-template-columns:repeat(5,1fr);padding:0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);background:var(--bg);border-top:1px solid var(--line)}
+  .tabs a{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;white-space:nowrap;min-height:58px;color:var(--mut);font-size:12px;line-height:16px;font-weight:500;text-decoration:none;box-shadow:inset 0 2px transparent}.tabs a[aria-current]{color:var(--me);font-weight:700;box-shadow:inset 0 2px var(--me)}
+  .sibs .badge{display:none}.tabs .badge{position:absolute;top:5px;left:calc(50% + 6px);min-width:17px;height:17px;padding:0 4px;font-size:11px;line-height:17px}
+  main{gap:26px;padding:18px max(16px,env(safe-area-inset-right)) 24px max(16px,env(safe-area-inset-left))}footer{padding:0 16px calc(78px + env(safe-area-inset-bottom))}.g2{gap:26px}.stack{gap:26px}.stack.tight{gap:10px}
+  /* 휴대폰 첫 화면은 평가액, 추이, 보유 종목 순서다. 나머지 숫자는 그 아래에 둔다 */
+  .portfolio{display:flex;flex-direction:column;gap:0}.portfolio>div:first-child{display:contents}.portfolio .movers{order:1;margin-top:18px}.portfolio .metrics{order:2;margin-top:20px}.home{gap:26px}.search{flex:1 1 100%}
   .live>:last-child{margin-left:0}
 }
 @media(max-width:620px){
-  h1{font-size:22px;line-height:32px}.total .v{font-size:32px;line-height:44px}.quote .now .v{font-size:30px;line-height:40px}
+  h1{font-size:22px;line-height:32px}.total .v{font-size:38px;line-height:50px}.quote .now .v{font-size:30px;line-height:40px}
   .kpi{gap:16px 16px}.kpi .v{font-size:19px;line-height:30px}.metrics{grid-template-columns:1fr 1fr;justify-content:stretch}.metrics .v{font-size:17px;line-height:28px}
   .history .seg{flex:1}.history .seg button{flex:1;padding:0 6px}.quote dl{display:grid;grid-template-columns:1fr 1fr;width:100%;gap:12px 16px}
   .tools>.seg{flex:1 1 100%}.tools>.seg button{flex:1}

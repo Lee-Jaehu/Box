@@ -1,6 +1,7 @@
 """2단계 화면 자료: 잔고, 현재가, 수익률, 용어 판정, API."""
 
 import dataclasses
+import json
 import re
 from contextlib import contextmanager
 from datetime import date, datetime, timedelta
@@ -530,3 +531,50 @@ def test_screen_code_uses_known_terms_and_words():
     for n in views.TERMS["never"]:
         for w in re.sub(r"\(.*?\)", "", n["words"]).split(","):
             assert not [f for f, t in src.items() if w.strip() in t], w
+
+
+def test_private_amounts_can_be_hidden():
+    """실계좌 금액과 수량은 amt()로 감싸야 '금액 숨기기'가 새지 않는다"""
+    money = re.compile(r"(?:won|signed|eok|usd|shares)\((?:Math\.abs\()?(?:a|x|h|r|us|own|p|t|d|s|e)\.(?:total|stock|cash|net|today|won|low|high|pnl|pnl_krw|value_krw|value|cost|seed|qty|diff)\b")
+    price = {"p.diff", "r.low", "r.high", "d.value", "p.low", "p.high"}     # 시세의 등락과 52주 범위. d.value는 Us.tsx에서만 돈이다
+    seen = 0
+    for name in ("Home.tsx", "Holdings.tsx", "Us.tsx", "Stock.tsx", "Scenario.tsx", "charts.tsx", "main.tsx"):
+        for line in (ROOT / "web" / "src" / name).read_text(encoding="utf-8").splitlines():
+            for m in money.finditer(line):
+                what = m[0].split("(")[-1]
+                if what in price and not (name == "Us.tsx" and what == "d.value"):
+                    continue
+                seen += 1
+                before = line[max(0, m.start() - 45):m.start()]
+                assert "amt(" in before or m[0].startswith("shares"), f"{name}: {line[max(0, m.start() - 40):m.end() + 20]}"
+    assert seen > 25
+
+
+def test_home_screen_app_files():
+    """홈 화면에 두는 앱. 잔고를 폰에 남기지 않으려고 오프라인 저장(서비스 워커)은 두지 않는다"""
+    public = ROOT / "web" / "public"
+    app = json.loads((public / "app.webmanifest").read_text(encoding="utf-8"))
+    page = (ROOT / "web" / "index.html").read_text(encoding="utf-8")
+    for icon in app["icons"]:
+        assert (public / icon["src"].lstrip("/")).read_bytes()[1:4] == b"PNG"
+    assert {"192x192", "512x512"} <= {i["sizes"] for i in app["icons"]} and any(i.get("purpose") == "maskable" for i in app["icons"])
+    for name in re.findall(r'href="/([\w.-]+)"', page):
+        assert (public / name).is_file(), name
+    assert "apple-touch-icon" in page and app["display"] == "standalone"
+    assert not [f for f in (ROOT / "web").rglob("*.ts*") if "node_modules" not in f.parts and "serviceWorker" in f.read_text(encoding="utf-8")]
+
+
+def test_new_build_reaches_an_installed_app(conn, settings, tmp_path):
+    """index.html은 열 때마다 확인하고, 이름에 내용이 든 파일만 오래 둔다"""
+    (tmp_path / "assets").mkdir()
+    (tmp_path / "index.html").write_text("<p>1</p>")
+    (tmp_path / "assets" / "index-abc.js").write_text("1")
+
+    @contextmanager
+    def connect():
+        yield conn
+    c = TestClient(create_app(settings, connect, tmp_path), base_url="http://localhost")
+    assert c.get("/").headers["cache-control"] == "no-cache"
+    assert "immutable" in c.get("/assets/index-abc.js").headers["cache-control"]
+    assert c.get("/assets/index-old.js").headers["cache-control"] == "no-cache"
+    assert c.get("/api/terms").headers["cache-control"] == "no-store" or c.get("/api/state").headers["cache-control"] == "no-store"

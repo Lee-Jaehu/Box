@@ -1,10 +1,10 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import type { Loaded } from './api'
 import { signOf } from './format'
 import { keep, load } from './saved'
 
 const ICONS = {
-  star: 'M9 2.2l2.1 4.4 4.7.6-3.5 3.3.9 4.7L9 12.9l-4.2 2.3.9-4.7L2.2 7.2l4.7-.6z', next: 'M7 4.5L11.5 9 7 13.5', up: 'M9 14V4.5M5 8.2L9 4.2l4 4', down: 'M9 4v9.5M5 9.8l4 4 4-4', close: 'M4.8 4.8l8.4 8.4M13.2 4.8l-8.4 8.4',
+  star: 'M9 2.2l2.1 4.4 4.7.6-3.5 3.3.9 4.7L9 12.9l-4.2 2.3.9-4.7L2.2 7.2l4.7-.6z', next: 'M7 4.5L11.5 9 7 13.5', prev: 'M11 4.5L6.5 9 11 13.5', eye: 'M1.6 9S4.4 4 9 4s7.4 5 7.4 5-2.8 5-7.4 5-7.4-5-7.4-5zM9 11.2a2.2 2.2 0 1 0 0-4.4 2.2 2.2 0 0 0 0 4.4z', shut: 'M1.6 9S4.4 4 9 4s7.4 5 7.4 5-2.8 5-7.4 5-7.4-5-7.4-5zM3.4 15.2L14.6 2.8', up: 'M9 14V4.5M5 8.2L9 4.2l4 4', down: 'M9 4v9.5M5 9.8l4 4 4-4', close: 'M4.8 4.8l8.4 8.4M13.2 4.8l-8.4 8.4',
   plus: 'M9 4v10M4 9h10', minus: 'M4 9h10', tall: 'M9 2.5v13M5.8 5.6L9 2.4l3.2 3.2M5.8 12.4L9 15.6l3.2-3.2', check: 'M3.8 9.4l3.4 3.4 7-7.4', warn: 'M9 2.8L16 15H2zM9 7.6v3.4M9 13v.1', edit: 'M3 15h3l8-8-3-3-8 8z',
 } as const
 
@@ -73,6 +73,10 @@ export function Seg<T extends string | number>({ label, items, value, pick }: { 
   return <div className="seg" role="group" aria-label={label}>{items.map(([v, name]) => <button key={v} aria-pressed={v === value} onClick={() => pick(v)}>{name}</button>)}</div>
 }
 
+/** 휴대폰과 태블릿 세로 화면인지. style.css의 900px과 같다 */
+const NARROW = matchMedia('(max-width:900px)')
+export const usePhone = () => useSyncExternalStore(f => { NARROW.addEventListener('change', f); return () => NARROW.removeEventListener('change', f) }, () => NARROW.matches)
+
 /** 받지 못했을 때. 남은 자료가 있으면 그렇다고 알리고, 없으면 그 자리에 오류를 둔다 */
 export function Fail({ got, what }: { got: Loaded<unknown>; what: string }) {
   if (!got.error) return null
@@ -102,15 +106,19 @@ export function Tooltip() {
   useEffect(() => {
     const box = ref.current!
     const hide = () => { box.style.display = 'none' }
-    const show = (text: string, x: number, y: number) => {
+    const show = (text: string, x: number, y: number, finger = false) => {
       box.textContent = text
       box.style.display = 'block'
-      box.style.left = `${Math.max(8, Math.min(innerWidth - box.offsetWidth - 8, x + 14))}px`
-      const above = y - box.offsetHeight - 10
+      box.style.left = `${Math.max(8, Math.min(innerWidth - box.offsetWidth - 8, finger ? x - box.offsetWidth / 2 : x + 14))}px`
+      const above = y - box.offsetHeight - (finger ? 40 : 10)   // 손가락에 가리지 않게 더 띄운다
       box.style.top = `${above > 8 ? above : y + 22}px`
     }
-    const at = (e: Event) => (e.target as Element | null)?.closest?.('[data-tip]')
-    const move = (e: PointerEvent) => { const t = at(e); if (t) show(t.getAttribute('data-tip')!, e.clientX, e.clientY); else hide() }
+    // 손가락은 처음 닿은 곳에 묶여 있어, 차트 위에서 밀면 지금 손가락 아래에 있는 것을 다시 찾아야 한다
+    const at = (e: Event) => {
+      const t = e.target as Element | null
+      return (e instanceof PointerEvent && e.type === 'pointermove' && e.pointerType === 'touch' && t?.closest?.('.plot') ? document.elementFromPoint(e.clientX, e.clientY) : t)?.closest?.('[data-tip]')
+    }
+    const move = (e: PointerEvent) => { const t = at(e); if (t) show(t.getAttribute('data-tip')!, e.clientX, e.clientY, e.pointerType === 'touch'); else hide() }
     const focus = (e: FocusEvent) => { const t = at(e); if (t) { const r = t.getBoundingClientRect(); show(t.getAttribute('data-tip')!, r.left - 14, r.top) } }
     const key = (e: KeyboardEvent) => { if (e.key === 'Escape') hide() }
     document.addEventListener('pointermove', move)

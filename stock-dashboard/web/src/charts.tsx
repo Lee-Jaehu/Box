@@ -1,6 +1,6 @@
-import { Fragment, useContext, useEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react'
+import { Fragment, useContext, useEffect, useId, useRef, useState, type PointerEvent, type ReactNode } from 'react'
 import type { Account, Bar, Holding, Range, StockChart, Week } from './api'
-import { md, mdk, pct, signed, won, WON, type Money } from './format'
+import { md, mdk, amt, pct, signed, won, WON, type Money } from './format'
 import { Term, useWord, VoiceContext } from './terms'
 import { Sized } from './ui'
 
@@ -220,10 +220,25 @@ export function WeeklyChart({ weeks, who = '내 계좌' }: { weeks: Week[]; who?
 
 type Series = { name: string; color: string; values: (number | null)[]; bold?: boolean }
 
-/** 선 하나 또는 둘. 오른쪽 끝에 이름을 적는다 */
-export function LineChart({ days, series, height, label, format, refLine, range, named }: {
-  days: string[]; series: Series[]; height: number; label: string; format: (v: number) => string
-  refLine?: { v: number; name: string }; range?: [number, number]; named?: (day: string) => string }) {
+/** 마우스나 손가락이 가리킨 날. 세로선과 점을 그리고, 숫자는 설명(Tooltip)이 보여 준다 */
+function Track({ n, x, base, dots, children }: { n: number; x: (i: number) => number; base: number; dots: (i: number) => { y: number; color: string }[]; children: ReactNode }) {
+  const [i, setI] = useState(-1)
+  const see = (e: PointerEvent<SVGGElement>) => {
+    const px = e.clientX - e.currentTarget.ownerSVGElement!.getBoundingClientRect().left
+    setI(Math.max(0, Math.min(n - 1, n > 1 ? Math.round((px - x(0)) / (x(1) - x(0))) : 0)))
+  }
+  return <g className="plot" onPointerDown={see} onPointerMove={see} onPointerLeave={() => setI(-1)} onPointerCancel={() => setI(-1)}>
+    {children}
+    {i >= 0 && i < n && <g pointerEvents="none"><line x1={x(i)} x2={x(i)} y1={8} y2={base} stroke={AXIS} strokeDasharray="3 3" />
+      {dots(i).map((d, k) => <circle key={k} cx={x(i)} cy={d.y} r={4.5} fill={d.color} stroke={BG} strokeWidth={2} />)}</g>}
+  </g>
+}
+
+/** 선 하나 또는 둘. 오른쪽 끝에 이름을 적는다. area는 선 아래를 옅게 채운다. exact는 가리켰을 때 보이는 값 */
+export function LineChart({ days, series, height, label, format, exact = format, refLine, range, named, area }: {
+  days: string[]; series: Series[]; height: number; label: string; format: (v: number) => string; exact?: (v: number) => string
+  refLine?: { v: number; name: string }; range?: [number, number]; named?: (day: string) => string; area?: boolean }) {
+  const shade = useId()
   return <Sized height={height} label={label}>{W => {
     const short = named ?? md, long = named ?? mdk, vals = series.flatMap(s => s.values.filter(v => v !== null)), names = series.some(s => s.name) || refLine
     const left = 58, right = names ? 72 : 8, pw = W - right - left, base = height - 26, n = days.length
@@ -238,6 +253,8 @@ export function LineChart({ days, series, height, label, format, refLine, range,
     return <>
       {ticks(lo, hi, range ? 2 : 4).map(v => <Fragment key={v}><line x1={left} x2={left + pw} y1={y(v)} y2={y(v)} stroke={GRID} /><text x={0} y={y(v) + 4}>{format(v)}</text></Fragment>)}
       {refLine && <><line x1={left} x2={left + pw} y1={y(refLine.v)} y2={y(refLine.v)} stroke={REF} strokeWidth={1.4} /><text x={left + pw + 8} y={y(refLine.v) + 4}>{refLine.name}</text></>}
+      {area && ends[0] && ends[0].i > 0 && <><defs><linearGradient id={shade} x1="0" x2="0" y1="0" y2="1"><stop offset="0" stopColor={ends[0].color} stopOpacity=".2" /><stop offset="1" stopColor={ends[0].color} stopOpacity="0" /></linearGradient></defs>
+        <path d={`${path(ends[0].values.flatMap((v, i) => v === null ? [] : [[x(i), y(v)] as [number, number]]))}L${x(ends[0].i)} ${base}L${x(ends[0].values.findIndex(v => v !== null))} ${base}Z`} fill={`url(#${shade})`} /></>}
       {series.map(s => <path key={s.name} d={path(s.values.flatMap((v, i) => v === null ? [] : [[x(i), y(v)] as [number, number]]))} fill="none" stroke={s.color} strokeWidth={s.bold ? 2.2 : 1.6} strokeLinejoin="round" />)}
       {ends.map(e => e.i >= 0 && <Fragment key={e.name}>
         {e.bold && <circle cx={x(e.i)} cy={y(e.values[e.i]!)} r={4.5} fill={e.color} stroke={BG} strokeWidth={2} />}
@@ -245,7 +262,9 @@ export function LineChart({ days, series, height, label, format, refLine, range,
       </Fragment>)}
       <text x={left} y={height - 6}>{short(days[0]!)}</text>
       <text x={left + pw} y={height - 6} textAnchor="end">{short(days[n - 1]!)}</text>
-      {days.map((d, i) => { const w = pw / Math.max(1, n - 1); return <Hit key={d} x={x(i) - w / 2} y={0} w={w} h={base} tip={[long(d), ...series.map(s => `${s.name ? s.name + ' ' : ''}${s.values[i] == null ? '자료 없음' : format(s.values[i]!)}`)].join('\n')} /> })}
+      <Track n={n} x={x} base={base} dots={i => series.flatMap(s => s.values[i] == null ? [] : [{ y: y(s.values[i]!), color: s.color }])}>
+      {days.map((d, i) => { const w = pw / Math.max(1, n - 1); return <Hit key={d} x={x(i) - w / 2} y={0} w={w} h={base} tip={[long(d), ...series.map(s => `${s.name ? s.name + ' ' : ''}${s.values[i] == null ? '자료 없음' : exact(s.values[i]!)}`)].join('\n')} /> })}
+      </Track>
     </>
   }}</Sized>
 }
@@ -261,12 +280,12 @@ export function HoldingBars({ account }: { account: Account }) {
       return <div className="ln" key={h.symbol}>
         <a href={`#/stock/${h.symbol}`}>{h.name}</a>
         <b className={h.net >= 0 ? 'up' : 'down'}>{h.net_pct === null ? '−' : pct(h.net_pct)}</b>
-        <div className="trk" role="img" aria-label={`평가손익 ${pct(h.net_pct ?? 0)}, ${signed(h.net)}원`} data-tip={`${h.name}\n평가손익 ${signed(h.net)}원 (${pct(h.net_pct ?? 0)})`}>
+        <div className="trk" role="img" aria-label={`평가손익 ${pct(h.net_pct ?? 0)}, ${amt(`${signed(h.net)}원`)}`} data-tip={`${h.name}\n평가손익 ${amt(`${signed(h.net)}원`)} (${pct(h.net_pct ?? 0)})`}>
           <i style={{ left: `${Math.min(50, at)}%`, width: `${Math.abs(at - 50)}%`, background: v >= 0 ? UP : DOWN }} />
           {h.stop && <u style={{ left: `${x((h.stop / h.avg - 1) * 100)}%` }} />}
           <u className="mid" />
         </div>
-        <span>{signed(h.net)}원{talk && <> <Term id={h.net >= 0 ? 'win' : 'stuck'} /></>}</span>
+        <span>{amt(`${signed(h.net)}원`)}{talk && <> <Term id={h.net >= 0 ? 'win' : 'stuck'} /></>}</span>
       </div>
     })}
     <div className="ln axis"><span /><span /><span><i>−{lim}%</i><i>{word('avg')}</i><i>+{lim}%</i></span><span /></div>

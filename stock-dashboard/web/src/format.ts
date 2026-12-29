@@ -1,4 +1,13 @@
 export const won = (v: number) => Math.round(v).toLocaleString('ko-KR')
+
+// 금액 숨기기. 실계좌의 금액과 수량은 반드시 amt()을 거쳐 화면, 설명, 읽어 주는 글에 나간다. 시세와 비율은 그대로 둔다
+let covered = false
+/** App이 다른 것을 그리기 전에 정한다. 그래서 새로고침할 때도 금액이 잠깐 보이지 않는다 */
+export const cover = (on: boolean) => { covered = on }
+export const isCovered = () => covered
+export const amt = (text: string) => (covered ? '•••' : text)
+/** 서버가 만든 문장 안의 금액 */
+export const hush = (text: string) => (covered ? text.replace(/[+−-]?\d[\d,]*원/g, '•••') : text)
 export const usd = (v: number) => `$${v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
 /** 차트의 돈 표시. axis는 자리가 좁은 눈금, full은 문장 안 */
 export type Money = { axis: (v: number) => string; full: (v: number) => string }

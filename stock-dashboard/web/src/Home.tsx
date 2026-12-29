@@ -1,9 +1,10 @@
 import { type ReactNode } from 'react'
 import type { Market, State, Summary } from './api'
 import { BriefCard } from './Brief'
-import { HoldingBars, LineChart, ME, WeeklyChart } from './charts'
-import { md, mdk, pct, pp, signed, tone, won } from './format'
+import { HoldingBars, LineChart, ME, Spark, WeeklyChart } from './charts'
+import { amt, hush, isCovered, md, mdk, pct, pp, signed, tone, won } from './format'
 import { MoversCard } from './Live'
+import { Eye, Mono } from './Phone'
 import { useSaved } from './saved'
 import type { HomeItem, Item } from './Settings'
 import { nowTag } from './Signals'
@@ -21,44 +22,44 @@ export function Mood({ m }: { m: Market }) {
 export const dayWord = (state: State, at: string) => (state.now.slice(0, 10) === at.slice(0, 10) ? '오늘' : mdk(at))
 
 /** 순서대로 답한다: 자산이 얼마나 변했나, 어느 종목 때문인가, 오늘 볼 일이 있나, 전망은, 얼마나 믿을 수 있나 (docs/06 6절) */
-export function Home({ data, state, items }: { data: Summary; state: State; items: HomeItem[] }) {
+export function Home({ data, state, items, setCover }: { data: Summary; state: State; items: HomeItem[]; setCover: (on: boolean) => void }) {
   const parts: Record<Item, ReactNode> = {
     brief: <BriefCard key="brief" />, movers: <MoversCard key="movers" />, forecast: data.signals && <Forecast key="forecast" b={data.signals} />,
     market: <MarketLine key="market" m={data.market} />, us: data.us && <UsLine key="us" us={data.us} total={data.account?.total ?? null} />,
     weekly: <Weekly key="weekly" p={data.performance} />, holdings: !!data.account?.rows.length && <Card key="holdings" title="보유 종목 손익" sub={<><Term id="avg" /> 기준</>}><HoldingBars account={data.account} /></Card>,
   }
   return <>
-    {state.todo.length > 0 && <section className="warnbar" role="status" aria-label="확인 필요">{state.todo.map((t, i) => <div key={i}><b>{t.title}</b> {t.text}{t.to && <a className="more" href={`#/${t.to}`}>확인</a>}</div>)}</section>}
-    <Portfolio data={data} state={state} />
+    {state.todo.length > 0 && <section className="warnbar" role="status" aria-label="확인 필요">{state.todo.map((t, i) => <div key={i}><b>{hush(t.title)}</b> {hush(t.text)}{t.to && <a className="more" href={`#/${t.to}`}>확인</a>}</div>)}</section>}
+    <Portfolio data={data} state={state} setCover={setCover} />
     <div className="home">{items.filter(v => v.on).map(v => parts[v.id])}</div>
   </>
 }
 
-function Portfolio({ data, state }: { data: Summary; state: State }) {
+function Portfolio({ data, state, setCover }: { data: Summary; state: State; setCover: (on: boolean) => void }) {
   const { account: a, performance: p } = data, [span, setSpan] = useSaved<number>('stockdash.span', 60, SPANS.map(s => s[0]))
   if (!a) return <p className="empty">국내 잔고 미수신 · <a href="#/sources">데이터 상태</a></p>
   const last = p.equity.at(-1), points = p.equity.slice(-span), gap = p.cum !== null && p.kospi !== null ? p.cum - p.kospi : null
-  const moved = a.rows.filter(r => r.today).sort((x, y) => Math.abs(y.today!) - Math.abs(x.today!)), day = dayWord(state, a.at)
+  const held = [...a.rows].sort((x, y) => Math.abs(y.today ?? 0) - Math.abs(x.today ?? 0)), day = dayWord(state, a.at), hidden = isCovered(), base = points[0]?.v ?? 1
   return <section className="portfolio">
     <div>
-      <div className="total"><div className="l">국내 계좌 평가액</div><div className="v">{won(a.total)}원</div>
-        <div className="d">{a.today === null ? <span className="faint">전일 기준가 미수신</span> : <>{day} 보유분 <Delta v={a.today}>{won(Math.abs(a.today))}원</Delta></>}</div></div>
+      <div className="total"><div className="l">국내 계좌 평가액<Eye set={setCover} /></div><div className="v">{amt(`${won(a.total)}원`)}</div>
+        <div className="d">{a.today === null ? <span className="faint">전일 기준가 미수신</span> : <>{day} 보유분 <Delta v={a.today}>{amt(`${won(Math.abs(a.today))}원`)}{a.stock > a.today && ` (${pct(a.today / (a.stock - a.today))})`}</Delta></>}</div></div>
       {points.length > 1 ? <>
-        <div className="history"><span className="sub">일별 마감 평가액 · {mdk(points[0]!.d)}~{mdk(last!.d)}</span><Seg label="평가액 조회 기간" items={SPANS} value={span} pick={setSpan} /></div>
-        <LineChart days={points.map(e => e.d)} height={200} label="국내 계좌 마감 평가액" format={v => `${won(v / 1e4)}만`} series={[{ name: '', color: ME, values: points.map(e => e.v), bold: true }]} />
+        <div className="history"><span className="sub">{hidden ? '첫날 대비' : '일별 마감'} · {mdk(points[0]!.d)}~{mdk(last!.d)}</span><Seg label="평가액 조회 기간" items={SPANS} value={span} pick={setSpan} /></div>
+        <LineChart days={points.map(e => e.d)} height={200} label="국내 계좌 마감 평가액" format={v => (hidden ? pct(v, 1) : `${won(v / 1e4)}만`)} exact={v => (hidden ? pct(v) : `${won(v)}원`)} area series={[{ name: '', color: ME, values: points.map(e => (hidden ? e.v / base - 1 : e.v)), bold: true }]} />
       </> : <p className="empty">자산 추이 · 마감 기록 2일 필요</p>}
       <div className="metrics">
-        <Kpi label="평가손익 · 비용 차감" value={`${signed(a.net)}원`} tone={tone(a.net)}>{a.net_pct !== null && pct(a.net_pct)}</Kpi>
+        <Kpi label="평가손익 · 비용 차감" value={amt(`${signed(a.net)}원`)} tone={tone(a.net)}>{a.net_pct !== null && pct(a.net_pct)}</Kpi>
         <Kpi label="누적 수익률" value={p.cum === null ? '−' : pct(p.cum)} tone={tone(p.cum)}>{p.cum === null ? (p.unexplained.length ? '입출금 확인 필요' : '마감 기록 2일 필요') : gap !== null ? `코스피 대비 ${pp(gap)}` : `${mdk(last!.d)} 종가 기준`}</Kpi>
-        <Kpi label="현금" value={`${won(a.cash)}원`}>{a.total ? `비중 ${(a.cash / a.total * 100).toFixed(1)}%` : null}</Kpi>
+        <Kpi label="현금" value={amt(`${won(a.cash)}원`)}>{a.total ? `비중 ${(a.cash / a.total * 100).toFixed(1)}%` : null}</Kpi>
       </div>
     </div>
     <div className="movers">
-      <div className="head"><h2>보유분 변동</h2><a className="more" href="#/holdings">보유 종목</a></div>
-      {moved.slice(0, 5).map(r => <a className="move" key={r.symbol} href={`#/stock/${r.symbol}`}><span>{r.name}<small>{won(r.price)}원</small></span>
-        <b className={tone(r.today)}>{signed(r.today!)}원<small>{r.change === null ? '' : pct(r.change)}</small></b></a>)}
-      {!moved.length && <p className="empty">{!a.rows.length ? '보유 종목 없음' : a.today === null ? '전일 기준가 미수신' : '변동 없음'}</p>}
-      <Help>현재 보유 수량 × (현재가 − 전일 기준가). 전량 당일 매수 종목은 평균 매입가 기준, 실현손익 제외.{a.rows.some(r => r.today === null) && ' 기준가 미수신 종목 제외.'}</Help>
+      <div className="head"><div><h2>보유 종목</h2><span className="sub">{day} 변동액 순</span></div><a className="more" href="#/holdings">{held.length > 5 ? `전체 ${held.length}종목` : '전체 보기'}</a></div>
+      {held.slice(0, 5).map(r => <a className="move" key={r.symbol} href={`#/stock/${r.symbol}`}><Mono name={r.name} /><span>{r.name}<small>{won(r.price)}원 <em className={tone(r.change)}>{r.change === null ? '' : pct(r.change)}</em></small></span>
+        <Spark bars={r.bars} /><b className={tone(r.today)}>{r.today === null ? '−' : amt(`${signed(r.today)}원`)}<small className={tone(r.net)}>{r.net_pct === null ? '' : `손익 ${pct(r.net_pct)}`}</small></b></a>)}
+      {!held.length && <p className="empty">보유 종목 없음</p>}
+      <Help>변동액은 현재 보유 수량 × (현재가 − 전일 기준가). 전량 당일 매수 종목은 평균 매입가 기준, 실현손익 제외. 손익은 평균 매입가 대비, 비용 차감. 작은 선은 최근 21거래일 종가.{a.rows.some(r => r.today === null) && ' 기준가 미수신 종목 제외.'}</Help>
     </div>
   </section>
 }

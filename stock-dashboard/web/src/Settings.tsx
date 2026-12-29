@@ -1,6 +1,8 @@
 import { useState } from 'react'
 import { keep, load } from './saved'
 import type { Voice } from './terms'
+import { isCovered } from './format'
+import { Pic, type Glyph } from './Phone'
 import { Card, Icon, Seg } from './ui'
 
 export const THEMES = [['system', '시스템 설정'], ['light', '밝게'], ['dark', '어둡게']] as const
@@ -22,11 +24,17 @@ export function useHomeItems(): [HomeItem[], (v: HomeItem[]) => void] {
   return [items, next => { keep(KEY, next.map(v => (v.on ? '' : '-') + v.id).join(',')); set(next) }]
 }
 
-export function Settings({ theme, setTheme, voice, setVoice, items, setItems, words, engine }: { theme: Theme; setTheme: (v: Theme) => void; voice: Voice; setVoice: (v: Voice) => void
+/** 휴대폰에는 위쪽 메뉴가 없으므로 아래 다섯 칸에 없는 화면을 여기에 모은다 */
+const ELSE: readonly (readonly [to: string, name: string, pic: Glyph])[] = [['holdings', '보유 종목', 'wallet'], ['scenario', '시나리오', 'branch'], ['paper', '모의투자', 'aim'], ['screen', '조건 검색', 'sift'],
+  ['scorecard', '예측 성과', 'check'], ['factors', '영향 요인', 'layers'], ['brief', '아침 요약', 'sun'], ['analysis', '변동 원인', 'why']]
+
+export function Settings({ theme, setTheme, voice, setVoice, items, setItems, setCover, words, engine }: { setCover: (on: boolean) => void; theme: Theme; setTheme: (v: Theme) => void; voice: Voice; setVoice: (v: Voice) => void
   items: HomeItem[]; setItems: (v: HomeItem[]) => void; words: () => void; engine: readonly (readonly [string, string])[] }) {
   const swap = (i: number, j: number) => setItems(items.map((v, k) => (k === i ? items[j]! : k === j ? items[i]! : v)))
   return <>
-    <Card className="bare"><div className="set">
+    <nav className="every" aria-label="전체 메뉴">{ELSE.map(([to, name, pic]) => <a key={to} href={`#/${to}`}><Pic name={pic} />{name}</a>)}<button onClick={words}><Pic name="book" />용어 사전</button></nav>
+    <Card className="bare prefs"><div className="set">
+      <b>실계좌 금액</b><Seg label="실계좌 금액" items={[['show', '표시'], ['hide', '숨기기']]} value={isCovered() ? 'hide' : 'show'} pick={v => setCover(v === 'hide')} />
       <b>화면 모드</b><Seg label="화면 모드" items={THEMES} value={theme} pick={setTheme} />
       <b>용어 표시</b><div className="tools"><Seg label="용어 표시" items={VOICES} value={voice} pick={setVoice} /><button className="lk" onClick={words}>용어 사전</button></div>
       <b>내 자산 화면</b><ul className="edit">{items.map((v, i) => <li key={v.id}>

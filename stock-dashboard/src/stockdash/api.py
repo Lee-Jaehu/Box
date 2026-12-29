@@ -125,8 +125,9 @@ def create_app(settings: Settings, connect=None, dist=DIST) -> FastAPI:
     @app.middleware("http")
     async def headers(request: Request, call_next):
         res = await call_next(request)
-        if request.url.path.startswith("/api/"):
-            res.headers["Cache-Control"] = "no-store"
+        # 홈 화면에 둔 앱이 옛 index.html을 쥐고 있으면 새로 빌드한 뒤 없어진 파일을 불러 빈 화면이 된다. 이름에 내용이 든 assets만 오래 둔다
+        res.headers["Cache-Control"] = ("no-store" if request.url.path.startswith("/api/") else
+                                        "public, max-age=31536000, immutable" if request.url.path.startswith("/assets/") and res.status_code == 200 else "no-cache")
         res.headers["X-Frame-Options"] = "DENY"
         res.headers["X-Content-Type-Options"] = "nosniff"
         return res

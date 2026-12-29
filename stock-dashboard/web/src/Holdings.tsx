@@ -1,7 +1,7 @@
 import { Fragment, useState, type ReactNode } from 'react'
 import type { Account, Holding, Positions, State } from './api'
 import { LineChart, ME, MiniChart, Spark } from './charts'
-import { eok, md, mdk, pct, pp, signed, tone, won } from './format'
+import { eok, isCovered, md, mdk, amt, pct, pp, signed, tone, won } from './format'
 import { dayWord } from './Home'
 import { load, keep } from './saved'
 import { Term, useWord } from './terms'
@@ -17,13 +17,14 @@ export function Holdings({ data, state }: { data: Positions; state: State }) {
   // 오늘 지금 값은 마감 기록에 아직 없으므로 끝에 붙인다
   const now = { d: a.at.slice(0, 10), v: a.total }
   const equity = [...p.equity.filter(e => e.d < now.d), now]
+  const hidden = isCovered(), base = p.seed ?? equity[0]!.v   // 숨기면 금액 대신 원금 대비 변동률로 그린다
   const share = a.total ? a.stock / a.total * 100 : 0
   return <>
     <section className="card bare"><div className="kpi">
-      <Kpi label="주식 평가금액" value={`${won(a.stock)}원`}>{a.rows.length}종목 · 비중 {share.toFixed(1)}%</Kpi>
-      <Kpi label={`${day} 변동`} value={a.today === null ? '−' : `${signed(a.today)}원`} tone={tone(a.today)}>{a.today === null ? '전일 기준가 미수신' : a.stock > a.today ? pct(a.today / (a.stock - a.today)) : null}</Kpi>
-      <Kpi label="평가손익 · 비용 차감" value={`${signed(a.net)}원`} tone={tone(a.net)}>{a.net_pct !== null && pct(a.net_pct)}</Kpi>
-      <Kpi label="평가손익 · 비용 차감 전" value={`${signed(before)}원`} tone={tone(before)}>증권사 제공</Kpi>
+      <Kpi label="주식 평가금액" value={amt(`${won(a.stock)}원`)}>{a.rows.length}종목 · 비중 {share.toFixed(1)}%</Kpi>
+      <Kpi label={`${day} 변동`} value={a.today === null ? '−' : amt(`${signed(a.today)}원`)} tone={tone(a.today)}>{a.today === null ? '전일 기준가 미수신' : a.stock > a.today ? pct(a.today / (a.stock - a.today)) : null}</Kpi>
+      <Kpi label="평가손익 · 비용 차감" value={amt(`${signed(a.net)}원`)} tone={tone(a.net)}>{a.net_pct !== null && pct(a.net_pct)}</Kpi>
+      <Kpi label="평가손익 · 비용 차감 전" value={amt(`${signed(before)}원`)} tone={tone(before)}>증권사 제공</Kpi>
     </div></section>
 
     <section className="card">
@@ -31,13 +32,13 @@ export function Holdings({ data, state }: { data: Positions; state: State }) {
       <Help>비용은 매매 수수료 {rate(costs.fee)}(매수·매도 각각), 거래세 {rate(costs.tax)}, 체결 오차 {rate(costs.slippage)}로 추정. 비중은 국내 계좌 평가액 기준.</Help>
     </section>
 
-    <Card title="국내 계좌 평가액" sub={p.seed !== null ? <>{mdk(equity[0]!.d)}~ · <Term id="seed" /> {won(p.seed)}원</> : undefined}>
+    <Card title="국내 계좌 평가액" sub={p.seed !== null ? <>{mdk(equity[0]!.d)}~ · <Term id="seed" /> {amt(`${won(p.seed)}원`)}</> : undefined}>
       {equity.length > 1 ? <>
-        <LineChart days={equity.map(e => e.d)} series={[{ name: '', color: ME, values: equity.map(e => e.v), bold: true }]} height={220}
-          label="국내 계좌 평가액 추이" format={v => `${won(v / 1e4)}만`} refLine={p.seed !== null ? { v: p.seed, name: '원금' } : undefined} />
-        <Table head={['날짜', '평가액']} rows={equity.slice(-20).reverse().map(e => [md(e.d), `${won(e.v)}원`])} />
+        <LineChart days={equity.map(e => e.d)} series={[{ name: '', color: ME, values: equity.map(e => (hidden ? e.v / base - 1 : e.v)), bold: true }]} height={220}
+          label="국내 계좌 평가액 추이" format={v => (hidden ? pct(v, 1) : `${won(v / 1e4)}만`)} exact={v => (hidden ? pct(v) : `${won(v)}원`)} refLine={p.seed !== null ? { v: hidden ? 0 : p.seed, name: '원금' } : undefined} />
+        <Table head={['날짜', '평가액']} rows={equity.slice(-20).reverse().map(e => [md(e.d), amt(`${won(e.v)}원`)])} />
       </> : <p className="empty">마감 기록 2일 필요</p>}
-      <div className="split" role="img" aria-label={`주식 ${eok(a.stock)}, 현금 ${eok(a.cash)}`}><i style={{ width: `${share}%` }} /></div>
+      <div className="split" role="img" aria-label={`주식 ${amt(eok(a.stock))}, 현금 ${amt(eok(a.cash))}`}><i style={{ width: `${share}%` }} /></div>
       <div className="lg"><span><i className="box" style={{ background: ME }} />주식 {share.toFixed(1)}%</span><span><i className="box" style={{ background: 'var(--band2)' }} />현금 {(100 - share).toFixed(1)}%</span></div>
     </Card>
     {us && <UsStocks us={us} />}
@@ -55,12 +56,12 @@ function List({ a, day, expected }: { a: Account; day: string; expected: Positio
   const cols: Col[] = [
     { id: 'change', name: '현재가', by: h => h.change, cell: h => <>{won(h.price)}<small className={tone(h.change)}>{h.change === null ? '−' : pct(h.change)}</small></> },
     { id: 'bars', name: '추이', by: h => (h.bars.length > 1 ? h.price / h.bars[0]!.c : null), cell: h => <Spark bars={h.bars} />, on: 'w2' },
-    { id: 'today', name: `${day} 변동`, by: h => h.today, cell: h => <span className={tone(h.today)}>{h.today === null ? '−' : signed(h.today)}</span>, total: x => <span className={tone(x.today)}>{x.today === null ? '−' : signed(x.today)}</span>, on: 'w1' },
-    { id: 'qty', name: '수량', by: h => h.qty, cell: h => won(h.qty), on: 'w1' },
+    { id: 'today', name: `${day} 변동`, by: h => h.today, cell: h => <span className={tone(h.today)}>{h.today === null ? '−' : amt(signed(h.today))}</span>, total: x => <span className={tone(x.today)}>{x.today === null ? '−' : amt(signed(x.today))}</span>, on: 'w1' },
+    { id: 'qty', name: '수량', by: h => h.qty, cell: h => amt(won(h.qty)), on: 'w1' },
     { id: 'avg', name: '평균 매입가', by: h => h.avg, cell: h => won(h.avg), on: 'w1' },
-    { id: 'value', name: '평가금액', by: h => h.value, cell: h => <>{won(h.value)}<small>{(part(h) * 100).toFixed(1)}%</small></>, total: x => won(x.stock), on: 'w1' },
+    { id: 'value', name: '평가금액', by: h => h.value, cell: h => <>{amt(won(h.value))}<small>{(part(h) * 100).toFixed(1)}%</small></>, total: x => amt(won(x.stock)), on: 'w1' },
     { id: 'exp', name: '5일 기대', by: h => expected[h.symbol] ?? null, cell: h => (expected[h.symbol] === undefined ? '−' : pct(expected[h.symbol]!)), on: 'w2' },
-    { id: 'net', name: '평가손익', by: h => h.net_pct, cell: h => <b className={tone(h.net)}>{signed(h.net)}<small className={tone(h.net)}>{h.net_pct === null ? '−' : pct(h.net_pct)}</small></b>, total: x => <span className={tone(x.net)}>{signed(x.net)}</span> },
+    { id: 'net', name: '평가손익', by: h => h.net_pct, cell: h => <b className={tone(h.net)}>{amt(signed(h.net))}<small className={tone(h.net)}>{h.net_pct === null ? '−' : pct(h.net_pct)}</small></b>, total: x => <span className={tone(x.net)}>{amt(signed(x.net))}</span> },
   ]
   const col = cols.find(c => c.id === by) ?? cols[5]!, last = down ? -Infinity : Infinity
   const rows = [...a.rows].sort((x, y) => { const p = col.by(x) ?? last, q = col.by(y) ?? last; return p === q ? 0 : (down ? q - p : p - q) || 0 })
@@ -88,11 +89,11 @@ function More({ h, exp, day, part }: { h: Holding; exp: number | undefined; day:
     {h.bars.length > 1 ? <MiniChart h={h} /> : <p className="empty">일봉 없음 · ETF는 일봉 미수집</p>}
     <div>
       <div className="chips">{h.labels.includes('rescue') && <Tag kind="r"><Term id="rescue" /></Tag>}{h.floor && word('floor') === '층' && <Tag kind="b"><Term id="floor">{h.floor}</Term></Tag>}</div>
-      <Row label="보유 수량">{won(h.qty)}주{h.days !== null && ` · ${h.days}거래일째`}</Row>
+      <Row label="보유 수량">{amt(`${won(h.qty)}주`)}{h.days !== null && ` · ${h.days}거래일째`}</Row>
       <Row label={<Term id="avg" />}>{won(h.avg)}원</Row>
       <Row label="비중">{(part * 100).toFixed(1)}%</Row>
-      <Row label={`${day} 변동`}><span className={tone(h.today)}>{h.today === null ? '전일 기준가 미수신' : `${signed(h.today)}원`}</span></Row>
-      <Row label="평가손익 · 비용 차감 전">{signed(h.pnl)}원</Row>
+      <Row label={`${day} 변동`}><span className={tone(h.today)}>{h.today === null ? '전일 기준가 미수신' : amt(`${signed(h.today)}원`)}</span></Row>
+      <Row label="평가손익 · 비용 차감 전">{amt(`${signed(h.pnl)}원`)}</Row>
       <Row label={<Term id="even" />}>{h.even_pct === null ? '−' : h.even_pct > 0 ? pct(h.even_pct, 1) : '도달'}</Row>
       {h.stop && <Row label={<><Term id="stop" /> {won(h.stop)}원</>}>{pp(h.stop / h.price - 1, 1).replace('%p', '%')}</Row>}
       {exp !== undefined && <Row label="5거래일 기대수익률">{pct(exp)}</Row>}

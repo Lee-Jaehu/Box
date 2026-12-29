@@ -2,7 +2,8 @@ import { useEffect, useId, useState, type ReactNode } from 'react'
 import { get, Refused, usePoll, type Found, type Pin } from './api'
 import { josa, pct, tone } from './format'
 import { drop as forget, load } from './saved'
-import { Icon } from './ui'
+import { Mono, Turn } from './Phone'
+import { Icon, usePhone } from './ui'
 import { usLink } from './Us'
 
 type Key = Pick<Pin, 'symbol' | 'us'>
@@ -42,7 +43,10 @@ export function StockHead({ stock, sub, view, strip }: { stock: (Key & { name: s
     moving.then(did => { if (did && !gone) setTurn(t => t + 1) }).catch(e => { moving = null; if (!gone) setFailed(`이 브라우저의 관심종목 이전 실패 · ${e instanceof Refused ? e.message : '새로고침 시 재시도'}`) })
     return () => { gone = true }
   }, [])
-  const on = !!stock && pins.some(p => href(p) === href(stock))
+  const on = !!stock && pins.some(p => href(p) === href(stock)), phone = usePhone(), rows = phone && !stock && !strip
+  // 휴대폰에서 넘기는 차례. 관심종목이면 관심종목끼리, 아니면 보유 종목끼리
+  const held = usePoll<Found[]>(phone && stock && list.data && !on ? '/api/symbols' : null, 300).data ?? []
+  const group: (Key & { name: string })[] = on ? pins : held, at = stock ? group.findIndex(p => href(p) === href(stock)) : -1
   const change = async (work: Promise<Pin[]>) => {
     setBusy(true)
     try { setLast(await work); setFailed(null) } catch (e) { setFailed(e instanceof Refused ? e.message : '서버 연결 끊김 · 관심종목 변경 실패') }
@@ -50,14 +54,17 @@ export function StockHead({ stock, sub, view, strip }: { stock: (Key & { name: s
     setTurn(t => t + 1)
   }
   const error = failed ?? (list.error && `관심종목 수신 실패 · ${list.error}`), link = (p: Pin) => (view === 'analysis' && !p.us ? moveLink(p.symbol) : href(p))
-  return <div className="pick">
+  return <div className={stock ? 'pick one' : 'pick'}>
+    {phone && stock && <Turn at={at} what={on ? '관심' : '보유'} list={group.map(p => ({ name: p.name, href: view === 'analysis' && !p.us ? moveLink(p.symbol) : href(p) }))} />}
     <div className="who">
       {stock && <h2>{stock.name}<small>{[stock.symbol, sub].filter(Boolean).join(' · ')}</small>
         <button className="icon" aria-pressed={on} disabled={busy} aria-label={on ? '관심종목 해제' : '관심종목 추가'} onClick={() => void change(on ? take(stock) : put(stock))}><Icon name="star" fill={on} /></button></h2>}
       <Search to={f => link({ ...f })} />
     </div>
-    <section className="pins" aria-label={strip ? '변동 분석 종목' : '관심종목'} aria-busy={busy}>
-      {strip ?? (pins.length > 0 && !edit && <ul>{pins.map(p => <li key={href(p)}><a href={link(p)} aria-current={stock && href(stock) === href(p) ? 'page' : undefined}>{p.name}
+    <section className={strip ? 'pins strips' : rows ? 'pins rows' : 'pins'} aria-label={strip ? '변동 분석 종목' : '관심종목'} aria-busy={busy}>
+      {rows && <h2>관심종목</h2>}{rows && list.data && !pins.length && <p className="empty">종목 화면의 별을 누르면 추가됨</p>}
+      {rows && !edit && pins.map(p => <a className="move" key={href(p)} href={href(p)}><Mono name={p.name} /><span>{p.name}<small>{p.us && '미국 '}{p.symbol}</small></span><b className={tone(p.change)}>{p.change == null ? '' : pct(p.change)}</b></a>)}
+      {strip ?? (!rows && pins.length > 0 && !edit && <ul>{pins.map(p => <li key={href(p)}><a href={link(p)} aria-current={stock && href(stock) === href(p) ? 'page' : undefined}>{p.name}
         {p.us ? <small className="faint">미국</small> : p.change != null && <small className={tone(p.change)}>{pct(p.change)}</small>}</a></li>)}</ul>)}
       {!strip && pins.length > 0 && <button className="icon" aria-label={edit ? '편집 완료' : '관심종목 편집'} aria-pressed={edit} onClick={() => setEdit(!edit)}><Icon name={edit ? 'check' : 'edit'} /></button>}
       {error && <p className="warnbar" role="alert">{error}</p>}

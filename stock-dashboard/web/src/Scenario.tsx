@@ -2,7 +2,7 @@ import { Fragment, useEffect, useState } from 'react'
 import { get, Refused, usePoll, type WhatDriver, type WhatIf, type WhatPage } from './api'
 import { AXIS, BAND, BG, GRID, ME, ticks } from './charts'
 import { DotKey, Dots } from './factorCharts'
-import { mdk, pct, signed, tone, won } from './format'
+import { amt, mdk, pct, signed, tone, won } from './format'
 import { Basis, Card, Fail, Help, Icon, Kpi, Seg, Sized, Table, Wait } from './ui'
 
 /** 이 화면은 용어 표시와 상관없이 기본 용어만 쓴다 (docs/03) */
@@ -105,8 +105,8 @@ function Sum({ a, held }: { a: WhatIf; held: number }) {
       {(over.length > 0 || few) && <div className="warnbar">{over.map(w => <div key={w.id}><b>{w.name} 과거 범위 초과</b> {w.most === null ? '같은 방향으로 움직인 기록 없음' : `${a.days}거래일 최대 ${moved(a.moves.find(m => m.id === w.id)!, w.most)}`} · 관계를 연장한 값</div>)}
         {few && few.kind === 'few' && <div><b>{few.n ? `비슷한 과거 ${few.n}번` : '비슷한 과거 없음'}</b> {few.n ? '사례가 적어 결과의 신뢰도 낮음' : '함께 일어난 적이 없는 조합'}</div>}</div>}
       {t ? <div className="kpi two">
-        <Kpi label="보유 종목 합계 80% 범위" value={span(t.low / t.value, t.high / t.value)}>{signed(t.low)} ~ {signed(t.high)}원</Kpi>
-        <Kpi label="보유 종목 합계 평균" value={pct(t.won / t.value, 1)} tone={Math.abs(t.won) > 1.96 * t.se ? tone(t.won) : ''}>{signed(t.won)}원{Math.abs(t.won) > 1.96 * t.se ? '' : ' · 방향 불확실'}</Kpi>
+        <Kpi label="보유 종목 합계 80% 범위" value={span(t.low / t.value, t.high / t.value)}>{amt(`${signed(t.low)} ~ ${signed(t.high)}원`)}</Kpi>
+        <Kpi label="보유 종목 합계 평균" value={pct(t.won / t.value, 1)} tone={Math.abs(t.won) > 1.96 * t.se ? tone(t.won) : ''}>{amt(`${signed(t.won)}원`)}{Math.abs(t.won) > 1.96 * t.se ? '' : ' · 방향 불확실'}</Kpi>
         <Kpi label="가장 약한 종목" value={weak!.name}>평균 {pct(weak!.b, 1)} · {span(weak!.low, weak!.high)}</Kpi>
         <Kpi label="과거 범위 적중률" value={a.check ? `${Math.round(a.check.cover * 100)}%` : '−'}>{a.check ? `목표 80% · 요인 설명력 ${Math.max(0, Math.round(a.check.explained * 100))}%` : '자료 부족으로 미확인'}</Kpi>
       </div> : <p className="empty">{held ? '계산 가능한 보유 종목 없음 · 지수만 표시' : '보유 종목 없음 · 지수만 표시'}</p>}
@@ -122,7 +122,7 @@ function Detail({ a }: { a: WhatIf }) {
     <Card title="종목별 반응" sub={`${a.days}거래일 변동률 · 약한 순`}>
       <div className="lg"><span><i className="box" style={{ background: BAND }} />80% 범위</span><span><i className="dotk" style={{ background: ME }} />평균</span><span><i className="ring" style={{ borderColor: ME }} />평균의 방향 불확실</span></div>
       <Spans rows={mine} index={index} moves={a.moves} />
-      <Table head={['종목', '평가금액', '평균', '80% 범위', '평균 금액', ...a.moves.map(m => m.name), '사용 거래일']} rows={[...mine, ...index].map(r => [r.name, r.value === null ? '−' : `${won(r.value)}원`, pct(r.b), `${pct(r.low)} ~ ${pct(r.high)}`, r.value === null ? '−' : `${signed(r.value * r.b)}원`, ...r.parts.map(v => pct(v)), r.n])} />
+      <Table head={['종목', '평가금액', '평균', '80% 범위', '평균 금액', ...a.moves.map(m => m.name), '사용 거래일']} rows={[...mine, ...index].map(r => [r.name, r.value === null ? '−' : amt(`${won(r.value)}원`), pct(r.b), `${pct(r.low)} ~ ${pct(r.high)}`, r.value === null ? '−' : amt(`${signed(r.value * r.b)}원`), ...r.parts.map(v => pct(v)), r.n])} />
     </Card>
     <div className="g2">
       <Card title="비슷했던 과거" sub={s.n ? `${s.n}번 중 가까운 ${s.rows.length}번` : null}>
@@ -133,7 +133,7 @@ function Detail({ a }: { a: WhatIf }) {
           : <p className="empty">{ymd(a.from)} 이후 함께 일어난 기간 없음</p>}
       </Card>
       <div className="stack">
-        {t && a.moves.length > 1 && <Card title="요인별 몫" sub="보유 종목 합계 평균"><div>{a.moves.map((m, i) => <div className="row" key={m.id}><span>{m.name} {moved(m, m.size)}</span><b>{pct(t.parts[i]! / t.value)} · {signed(t.parts[i]!)}원</b></div>)}</div></Card>}
+        {t && a.moves.length > 1 && <Card title="요인별 몫" sub="보유 종목 합계 평균"><div>{a.moves.map((m, i) => <div className="row" key={m.id}><span>{m.name} {moved(m, m.size)}</span><b>{pct(t.parts[i]! / t.value)} · {amt(`${signed(t.parts[i]!)}원`)}</b></div>)}</div></Card>}
         <Card title="함께 움직인 요인" sub="과거 평균 · 결과에 포함">
           {a.others.length ? <div>{a.others.slice(0, 5).map(m => <div className="row" key={m.id}><span>{m.name}</span><b>{moved(m, m.size)}</b></div>)}</div> : <p className="empty">뚜렷하게 함께 움직인 요인 없음</p>}
         </Card>

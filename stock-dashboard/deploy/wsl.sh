@@ -79,7 +79,7 @@ for f in "$HERE"/deploy/stockdash-*.timer; do put "$(basename "$f")"; on+=("$(ba
 put stockdash@.service
 want() { if [ -n "$2" ]; then on+=("stockdash-$1.service"); else off+=("$1: $3"); fi; put "stockdash-$1.service"; }
 
-if [ ! -f "$HERE/web/dist/index.html" ] || [ -n "$(find "$HERE/web/src" -newer "$HERE/web/dist/index.html" -print -quit)" ]; then
+if [ ! -f "$HERE/web/dist/index.html" ] || [ -n "$(find "$HERE/web/src" "$HERE/web/public" "$HERE/web/index.html" -newer "$HERE/web/dist/index.html" -print -quit)" ]; then
   echo "화면을 만듭니다"
   "$HERE/.venv/bin/pip" install -q --disable-pip-version-check "nodejs-wheel>=22,<23"
   (cd "$HERE/web" && PATH="$HERE/.venv/bin:$PATH" && npm ci --silent --no-fund --no-audit && npm run --silent build > /dev/null)
