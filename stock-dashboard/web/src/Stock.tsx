@@ -159,7 +159,7 @@ function Events({ c, days }: { c: StockChart; days: number }) {
 }
 
 /** 이름, 코드, 줄임말(삼전)로 종목 찾기 */
-function Search({ name }: { name: string }) {
+export function Search({ name }: { name: string }) {
   const id = useId()
   const [text, setText] = useState(''), [open, setOpen] = useState(false), [found, setFound] = useState<Found[]>([]), [at, setAt] = useState(0)
   const [failed, setFailed] = useState(false)
@@ -197,7 +197,7 @@ type Pin = { name: string; symbol: string; us: boolean }
 const pinKey = 'stockdash.pins.1'
 const href = (p: Pin) => p.us ? usLink(p.symbol) : '#/stock/' + p.symbol
 
-function readPins(): Pin[] {
+export function readPins(): Pin[] {
   try {
     const rows = JSON.parse(localStorage.getItem(pinKey) ?? '[]')
     return Array.isArray(rows) ? rows.filter(p => typeof p?.us === 'boolean' &&

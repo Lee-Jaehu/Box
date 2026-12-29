@@ -7,12 +7,13 @@ type RadarData = {ready:false} | {ready:true; date:string; target:string; scanne
   rows:{symbol:string;name:string;surge:number;relative:number;change:number;pos:number;risk:number}[]
   history:{day:string;name:string;symbol:string;status:keyof typeof status;entry?:number;exit?:number;gross?:number}[]}
 
-export function Radar() {
-  const {data:d,error} = usePoll<RadarData>('/api/radar', 60)
+export function Radar({background=false, standalone=false}:{background?:boolean;standalone?:boolean}) {
+
   const [notify, setNotify] = useState(() => {
     try { return 'Notification' in window && Notification.permission === 'granted' && localStorage.getItem('radar.notify') === '1' }
     catch { return false }
   })
+  const {data:d,error} = usePoll<RadarData>(background && !notify ? null : "/api/radar", 60)
   const [problem,setProblem] = useState('')
   async function toggle() {
     try {
@@ -31,8 +32,9 @@ export function Radar() {
       localStorage.setItem('radar.sent', d.date)
     } catch { setProblem('브라우저 알림 전송 실패') }
   }, [d, error, notify])
+  if (background) return problem ? <p role="alert">{problem}</p> : null
   return <section className="card">
-    <div className="head"><div><h2>급등 관찰</h2><span className="sub">실험 · 모의 기록</span></div>
+    <div className="head"><div>{!standalone && <h2>급등 관찰</h2>}<span className="sub">실험 · 모의 기록</span></div>
       <button className="lk" aria-pressed={notify} onClick={toggle}>화면 알림 {notify ? '끄기' : '켜기'}</button></div>
     {problem && <p role="alert">{problem}</p>}
     {error ? <p role="alert">관찰 목록 갱신 실패</p> : !d ? '조회 중…' : !d.ready ? <p className="note">스캔 기록 없음</p> : <>
@@ -48,7 +50,7 @@ export function Radar() {
     </>}
     <details><summary>선정 기준과 한계</summary>
       <p className="note">거래대금 20일 평균의 1.5배 이상, 당일 상승률 5% 미만, 20일 가격 범위 상위 20%, 평균 변동폭(ATR) 8% 이하, 최근 20일 희석 공시 표시 제외. 20일 시장 대비 초과수익 양수 중 상위 5개. 급등 확률은 검증되지 않았습니다.</p>
-      <p className="note">다음 시가가 전일 종가 ±3% 이내면 모의 진입, 5거래일째 종가 청산 가정. 체결 가능성·세금·수수료 미반영. 알림은 내 자산 화면이 활성화된 동안에만 확인합니다.</p>
+      <p className="note">다음 시가가 전일 종가 ±3% 이내면 모의 진입, 5거래일째 종가 청산 가정. 체결 가능성·세금·수수료 미반영. 알림은 홈, 종합 현황, 급등 관찰 화면에서만 확인합니다.</p>
     </details>
   </section>
 }

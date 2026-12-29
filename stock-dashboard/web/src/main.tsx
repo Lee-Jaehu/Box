@@ -10,6 +10,11 @@ import { ScorecardPage } from './Scorecard'
 import { SignalsPage } from './Signals'
 import { PERIODS, Stock } from './Stock'
 import './style.css'
+import './mobile.css'
+import { Dock, Pocket, More, FindStock } from './Mobile'
+import { Radar } from './Radar'
+const narrow = matchMedia('(max-width: 760px)')
+const extra = { radar:'급등 관찰', more:'더보기', overview:'종합 현황' }
 import { DICT, VoiceContext, type Voice } from './terms'
 import { Tooltip } from './ui'
 
@@ -33,6 +38,12 @@ function useSaved<T extends string | number>(key: string, first: T, allowed: rea
 }
 
 function App() {
+  const [mobile,setMobile] = useState(narrow.matches)
+  useEffect(()=>{
+    const resize=()=>setMobile(narrow.matches)
+    narrow.addEventListener('change',resize)
+    return ()=>narrow.removeEventListener('change',resize)
+  },[])
   const [route, setRoute] = useState(read)
   const [voice, setVoice] = useSaved<Voice>('voice', 'plain', ['talk', 'plain'])
   const [days, setDays] = useSaved<number>('days', 60, PERIODS.map(p => p[0]))
@@ -44,47 +55,50 @@ function App() {
     addEventListener('hashchange', change)
     return () => removeEventListener('hashchange', change)
   }, [])
-  const page = MENU.some(m => m[0] === route.page) ? route.page : ''
-  const title = MENU.find(m => m[0] === page)![1]
+  const page = MENU.some(m => m[0] === route.page) || Object.hasOwn(extra,route.page) ? route.page : ''
+  const title = MENU.find(m => m[0] === page)?.[1] ?? extra[page as keyof typeof extra]
   useEffect(() => {
     document.title = `${title} | 내 주식 대시보드`
     if (location.hash) document.querySelector<HTMLElement>('main')?.focus({ preventScroll: true })
   }, [title])
 
   const state = usePoll<State>('/api/state', 5)
-  const summary = usePoll<Summary>(page === '' ? '/api/summary' : null, 10)
+  const summary = usePoll<Summary>(page === '' || page === 'overview' ? '/api/summary' : null, 10)
   const positions = usePoll<Positions>(page === 'holdings' ? '/api/positions' : null, 10)
   const model = usePoll<Model>(page === 'model' ? '/api/model' : null, 60)
   const [version, setVersion] = useState<string | null>(null)
   const card = usePoll<Scorecard>(page === 'scorecard' ? `/api/scorecard${version ? `?version=${encodeURIComponent(version)}` : ''}` : null, 60)
-  const s = state.data, main = { '': summary, holdings: positions, model, scorecard: card }[page as string] ?? null
+  const s = state.data, main = { '': summary, overview: summary, holdings: positions, model, scorecard: card }[page as string] ?? null
   const error = state.error ?? main?.error
 
   return <VoiceContext value={voice}>
     {s?.demo && <div className="banner">데모 · 모의 시세 및 잔고</div>}
     <a className="skip" href="#content" onClick={e => { e.preventDefault(); document.getElementById("content")?.focus() }}>본문 바로가기</a>
-    <div className="app">
+    <div className={mobile?'app phone':'app'}>
+      {mobile ? <Dock page={page}/> :
       <nav aria-label="주 메뉴">
         <a className="brand" href="#/">내 주식</a>
         <div className="menu">{MENU.map(([to, name]) => <a key={name} href={`#/${to}`} aria-current={to === page ? 'page' : undefined}>{name}{to === '' && !!s?.todo.length && <span className="badge" aria-label={`확인할 것 ${s.todo.length}건`}>{s.todo.length}</span>}</a>)}</div>
         <button className="gloss" onClick={() => dict.current!.showModal()}>용어 사전</button>
-      </nav>
+      </nav>}
       <main id="content" tabIndex={-1}>
         <header>
-          <div className="ttl"><h1>{title}</h1><span className="bar" />{s && <span className="sub">{md(s.now)} {hm(s.now)}, {s.market}</span>}</div>
-          {s && <Status s={s} error={state.error} />}
+          <div className="ttl">{mobile && page==='' && <img width="32" height="32" src="/mark.svg" alt=""/>}<h1>{title}</h1><span className="bar" />{s && <span className="sub">{md(s.now)} {hm(s.now)}, {s.market}</span>}</div>
+          {s && (!mobile || page==='' || s.stale || s.diff!==null && s.diff!==0 || error || !s.account_at) && <Status s={s} error={state.error} />}
         </header>
-          {page === 'stock' && <div className="period"><b id="p">차트 기간</b><div className="seg" role="group" aria-labelledby="p">
+          {page === 'stock' && (!mobile || route.arg || route.us) && <div className="period"><b id="p">차트 기간</b><div className="seg" role="group" aria-labelledby="p">
             {PERIODS.map(([n, name]) => <button key={n} aria-pressed={days === n} onClick={() => setDays(n)}>{name}</button>)}</div></div>}
 
         {error && <p className="warnbar" role="alert">{error}{(main?.data ?? s) ? '. 아래는 마지막으로 받은 자료예요.' : ''}</p>}
-        {s && page === '' && summary.data && <Home data={summary.data} state={s} />}
+        {page==='more' && <More open={()=>dict.current!.showModal()}/>}
+        {page==='radar' && <Radar standalone/>}
+        {s && (page === '' || page==='overview') && summary.data && (mobile && page==='' ? <><Pocket data={summary.data} state={s}/><Radar background/></> : <Home data={summary.data} state={s} />)}
         {s && page === 'holdings' && positions.data && <Holdings data={positions.data} state={s} />}
         {page === 'model' && model.data && <ModelPage data={model.data} />}
         {page === 'factors' && <FactorsPage id={route.hypo} />}
         {s && page === 'signals' && <SignalsPage state={s} />}
         {page === 'scorecard' && card.data && <ScorecardPage data={card.data} pick={setVersion} />}
-        {s && page === 'stock' && <Stock symbol={route.arg} us={route.us} days={days} state={s} />}
+        {s && page === 'stock' && (mobile && !route.arg && !route.us ? <FindStock/> : <Stock symbol={route.arg} us={route.us} days={days} state={s} />)}
         {!error && (!s || (main && !main.data)) && <p className="empty">불러오는 중…</p>}
       </main>
     </div>
