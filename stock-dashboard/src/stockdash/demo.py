@@ -691,8 +691,35 @@ def _lab(conn) -> None:
                            ("전체", {"rounds": 80, "step": 6, "horizons": [1, 5, 20]})):
             run = store.register(conn, config.clean(config.preset(name).body() | small | more))
             runner.execute(conn, run, Path(folder), source)
+    _lab_note(conn, run)
     waiting = store.register(conn, config.clean(config.preset("변수 제거").body() | small | {"rounds": 100}))
     conn.execute("UPDATE sim_run SET status = 'RUNNING', started_at = now(), step = '변수 제거 C04', done = 17, total = 42 WHERE id = %s", (waiting,))
+
+
+def _lab_note(conn, run: int) -> None:
+    """AI 분석의 예시. 비교와 판정은 진짜 코드의 것이고, 글만 AI 대신 여기서 지었다."""
+    from .simulation import explain, store
+    x = explain.Case(conn, run)
+    x.call("compare", {"conditions": [{"field": "atr_pct", "side": "높음"}, {"field": "시장 상황", "side": "금리 하락기"}]})
+    row = x.board.rows
+    best = lambda q: sorted((r for r in row if x.about(q, r) and r["p"] is not None), key=lambda r: (-(r["b"] > 0), r["p"]))[:2]
+    text = {"info": "하루 변동폭과 변동성이 높은 종목에서 급락 비율이 더 높음. 많이 움직이는 종목의 성격일 가능성", "industry": "급락 비율이 평균보다 높은 업종이 있으나 여러 업종을 함께 비교한 우연을 배제하지 못함",
+            "filing": "예측 뒤의 공시와 급락이 겹친 사례가 적어 판단 근거 부족", "foreign": "외국인이 많이 산 종목에서 급락이 더 잦다는 근거 없음. 오히려 적게 산 쪽에서 비율이 높음",
+            "market": "시장 상황에 따른 급락 비율의 차이는 우연과 구분되지 않음", "new": "지금의 정보로는 급락을 충분히 가르지 못함. 변동성이 비슷한 종목끼리 가를 정보 필요"}
+    ideas = [r for r in sorted(row, key=lambda r: r["p"] if r["p"] is not None else 1) if r["p"] is not None and r["b"] > 0 and not r["after"] and r["grade"] != "근거 없음"][:3]
+    why = (("하루에도 크게 오르내리는 종목은 며칠 사이의 낙폭도 커지기 쉬움", "급락뿐 아니라 급등도 잦은 종목의 성격일 수 있음"), ("최근의 불안정한 거래가 예측 기간에도 이어질 가능성", "앞의 가설과 사실상 같은 종목을 가리킬 수 있음"),
+           ("매수 주체가 줄어든 종목은 매물을 받아 줄 자금이 부족할 가능성", "주가가 먼저 내려 외국인이 뒤따라 판 결과일 수 있음"))
+    out = explain.Reply(summary="급락은 많이 움직이는 종목에 몰렸고, 업종·수급·시장 상황으로는 뚜렷하게 갈리지 않음",
+                        answers=[explain.Reason(question=q, text=t, nos=[r["no"] for r in best(q)]) for q, t in text.items()],
+                        needs=[explain.Need(name="투자경고·투자위험 지정 이력", why="지정 뒤의 급락을 미리 구분할 수 있는 정보"), explain.Need(name="장중 체결 강도", why="종가 기준 정보만으로는 매도 집중을 확인할 수 없음")],
+                        ideas=[explain.Guess(no=r["no"], why=a, other=b) for r, (a, b) in zip(ideas, why, strict=False)])
+    if bad := x.check(out):                            # 예시의 글도 진짜와 같은 검사를 지난다
+        raise RuntimeError(bad[0])
+    who = conn.execute("INSERT INTO agent_run (kind, tier, prompt_version, reserved_usd, cost_usd, ended_at, status, detail) "
+                       "VALUES ('실험', '분석', '예시', 0.01, 0, now(), '끝', %s) RETURNING id", (Jsonb({"sim": run}),)).fetchone()["id"]
+    explain.keep(conn, run, who, x, out)
+    if first := conn.execute("SELECT id FROM sim_idea WHERE run_id = %s ORDER BY id LIMIT 1", (run,)).fetchone():
+        store.decide(conn, first["id"], "채택")
 
 
 def check(conn) -> None:

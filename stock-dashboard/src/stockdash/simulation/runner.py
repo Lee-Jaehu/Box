@@ -16,6 +16,7 @@ from ..model import panel
 from ..model.rules import MarketRules
 from ..screen.exam import Cube
 from ..surge import cases
+from . import cases as failed
 from . import dataset, evaluation, execution, failures, leakage, montecarlo, portfolio, store, surge, universe
 from .config import LEARNED, Plan
 from .execution import Prices
@@ -60,7 +61,8 @@ def compute(c: Cube, macro: dict[str, np.ndarray], plan: Plan, prices: Callable[
     tier, group = w.tier[k.at], w.group[k.at]
     sample = np.ones(len(k.at), dtype=bool) if plan.pick == "all" else universe.sample(k.t, tier, group, plan.stocks, np.random.default_rng([plan.seed, 0]))
     m, near = evaluation.main_model(plan.models), min(plan.horizons, key=lambda h: (abs(h - STEP_H), h))
-    phases = {name: v & np.isin(np.arange(c.T), timing.points) for name, v in dataset.phases(c, macro).items()}
+    every = dataset.phases(c, macro)
+    phases = {name: v & np.isin(np.arange(c.T), timing.points) for name, v in every.items()}
     cells = evaluation.models(k, up, sample, before)
     parts = {"checks": checks, "models": cells, "time": {"h": near, **evaluation.by_time(k, up, sample, near)},
              "calibration": {str(h): evaluation.calibration(k, up[h], sample, m, h) for h in plan.horizons},
@@ -98,6 +100,7 @@ def compute(c: Cube, macro: dict[str, np.ndarray], plan: Plan, prices: Callable[
     for h in plan.horizons:
         arrays[f"prob:{h}"] = np.stack([up[h].prob[x] for x in plan.models]).astype(np.float32)
         arrays[f"ret:{h}"] = w.ret[h][k.at]
+    arrays |= failed.table(k, up[near], sample, m, near, every)
     return parts, arrays, summary(c, plan, k, cells, sample, checks, sorted({b for p in pred.values() for b in p.miss}))
 
 
@@ -174,6 +177,8 @@ def execute(conn, run_id: int, state_dir: Path, load: Callable | None = None) ->
     try:
         c, macro, prices = (load or _load)(conn)
         after = None
+        if r["kind"] == "RETEST":
+            after = int(np.searchsorted(c.info["days"], r["claim"]["known_to"], side="right")) - 1
         if r["kind"] == "CONFIRM":
             seen = conn.execute("SELECT seen_to FROM sim_run WHERE id = %s", (r["base_id"],)).fetchone()["seen_to"]
             after = int(np.searchsorted(c.info["days"], str(seen), side="right")) - 1
@@ -181,7 +186,12 @@ def execute(conn, run_id: int, state_dir: Path, load: Callable | None = None) ->
         parts, arrays, got = compute(c, macro, plan, prices, before=r["before"], after=after, folder=folder, tell=tell)
         if r["kind"] == "CONFIRM":
             got["confirm"] = verdict(r["claim"], parts["models"])
-        store.save(conn, run_id, parts, arrays, got, c.info["days"][-1], (got["first"], c.info["days"][-1]))
+        ideas = failed.retest(arrays, r["claim"]["h"], r["claim"]["ideas"]) if r["kind"] == "RETEST" else []
+        if ideas:
+            got["retest"] = ideas
+        with conn.transaction():
+            store.save(conn, run_id, parts, arrays, got, c.info["days"][-1], (got["first"], c.info["days"][-1]))
+            store.judged(conn, run_id, ideas)
     except Canceled:
         _close(conn, run_id, "CANCELED", "요청으로 중단")
         return False
@@ -226,17 +236,17 @@ def waiting(conn) -> int | None:
 
 def drain(c: Collector, load: Callable | None = None) -> int:
     """쌓인 요청과 실험을 모두 끝낸다."""
+    from . import explain
     n = 0
     while True:
-        store.handle(c.conn)
+        store.handle(c.conn, lambda run: explain.after(c, run))
         if (run := waiting(c.conn)) is None:
             return n
         log.info("시뮬레이션 %s번 시작", run)
         ok = execute(c.conn, run, c.settings.state_dir, load)
         log.info("시뮬레이션 %s번 %s", run, "완료" if ok else "중단")
-        if ok and c.settings.llm_model:
-            from . import explain
-            explain.after(c, run)
+        if ok and c.settings.llm_model and c.conn.execute("SELECT kind FROM sim_run WHERE id = %s", (run,)).fetchone()["kind"] == "RESEARCH" and (no := explain.after(c, run)):
+            log.info("AI 분석 안 함: %s", no)
         n += 1
 
 

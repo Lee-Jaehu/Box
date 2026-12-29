@@ -25,11 +25,18 @@ def main(c: Collector, args) -> bool:
     if step == "explain":
         if not c.settings.llm_model:
             raise ValueError("LLM_MODEL을 정해야 합니다")
-        if conn.execute("SELECT 1 FROM sim_run WHERE id = %s AND status = 'DONE'", (n,)).fetchone() is None:
-            raise ValueError("끝난 실험이 아닙니다")
-        return explain.after(c, n) and show_note(conn, n)
-    store.ask(conn, "CANCEL" if step == "cancel" else "CONFIRM", {"run": n})
-    return go(c, wait=step == "confirm")
+        if no := explain.after(c, n):
+            print(f"✗ {no}")
+            return False
+        return show_note(conn, n)
+    if step in ("adopt", "reject"):
+        x = conn.execute("SELECT run_id FROM sim_idea WHERE id = %s", (n,)).fetchone()
+        if x is None:
+            raise ValueError("없는 가설입니다. `stockdash sim show 실험번호`에서 가설 번호를 볼 수 있습니다")
+        store.ask(conn, "IDEA", {"run": x["run_id"], "idea": n, "to": "채택" if step == "adopt" else "기각"})
+        return go(c, wait=False)
+    store.ask(conn, step.upper(), {"run": n})
+    return go(c, wait=step != "cancel")
 
 
 def parse(pairs: list[str]) -> dict:
@@ -141,6 +148,10 @@ def show(conn, n: int) -> bool:
         print(f"\n손실로 끝난 예측 {f['lost']:,}/{f['picks']:,}건: " + ", ".join(f"{x['name']} {pct(x['share'], 0)}" for x in f["causes"]))
         for x in f["ideas"]:
             print(f"  {x}")
+    for x in s.get("retest", []):
+        print(f"  가설 {x['id']}번 {x['status']}: {x['result']['why']}. {crashed(x['result'])}")
+    if s.get("retest"):
+        return True
     if s.get("confirm"):
         print(f"\n확인 결과: {'확인' if s['confirm']['ok'] else '확인 실패'}. {s['confirm']['why']}")
     elif s["claim"]:
@@ -152,14 +163,24 @@ def show(conn, n: int) -> bool:
 
 
 def show_note(conn, n: int) -> bool:
-    x = conn.execute("SELECT body FROM sim_note WHERE run_id = %s ORDER BY at DESC LIMIT 1", (n,)).fetchone()
+    x = store.note(conn, n)
     if x is None:
         return False
-    print("\nAI가 읽은 실패 사례")
-    for f in x["body"]["findings"]:
-        print(f"  {f['title']}: {f['text']}")
-    for m in x["body"]["missing"]:
-        print(f"  필요한 자료: {m}")
-    if x["body"]["proposals"]:
-        print(f"  제안한 가설 {len(x['body']['proposals'])}개: `stockdash factors list`에서 정하세요")
+    b = x["body"]
+    print(f"\nAI 분석: 급락 {b['total']['crashed']:,}/{b['total']['picked']:,}건, 비교 {b['tested']}가지 (AI가 더한 것 {b['asked']})\n  {b['summary']}")
+    for a in b["answers"]:
+        print(f"  {a['name']} [{a['grade']}] {a['text']}")
+    for m in b["needs"]:
+        print(f"  필요한 자료: {m['name']}. {m['why']}")
+    ideas = conn.execute("SELECT * FROM sim_idea WHERE run_id = %s ORDER BY id", (n,)).fetchall()
+    for i in ideas:
+        print(f"  가설 {i['id']}번 [{i['status']}] {i['label']}: {crashed(i['result'] or i['found'])}. {i['why']}")
+    if any(i["status"] == "제안" for i in ideas):
+        print("  채택은 `stockdash sim adopt 가설번호`, 기각은 `stockdash sim reject 가설번호`")
+    if s := store.retest_state(conn, n):
+        print(f"  재시험: 새 거래일 {s['fresh']}/{s['need']}일" + (f". `stockdash sim retest {n}`" if s["fresh"] >= s["need"] and not s["run"] else ""))
     return True
+
+
+def crashed(x: dict) -> str:
+    return f"급락 비율 {x['rate']:.1%} (나머지 {x['rest']:.1%})" if x["rate"] is not None else "비율을 낼 만큼 모이지 않음"

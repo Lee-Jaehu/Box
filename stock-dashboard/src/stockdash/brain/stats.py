@@ -26,8 +26,12 @@ class Est:
 NONE = Est(np.nan, np.nan, 0, 1.0)
 
 
+def block_days(h: int = 0) -> int:
+    return max(BLOCK, 2 * h)
+
+
 def block_of(t: np.ndarray, h: int = 0) -> np.ndarray:
-    return np.asarray(t) // max(BLOCK, 2 * h)
+    return np.asarray(t) // block_days(h)
 
 
 def _est(b: float, u: np.ndarray, g: np.ndarray, sxx: float, n: int) -> Est:

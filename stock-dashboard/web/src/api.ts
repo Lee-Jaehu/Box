@@ -212,14 +212,15 @@ export type SimPlan = { name: string; market: 'ALL' | 'KOSPI' | 'KOSDAQ'; pick: 
   resamples: number; paths: number; train_years: number; retrain: number; thin: number; capital: number; slip: number; seed: number }
 export type SimClaim = { model: string; h: number; ic: number; t: number; gain: number; q: number }
 export type SimSummary = { points: number; wanted: number; first: string; last: string; trained: number; rows: number; predictions: number; per_day: number; symbols: number; gone: number; inputs: number; missing: number[]; main: string
-  candidates: number; tested: number; claim: SimClaim | null; confirm?: { ok: boolean; why: string; p?: number; ic?: number; gain?: number; points?: number } }
+  candidates: number; tested: number; claim: SimClaim | null; confirm?: { ok: boolean; why: string; p?: number; ic?: number; gain?: number; points?: number }; retest?: { id: number; status: SimIdea['status']; result: SimCrash & { why: string } }[] }
 export type SimStatus = 'WAIT' | 'RUNNING' | 'DONE' | 'FAILED' | 'CANCELED'
-export type SimRun = { id: number; kind: 'RESEARCH' | 'CONFIRM'; base_id: number | null; name: string; status: SimStatus; asked_at: string; started_at: string | null; finished_at: string | null; step: string | null; done: number; total: number; cancel: boolean
+export type SimRun = { id: number; kind: 'RESEARCH' | 'CONFIRM' | 'RETEST'; base_id: number | null; name: string; status: SimStatus; asked_at: string; started_at: string | null; finished_at: string | null; step: string | null; done: number; total: number; cancel: boolean
   error: string | null; as_of: string | null; seen_from: string | null; seen_to: string | null; summary: SimSummary | null }
 export type SimPage = { refuse: string | null; refuse_surge: string | null; on: boolean; data: { T: number; from: string; to: string; markets: { [id: string]: { first: number; per_day: number } } } | null
   options: { markets: { [id: string]: string }; picks: { [id: string]: string }; horizons: number[]; limits: { [id: string]: [number, number] }; names: { [id: string]: string }; models: { id: string; name: string; ok: boolean }[] }
   presets: { [name: string]: SimPlan }; runs: (SimRun & { fresh: number | null; need: number | null })[]
-  asks: { id: number; kind: 'START' | 'CONFIRM' | 'CANCEL'; name: string | null; run: number | null; at: string; done_at: string | null; ok: boolean | null; result: string | null }[] }
+  asks: SimAsk[] }
+export type SimAsk = { id: number; kind: 'START' | 'CONFIRM' | 'CANCEL' | 'EXPLAIN' | 'IDEA' | 'RETEST'; name: string | null; run: number | null; idea: number | null; at: string; done_at: string | null; ok: boolean | null; result: string | null }
 export type SimCheck = { plan: SimPlan; points: number; wanted: number; first: string; last: string; per_day: number; results: number; blocks: number; fits: number; seen_to: string; notes: string[]; refuse: string | null }
 type Num = number | null
 export type SimCell = { model: string; h: number; points: number; n: number; ic: Num; t: Num; top: Num; base: Num; gain: Num; net: Num; name?: string; how?: string }
@@ -240,7 +241,13 @@ export type SimParts = { checks: { name: string; ok: boolean; detail: string }[]
   surge?: SimSurge[]; steps?: { code: string; name: string; inputs: number; ic: Num; top: Num; gain: Num; against: string | null; empty: boolean; diff: Num; q?: Num }[]
   trades?: { model: string; h: number; capital: number; rows: SimTrade[]; days: string[]; kospi: number[]; kospi_ret: Num; kospi_mdd: Num }
   montecarlo?: { strategy: string; paths: number; days: number; edges: number[]; scenes: SimScene[] } }
-export type SimDetail = SimRun & { plan: SimPlan; claim: SimClaim | null; before: number; parts: SimParts; note: { at: string; body: { findings: { title: string; text: string }[]; missing: string[]; proposals: string[] } } | null
+export type SimCrash = { n: number; rate: Num; rest: Num; p: Num }
+export type SimNote = { model: string; h: number; limit: number; total: { picked: number; crashed: number; crashed_percent: number; points: number }; tested: number; asked: number; summary: string
+  answers: { id: string; name: string; grade: string; text: string; nos: number[] }[]; rows: { no: number; label: string; n: number; rate: Num; rest: Num; q: Num; grade: string; later: boolean }[]; needs: { name: string; why: string }[] }
+export type SimIdea = { id: number; label: string; why: string; other: string; found: SimCrash & { q: Num; grade: string }; status: '제안' | '채택' | '기각' | '확인' | '확인 실패' | '판정 불가'; at: string; known_to: string | null; retest_id: number | null
+  result: (SimCrash & { why: string }) | null }
+export type SimDetail = SimRun & { plan: SimPlan; claim: SimClaim | { ideas: { id: number; label: string }[]; known_to: string; h: number } | null; before: number; parts: SimParts; note: { at: string; body: SimNote } | null; no_ai: string | null; on: boolean; ideas: SimIdea[]; asks: SimAsk[]
+  retest: { ideas: number; known_to: string; h: number; fresh: number; need: number; run: { id: number; status: SimStatus } | null } | null
   confirm: { id: number; status: SimStatus; summary: SimSummary | null } | null; model_names: { [id: string]: string }; strategies: { [code: string]: string }; levels: { [id: string]: string }; kept: boolean }
 export type SimSymbol = { symbol: string; name: string; model: string; days: string[]; rows: { [h: string]: [Num, Num][] } }
 

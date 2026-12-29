@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { get, usePoll, type SimCell, type SimCheck, type SimDetail, type SimPage, type SimPlan, type SimSymbol } from './api'
+import { get, usePoll, type SimAsk, type SimCell, type SimCheck, type SimClaim, type SimCrash, type SimDetail, type SimPage, type SimPlan, type SimSymbol } from './api'
 import { LineChart, ME, REF } from './charts'
 import { eok, hm, md, pct, pp, tone, won } from './format'
 import { ic } from './Model'
@@ -11,6 +11,7 @@ const p1 = (v: number | null | undefined) => v == null ? '−' : `${(v * 100).to
 const some = (v: number | null | undefined, show: (v: number) => string) => v == null ? '−' : show(v)
 const Change = ({ v, digits = 1, show = pct }: { v: number | null | undefined; digits?: number; show?: (v: number, digits: number) => string }) => v == null ? <>−</> : <span className={tone(v)}>{show(v, digits)}</span>
 const STATUS = { WAIT: '대기', RUNNING: '실행 중', DONE: '완료', FAILED: '실패', CANCELED: '취소' } as const
+const ASK = { START: '실행', CONFIRM: '확인', CANCEL: '중단', EXPLAIN: 'AI 분석', IDEA: '가설 결정', RETEST: '가설 재시험' } as const
 const TABS = [['', '전체 성과'], ['models', '모델별'], ['phases', '시장 상황별'], ['groups', '산업별'], ['symbols', '종목별'], ['surge', '급등 탐지'], ['trades', '매매 전략별'], ['failures', '실패 사례'], ['inputs', '변수 기여도']] as const
 const IC = '같은 날 종목들의 예측 순위와 실제 수익률 순위가 닮은 정도. 0이면 무작위, 0.03 이상이면 쓸 만한 편'
 const TOP = '날마다 예측 상위 10% 종목 가운데 비용을 빼고도 이익이 난 비율'
@@ -40,12 +41,12 @@ function Runs({ d, reload }: { d: SimPage; reload: () => void }) {
     <Card title="실험 이력" sub={`연구 실험 ${d.runs.filter(r => r.kind === 'RESEARCH' && r.status === 'DONE').length}개 완료`} right={<a className="lk main link" href="#/lab/new">새 실험</a>} className={now ? '' : 'bare'}>
       {!d.on && (asks.some(a => !a.done_at) || d.runs.some(r => r.status === 'WAIT')) && <p className="warnbar"><b>실험 프로그램 꺼짐</b> 요청은 저장됨 · <code>stockdash sim</code> 실행 시 시작</p>}
       {failed && <p className="warnbar" role="alert">{failed}</p>}
-      {asks.map(a => <p key={a.id} className={a.done_at ? 'warnbar' : 'note'}>{a.done_at ? <><b>요청 거절</b> {a.result}</> : `요청 접수 · ${a.name ?? `${a.run}번 실험 ${a.kind === 'CANCEL' ? '중단' : '확인'}`}`}</p>)}
+      {asks.map(a => <p key={a.id} className={a.done_at ? 'warnbar' : 'note'}>{a.done_at ? <><b>요청 거절</b> {a.result}</> : `요청 접수 · ${a.name ?? `${a.run}번 실험 ${ASK[a.kind]}`}`}</p>)}
       {d.runs.length > 0 ? <div className="scroll"><table className="list"><thead><tr><th>실험</th><th className="w1">요청일</th><th>예측 시점</th><th className="w1">예측 결과</th><th data-tip={Q}>신호 후보</th><th className="w1" data-tip="신호 후보를 이 실험이 보지 못한 새 자료로 한 번 확인">새 자료 확인</th><th>상태</th></tr></thead>
-        <tbody>{d.runs.map(r => { const s = r.summary, done = d.runs.find(x => x.base_id === r.id && x.status !== 'FAILED' && x.status !== 'CANCELED'); return <tr key={r.id}>
+        <tbody>{d.runs.map(r => { const s = r.summary, done = d.runs.find(x => x.base_id === r.id && x.kind === 'CONFIRM' && x.status !== 'FAILED' && x.status !== 'CANCELED'); return <tr key={r.id}>
           <th>{s ? <a href={`#/lab/${r.id}`}>{r.name}</a> : r.name} <small>{r.id}번</small></th><td className="w1">{md(r.asked_at)} {hm(r.asked_at)}</td><td>{s ? `${s.points}회` : '−'}</td><td className="w1">{s ? `${won(s.predictions)}건` : '−'}</td>
-          <td>{!s ? '−' : r.kind === 'CONFIRM' ? <span className="faint">−</span> : s.claim ? <span data-tip={`가장 뚜렷한 것: ${name(s.claim.model)}, ${s.claim.h}거래일`} tabIndex={0}>{s.candidates}/{s.tested}</span> : `0/${s.tested}`}</td>
-          <td className="w1">{r.kind === 'CONFIRM' ? (s?.confirm ? <Result ok={s.confirm.ok} words={['확인', '확인 실패', '']} /> : '−') : done ? <span className="faint">{done.id}번 실험</span> : r.fresh !== null && r.need !== null ? r.fresh >= r.need ? <button className="lk mini" onClick={() => void ask('CONFIRM', r.id)}>새 자료로 확인</button> : <span className="faint">{r.fresh}/{r.need}거래일</span> : '−'}</td>
+          <td>{!s ? '−' : r.kind !== 'RESEARCH' ? <span className="faint">−</span> : s.claim ? <span data-tip={`가장 뚜렷한 것: ${name(s.claim.model)}, ${s.claim.h}거래일`} tabIndex={0}>{s.candidates}/{s.tested}</span> : `0/${s.tested}`}</td>
+          <td className="w1">{r.kind === 'CONFIRM' ? (s?.confirm ? <Result ok={s.confirm.ok} words={['확인', '확인 실패', '']} /> : '−') : r.kind === 'RETEST' ? (s?.retest ? `가설 ${s.retest.filter(x => x.status === '확인').length}/${s.retest.length} 확인` : '−') : done ? <span className="faint">{done.id}번 실험</span> : r.fresh !== null && r.need !== null ? r.fresh >= r.need ? <button className="lk mini" onClick={() => void ask('CONFIRM', r.id)}>새 자료로 확인</button> : <span className="faint">{r.fresh}/{r.need}거래일</span> : '−'}</td>
           <td>{r.status === 'WAIT' ? <>{STATUS.WAIT}<button className="lk mini" onClick={() => void ask('CANCEL', r.id)}>취소</button></> : <span className={r.status === 'DONE' ? '' : 'faint'} data-tip={r.error ?? undefined} tabIndex={r.error ? 0 : undefined}>{STATUS[r.status]}</span>}</td></tr> })}</tbody></table></div>
         : <p className="empty">완료한 실험 없음</p>}
     </Card>
@@ -104,7 +105,8 @@ function Setup({ d, reload }: { d: SimPage; reload: () => void }) {
 }
 
 function Report({ id, view }: { id: number; view: string }) {
-  const got = usePoll<SimDetail>(`/api/sim/runs/${id}`, 600), d = got.data
+  const [busy, setBusy] = useState(false), got = usePoll<SimDetail>(`/api/sim/runs/${id}`, busy ? 5 : 600), d = got.data, moving = !!d?.asks.some(a => !a.done_at)
+  if (moving !== busy) setBusy(moving)
   if (!d) return <Wait got={got} what="실험 결과" />
   if (!d.summary) return <Card title={d.name} sub={STATUS[d.status]} right={<a className="more" href="#/lab">실험 이력</a>} className="bare"><p className="empty">{d.error ?? '완료 후 결과 표시'}</p></Card>
   const p = d.parts, tabs = TABS.filter(([k]) => (k !== 'surge' || p.surge) && (k !== 'trades' || p.trades)), at = tabs.some(t => t[0] === view) ? view : ''
@@ -113,7 +115,7 @@ function Report({ id, view }: { id: number; view: string }) {
     <Tabs id={id} tabs={tabs} at={at} /></div>
     {at === '' ? <Overall d={d} /> : at === 'models' ? <Models d={d} /> : at === 'phases' ? <Sliced key="p" d={d} rows={p.phases} what="시장 상황" first />
       : at === 'groups' ? <><Sliced key="g" d={d} rows={p.groups} what="업종" first /><Sliced key="t" d={d} rows={p.tiers} what="기업 규모" /></> : at === 'symbols' ? <Symbols d={d} /> : at === 'surge' ? <Surges d={d} /> : at === 'trades' ? <Trades d={d} />
-      : at === 'failures' ? <Failures d={d} /> : <Inputs d={d} />}
+      : at === 'failures' ? <Failures d={d} reload={got.retry} /> : <Inputs d={d} />}
   </>
 }
 
@@ -132,7 +134,7 @@ function Overall({ d }: { d: SimDetail }) {
     <section className="card bare"><div className="kpi">
       <Kpi label="예측 시점" value={`${s.points}회`}>{s.points < s.wanted ? `요청 ${s.wanted}회 중 자료로 가능한 횟수` : `모델 ${s.trained}회 재학습`}</Kpi>
       <Kpi label="예측 결과" value={`${won(s.predictions)}건`}>{won(s.symbols)}종목{s.gone > 0 && ` · 지금 거래되지 않는 ${s.gone}종목 포함`}</Kpi>
-      <Kpi label="신호 후보" value={d.kind === 'CONFIRM' ? '−' : `${s.candidates}/${s.tested}`}>모델 × 예측 기간 조합</Kpi>
+      <Kpi label="신호 후보" value={d.kind !== 'RESEARCH' ? '−' : `${s.candidates}/${s.tested}`}>모델 × 예측 기간 조합</Kpi>
       <Kpi label="앞서 한 실험" value={`${d.before - 1}회`}>많을수록 판정 기준 강화</Kpi>
     </div></section>
     <Claim d={d} />
@@ -154,8 +156,10 @@ function Overall({ d }: { d: SimDetail }) {
 
 /** 이 결과로 어디까지 말할 수 있는지 */
 function Claim({ d }: { d: SimDetail }) {
-  const s = d.summary!, c = d.kind === 'CONFIRM' ? d.claim : s.claim, say = c && `${d.model_names[c.model]} ${c.h}거래일 예측`
+  const s = d.summary!, c = d.kind === 'CONFIRM' ? d.claim as SimClaim : s.claim, say = c && `${d.model_names[c.model]} ${c.h}거래일 예측`
   if (d.kind === 'CONFIRM') return <div className="strip"><Result ok={s.confirm!.ok} words={['확인', '확인 실패', '']} /><span>{say} · {s.confirm!.why}</span><a className="more" href={`#/lab/${d.base_id}`}>앞의 실험</a></div>
+  if (d.kind === 'RETEST') { const names = Object.fromEntries((d.claim as { ideas: { id: number; label: string }[] }).ideas.map(x => [x.id, x.label])); return <Card title="가설 재시험" sub="새 자료의 급락 비율" right={<a className="more" href={`#/lab/${d.base_id}/failures`}>앞의 실험</a>}>
+    <table className="cond text"><tbody>{(s.retest ?? []).map(x => <tr key={x.id}><th>{names[x.id]}</th><td>{x.result.rate === null ? x.result.why : `${p1(x.result.rate)}, 그 외 ${p1(x.result.rest)}`}</td><td><Result ok={x.status === '판정 불가' ? null : x.status === '확인'} words={['확인', '확인 실패', '판정 불가']} /></td></tr>)}</tbody></table></Card> }
   if (!c) return <div className="strip"><b>신호 후보 없음</b><span>이 설정에서는 무작위보다 낫다고 말할 근거 부족</span></div>
   return <div className="strip"><b>{say}</b><span>가장 뚜렷한 신호 후보 · {full(d.seen_to!)}까지는 이미 본 기간이라 새 자료로 확인 필요</span>
     {d.confirm?.summary?.confirm ? <a className="more" href={`#/lab/${d.confirm.id}`}>{d.confirm.summary.confirm.ok ? '확인 완료' : '확인 실패'}</a> : <span className="faint">미확인</span>}</div>
@@ -256,8 +260,8 @@ function Trades({ d }: { d: SimDetail }) {
   </>
 }
 
-function Failures({ d }: { d: SimDetail }) {
-  const f = d.parts.failures, n = d.note?.body, most = Math.max(...f.causes.map(c => c.share), 0.01), sure = (q: number | null) => q !== null && q < 0.05
+function Failures({ d, reload }: { d: SimDetail; reload: () => void }) {
+  const f = d.parts.failures, most = Math.max(...f.causes.map(c => c.share), 0.01), sure = (q: number | null) => q !== null && q < 0.05
   if (!f.picks) return <p className="empty">살필 예측 부족</p>
   return <>
     <Card title="손실로 끝난 예측" sub={`${d.model_names[f.model]} · ${f.h}거래일 · 상위 10% 선정 ${won(f.picks)}건 중 ${won(f.lost)}건 (${p1(f.rate)})`} className="bare">
@@ -268,8 +272,7 @@ function Failures({ d }: { d: SimDetail }) {
         <div className="stack tight"><h3>다음에 시험할 것<span className="sub">코드가 고른 가설</span></h3><ul className="moved">{f.ideas.map(x => <li key={x}>{x}</li>)}</ul>
           <p className="note">{f.tested}개 비교 · 우연을 감안해도 뚜렷한 것 {f.passed}개 · 같은 자료로 다시 확인하지 않고 새 자료로 시험</p>
           {f.missed.n > 0 && <p className="note">놓친 상승: 크게 오른 {won(f.missed.n)}건 중 상위 10%로 고른 것 {p1(f.missed.caught)}, 하위 절반으로 본 것 {p1(f.missed.bottom)}</p>}</div></div></Card>
-    {n && <Card title="AI 분석" sub={<Basis kind="ai" />}><div className="g2"><div className="stack tight">{n.findings.map(x => <div key={x.title}><b>{x.title}</b><p className="said">{x.text}</p></div>)}</div>
-      <div className="stack tight">{n.missing.length > 0 && <><h3>필요한 자료</h3><ul className="moved">{n.missing.map(x => <li key={x}>{x}</li>)}</ul></>}<p className="note">{n.proposals.length ? <>가설 {n.proposals.length}개 제안 · <a href="#/tests">요인 검증</a>에서 수락 후 새 자료로 시험</> : '제안한 가설 없음'}</p></div></div></Card>}
+    {d.kind === 'RESEARCH' && <Reader d={d} reload={reload} />}
     <div className="g2">
       <Card title="예측한 날 알 수 있던 정보" sub="높은 쪽과 낮은 쪽의 손실 비율"><div className="scroll"><table className="list"><thead><tr><th>정보</th><th>높을 때</th><th>낮을 때</th><th data-tip="비교한 항목 전체의 우연을 감안한 값">q값</th></tr></thead>
         <tbody>{f.signs.map(x => <tr key={x.id} className={sure(x.q) ? '' : 'dim'}><th>{x.name}</th><td>{p1(x.high)}</td><td>{p1(x.low)}</td><td>{some(x.q, v => v.toFixed(2))}</td></tr>)}</tbody></table></div></Card>
@@ -277,6 +280,39 @@ function Failures({ d }: { d: SimDetail }) {
         <tbody>{f.where.map(x => <tr key={x.kind + x.name} className={sure(x.q) ? '' : 'dim'}><th>{x.name} <small>{x.kind}</small></th><td>{p1(x.rate)}</td><td>{won(x.n)}건</td><td>{some(x.q, v => v.toFixed(2))}</td></tr>)}</tbody></table></div>
         <Table title="손실이 잦은 종목" head={['종목', '선정', '손실']} rows={f.repeat.map(x => [`${x.name} (${x.symbol})`, `${x.n}회`, `${x.lost}회`])} /></Card>
     </div>
+  </>
+}
+
+/** 급락으로 끝난 예측을 AI가 읽은 결과와 가설. 판정과 숫자는 코드가, 글은 AI가 쓴 것이다 */
+function Reader({ d, reload }: { d: SimDetail; reload: () => void }) {
+  const [failed, setFailed] = useState<string | null>(null), n = d.note?.body, r = d.retest
+  const ask = async (kind: SimAsk['kind'], body: object = {}) => { try { await send('asks', { kind, body: { run: d.id, ...body } }); setFailed(null); reload() } catch (e) { setFailed((e as Error).message) } }
+  const waits = d.asks.filter(a => !a.done_at), waiting = (kind: SimAsk['kind'], idea?: number) => waits.some(a => a.kind === kind && (idea === undefined || a.idea === idea)), said = d.asks.find(a => a.ok === false)
+  const tell = <>
+    {failed && <p className="warnbar" role="alert">{failed}</p>}
+    {said && !waits.length && <p className="warnbar"><b>요청 거절</b> {said.result}</p>}
+    {waits.length > 0 && <p className="note" role="status">{d.on ? '요청 처리 중' : <>요청 저장됨 · <code>stockdash sim</code> 실행 시 시작</>}</p>}</>
+  if (!n) return <Card title="AI 분석" sub="크게 내린 예측만 모아 여섯 가지를 확인" right={!d.no_ai && <button className="lk" disabled={waiting('EXPLAIN')} onClick={() => void ask('EXPLAIN')}>{waiting('EXPLAIN') ? '요청됨' : 'AI 분석 실행'}</button>}>
+    {tell}<p className="note">{d.no_ai ?? '놓친 정보, 반복된 업종, 공시 반영 시점, 외국인 수급, 시장 상황, 추가로 필요한 정보. 종목 이름과 코드는 보내지 않음 · AI 설정이 있을 때 실행 · 한 번에 최대 0.5달러'}</p></Card>
+  const crash = (x: SimCrash) => x.rate === null ? '−' : <><b>{p1(x.rate)}</b> <small>그 외 {p1(x.rest)}</small></>
+  return <>
+    <Card title="AI 분석" sub={<><Basis kind="ai" /> · {n.h}거래일 뒤 {pct(n.limit, 0)} 이하로 내린 예측 {won(n.total.crashed)}/{won(n.total.picked)}건</>}>
+      <p className="said">{n.summary}</p>
+      <dl className="ans">{n.answers.map(a => <div key={a.id}><dt>{a.name}</dt><dd><Tag kind={a.grade === '뚜렷함' ? 'warn' : ''}>{a.grade}</Tag></dd><dd>{a.text}</dd></div>)}</dl>
+      <p className="note">판정은 코드의 통계, 설명은 AI의 해석 · 비교 {n.tested}가지(AI 추가 {n.asked}가지)의 우연을 모두 감안</p>
+      <Table title="근거가 된 비교" head={['조건', '선정', '급락 비율', '그 외 급락 비율', 'q값', '판정']} rows={n.rows.map(x => [x.label, `${won(x.n)}건`, p1(x.rate), p1(x.rest), some(x.q, v => v.toFixed(2)), x.grade])} />
+      {n.needs.length > 0 && <div className="stack tight"><h3>추가로 필요한 자료</h3><dl className="ans two">{n.needs.map(x => <div key={x.name}><dt>{x.name}</dt><dd>{x.why}</dd></div>)}</dl></div>}</Card>
+    <Card title="AI가 제안한 가설" sub="이 조건이면 급락이 더 잦음" right={r && !r.run && r.fresh >= r.need && <button className="lk main" disabled={waiting('RETEST')} onClick={() => void ask('RETEST')}>{waiting('RETEST') ? '요청됨' : '새 자료로 재시험'}</button>}>
+      {tell}
+      {d.ideas.length === 0 ? <p className="empty">제안한 가설 없음</p> : <ul className="hyp">{d.ideas.map(x => <li key={x.id}>
+        <div><h3>{x.label}</h3><p>{x.why}</p><p className="note">다른 설명: {x.other}</p></div>
+        <dl><div><dt>이 실험의 급락 비율</dt><dd>{crash(x.found)}</dd></div>{x.result && <div><dt>새 자료의 급락 비율</dt><dd>{crash(x.result)}</dd></div>}</dl>
+        <div className="end">{x.status === '제안' || x.status === '채택' ? <>{x.status === '채택' && <b>채택</b>}
+          {!r?.run && <>{x.status === '제안' && <button className="lk mini" disabled={waiting('IDEA', x.id)} aria-label={`${x.label} 채택`} onClick={() => void ask('IDEA', { idea: x.id, to: '채택' })}>채택</button>}
+            <button className="lk mini" disabled={waiting('IDEA', x.id)} aria-label={`${x.label} 기각`} onClick={() => void ask('IDEA', { idea: x.id, to: '기각' })}>기각</button></>}</>
+          : x.status === '기각' ? <span className="faint">기각</span> : <Result ok={x.status === '판정 불가' ? null : x.status === '확인'} words={['확인', '확인 실패', '판정 불가']} />}</div></li>)}</ul>}
+      {r && <p className="note">{r.run ? <><a href={`#/lab/${r.run.id}`}>{r.run.id}번 재시험</a> {STATUS[r.run.status]}</> : <>재시험까지 새 거래일 {Math.min(r.fresh, r.need)}/{r.need}일 · {full(r.known_to)} 이후 자료만 사용</>}</p>}
+      <p className="note">이미 본 자료에서 고른 가설이라 아직 증거가 아님 · 채택한 뒤에 쌓인 자료로 한 번만 시험 · 확인돼도 예측 모델과 매매에 자동으로 쓰지 않음</p></Card>
   </>
 }
 
@@ -304,5 +340,6 @@ const Rules = () => <Help>
   <p>시점: 예측일까지 결과가 나온 자료로만 학습. 학습, 조기 종료, 확률 보정 구간 사이를 예측 기간만큼 비움. 종목은 그날 실제로 상장돼 있던 기업에서 선정.</p>
   <p>판정: 겹치는 날을 시간 묶음으로 모아 확실한 정도를 재고, 모델과 기간의 조합 수와 앞서 한 연구 실험의 수를 함께 감안. 신호 후보는 '더 확인할 것'이라는 뜻이며 매매에 쓰지 않음.</p>
   <p>확인: 신호 후보 하나를 이 실험이 보지 못한 새 거래일로 한 번만 시험. 같은 기간을 다시 쓰면 확인으로 치지 않음.</p>
+  <p>급락 가설: 채택한 날까지 있던 자료는 모두 본 것으로 치고, 그 뒤의 자료로만 한 번 재시험. 채택한 가설의 수만큼 판정 기준 강화.</p>
   <p>공식 모델 검증과 별개의 연구용 기능. 여기의 결과로 예측 모델을 바꾸려면 새 실험으로 등록한 뒤 새 기간에서 검증 필요.</p>
 </Help>

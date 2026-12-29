@@ -4,7 +4,7 @@ import threading
 
 import numpy as np
 
-from . import config, dataset, execution, store, timeline
+from . import config, dataset, execution, explain, store, timeline
 from .config import BadPlan, Plan
 
 RUNS = 30
@@ -78,14 +78,15 @@ def overview(conn) -> dict:
             "options": {"markets": config.MARKETS, "picks": config.PICKS, "horizons": config.HORIZONS, "limits": config.LIMITS, "names": config.NAMES,
                         "models": [{"id": k, "name": v[0], "ok": have[k]} for k, v in config.MODELS.items()]},
             "presets": {k: config.preset(k).body() for k in config.PRESETS},
-            "runs": [{**r, "fresh": fresh.get(r["id"]), "need": store.CONFIRM_DAYS + r["summary"]["claim"]["h"] if r["id"] in fresh else None} for r in runs],
+            "runs": [{**r, "fresh": fresh.get(r["id"]), "need": store.need(r["summary"]["claim"]["h"]) if r["id"] in fresh else None} for r in runs],
             "asks": asks(conn)}
 
 
-def asks(conn) -> list[dict]:
+def asks(conn, run: int | None = None) -> list[dict]:
     """기다리는 요청과 하루 안에 거절된 요청"""
-    return conn.execute("SELECT id, kind, body->>'name' AS name, (body->>'run')::int AS run, at, done_at, ok, result FROM sim_ask "
-                        "WHERE done_at IS NULL OR (NOT ok AND done_at > now() - interval '1 day') ORDER BY id DESC LIMIT 5").fetchall()
+    return conn.execute("SELECT id, kind, body->>'name' AS name, (body->>'run')::int AS run, (body->>'idea')::int AS idea, at, done_at, ok, result FROM sim_ask "
+                        "WHERE (done_at IS NULL OR (NOT ok AND done_at > now() - interval '1 day')) AND (%s::int IS NULL OR body->>'run' = %s::text) ORDER BY id DESC LIMIT %s",
+                        (run, run, 5 if run is None else 20)).fetchall()
 
 
 def alive(conn) -> bool:
@@ -99,9 +100,10 @@ def detail(conn, run_id: int) -> dict | None:
     if r is None:
         return None
     parts = {x["part"]: x["body"] for x in conn.execute("SELECT part, body FROM sim_result WHERE run_id = %s", (run_id,))}
-    note = conn.execute("SELECT body, at FROM sim_note WHERE run_id = %s ORDER BY at DESC LIMIT 1", (run_id,)).fetchone()
-    confirm = conn.execute("SELECT id, status, summary FROM sim_run WHERE base_id = %s ORDER BY id DESC LIMIT 1", (run_id,)).fetchone()
-    return {**r, "parts": parts, "note": note, "confirm": confirm, "model_names": {k: v[0] for k, v in config.MODELS.items()} | {"VOL": "변동성이 큰 순서"},
+    confirm = conn.execute("SELECT id, status, summary FROM sim_run WHERE base_id = %s AND kind = 'CONFIRM' ORDER BY id DESC LIMIT 1", (run_id,)).fetchone()
+    return {**r, "parts": parts, "note": store.note(conn, run_id), "confirm": confirm, "no_ai": explain.refuse(conn, run_id), "retest": store.retest_state(conn, run_id), "on": alive(conn),
+            "ideas": conn.execute("SELECT id, conds, label, why, other, found, status, at, decided_at, known_to, retest_id, result FROM sim_idea WHERE run_id = %s ORDER BY id", (run_id,)).fetchall(),
+            "asks": [a for a in asks(conn, run_id) if a["kind"] in ("EXPLAIN", "IDEA", "RETEST")], "model_names": {k: v[0] for k, v in config.MODELS.items()} | {"VOL": "변동성이 큰 순서"},
             "strategies": {s.code: s.name for s in execution.STRATEGIES}, "levels": {k: v[0] for k, v in dataset.LEVELS.items()},
             "kept": conn.execute("SELECT EXISTS (SELECT 1 FROM sim_pred WHERE run_id = %s) AS x", (run_id,)).fetchone()["x"]}
 

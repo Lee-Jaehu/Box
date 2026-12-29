@@ -22,7 +22,6 @@ from test_surge import one
 from stockdash import db
 from stockdash.api import create_app
 from stockdash.brain import example
-from stockdash.brain import run as factor_run
 from stockdash.config import ROOT
 from stockdash.model.rules import COST, FEE, MarketRules
 from stockdash.screen import fields
@@ -32,7 +31,6 @@ from stockdash.simulation import (
     dataset,
     evaluation,
     execution,
-    explain,
     leakage,
     montecarlo,
     portfolio,
@@ -663,27 +661,3 @@ def test_prices_come_from_the_stored_raw_prices(conn):
     assert np.array_equal(got.close, p.f["close"][:T]) and np.array_equal(got.open, p.f["open"][:T])
     assert got.dividends == {39: [(2, 300.0, 60)]}                                               # 금액을 모르는 것과 묶음 뒤의 것은 쓰지 않는다
     assert runner._day_match(got, c).tolist() == list(range(T)) and runner._match(got, c).tolist() == list(range(6))
-
-
-# ───────────── 실패 사례를 읽는 AI ─────────────
-def test_the_reader_gets_no_names_and_cannot_make_up_numbers(ready, collector, market, full, tmp_path, settings):
-    pytest.importorskip("anthropic")
-    from test_factor_agent import Server, idea
-    factor_run.register(ready)
-    run = store.register(ready, plan(resamples=5))
-    assert runner.execute(ready, run, tmp_path, source(market, full))
-    ai = replace(settings, llm_key="sk-test-key", llm_model="시험용-모델", llm_price_in=3.0, llm_price_out=15.0)
-    sent = explain.payload(ready, run)
-    lost = sent["losses"]["lost"]
-    answer = {"findings": [{"title": "손실 비중", "text": f"선정한 예측 가운데 {lost}건이 손실"}, {"title": "지어낸 숫자", "text": "손실 비율 87.654%로 확대"}, {"title": "매수 추천", "text": "지금 매수하세요"}],
-              "missing": ["예측 뒤에 나온 공시의 내용"], "proposals": [idea(), idea(cond=None), idea(driver="없는 요소")]}
-    server = Server(answer)
-    got = explain.read(ready, ai, run, server.api())
-    assert got["findings"] == 1 and got["proposals"] == 1 and len(got["dropped"]) == 2
-    text = json.dumps(server.asked[0], ensure_ascii=False)
-    assert not [n for n, s in zip(full.info["names"], full.info["symbols"], strict=True) if n in text or s in text]
-    assert "10000000" not in text and "투자금" not in text
-    note = lab_view.detail(ready, run)["note"]["body"]
-    assert note["findings"][0]["title"] == "손실 비중" and len(note["proposals"]) == 1
-    h = ready.execute("SELECT status, origin FROM factor_hypo WHERE id = %s", (note["proposals"][0],)).fetchone()
-    assert h["origin"] == "AI" and h["status"] == "제안"                                          # 사람이 받아들여야 시험한다

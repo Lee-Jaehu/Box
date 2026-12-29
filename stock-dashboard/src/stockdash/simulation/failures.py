@@ -16,9 +16,25 @@ from .walk import Pred, Walk
 FALL, GAP, CRASH = -0.03, 0.03, -0.10
 LEVEL = 0.05
 SHOWN = 12
+ENOUGH = 200                   # 고른 예측이 이보다 적으면 살피지 않는다
 WHY = (("market", "시장 하락", f"보유 기간에 코스피 {FALL:.0%} 이하"), ("news", "예측 뒤에 나온 공시", "유상증자, 전환사채, 최대주주 변경"),
        ("group", "업종 하락", f"같은 업종 평균 {FALL:.0%} 이하"), ("gap", "높게 시작한 뒤 하락", f"다음 거래일 시가 +{GAP:.0%} 이상"),
        ("crash", "하루 급락", f"공시 없이 하루 {CRASH:.0%} 이하"), ("other", "그 밖", "조금씩 내린 손실"))
+
+
+def picked(k: Walk, p: Pred, sample: np.ndarray, m: str, h: int) -> np.ndarray:
+    """시점마다 점수가 높은 10%. k.at 안의 번호"""
+    return np.flatnonzero(best(k.t, np.where(sample & np.isfinite(k.w.ret[h][k.at]), p.score[m], np.nan)))
+
+
+def later_news(k: Walk, rows: np.ndarray, h: int) -> np.ndarray:
+    """예측한 뒤 h거래일 안에 나쁜 공시가 나왔는지"""
+    t, col, out = k.w.t[rows], k.w.col[rows], np.zeros(len(rows), dtype=bool)
+    end = np.minimum(t + h, k.w.c.T - 1)
+    for e in BAD_NEWS:
+        if (since := k.w.news.get(e)) is not None:
+            out |= np.nan_to_num(since[end, col], nan=999) < h
+    return out
 
 
 def causes(k: Walk, rows: np.ndarray, h: int) -> dict[str, np.ndarray]:
@@ -38,12 +54,7 @@ def causes(k: Walk, rows: np.ndarray, h: int) -> dict[str, np.ndarray]:
         if n[day] >= 4:
             mean[i] = (total[day] - np.nan_to_num(r[row])) / (n[day] - 1)
     path = p["close"][np.minimum(t[:, None] + np.arange(0, h + 1), c.T - 1), col[:, None]].astype(float)
-    news = np.zeros(len(rows), dtype=bool)
-    for e in BAD_NEWS:
-        since = k.w.news.get(e)
-        if since is not None:
-            news |= np.nan_to_num(since[end, col], nan=999) < h
-    raw = {"market": p["kospi"][end] / p["kospi_open"][D] - 1 <= FALL, "news": news, "group": mean <= FALL, "gap": p["open"][D, col] / path[:, 0] - 1 >= GAP,
+    raw = {"market": p["kospi"][end] / p["kospi_open"][D] - 1 <= FALL, "news": later_news(k, rows, h), "group": mean <= FALL, "gap": p["open"][D, col] / path[:, 0] - 1 >= GAP,
            "crash": (path[:, 1:] / path[:, :-1] - 1).min(axis=1) <= CRASH}
     left, out = np.ones(len(rows), dtype=bool), {}
     for code, *_ in WHY[:-1]:
@@ -55,8 +66,8 @@ def causes(k: Walk, rows: np.ndarray, h: int) -> dict[str, np.ndarray]:
 
 def study(k: Walk, p: Pred, sample: np.ndarray, m: str, h: int, phases: dict[str, np.ndarray], before: int) -> dict:
     ret = k.w.ret[h][k.at]
-    pick = np.flatnonzero(best(k.t, np.where(sample & np.isfinite(ret), p.score[m], np.nan)))
-    if len(pick) < 200:
+    pick = picked(k, p, sample, m, h)
+    if len(pick) < ENOUGH:
         return {}
     lost, t = ret[pick] <= COST, k.t[pick]
     why = causes(k, k.at[pick], h)
