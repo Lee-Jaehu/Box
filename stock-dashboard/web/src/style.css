@@ -228,6 +228,17 @@ dialog{width:min(820px,calc(100vw - 32px));max-height:86vh;padding:0;border:0;bo
 .go{min-height:52px;padding:0 20px;border:0;border-radius:8px;background:var(--me);color:var(--on-me);font-size:16px;font-weight:700;cursor:pointer}.go:disabled{opacity:.55;cursor:default}
 .code{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 16px;padding:14px 16px;border-radius:6px;background:var(--me-soft)}.code b{font-size:28px;line-height:36px;letter-spacing:.06em}.code span{color:var(--mut);font-size:14px}.code p{flex-basis:100%;margin:0;font-size:14px;line-height:22px;overflow-wrap:anywhere}
 .devices{margin:0;padding:0;list-style:none;max-width:620px}.devices li{display:flex;justify-content:space-between;align-items:center;gap:12px;min-height:60px;border-bottom:1px solid var(--line)}.devices div{min-width:0;overflow-wrap:anywhere}.devices small{display:block;color:var(--mut);font-size:13px;line-height:20px}
+.when{display:flex;flex-wrap:wrap;gap:8px 28px;margin:0;padding:0;list-style:none;font-size:14px;line-height:22px;color:var(--mut)}.when b{margin-right:8px;font-weight:600}.when [aria-current]{color:var(--ink)}.when [aria-current] b{color:var(--me)}
+.sayso:empty{display:none}.okbar{margin:0;padding:10px 14px;border-radius:6px;background:var(--me-soft);font-size:14px;line-height:22px;font-weight:600}
+.give,.gave,.gate{margin:0;padding:0;list-style:none}.give>li,.gave>li{border-bottom:1px solid var(--line)}
+.give>li{display:grid;grid-template-columns:22px minmax(150px,1fr) 190px 250px;gap:4px 18px;align-items:center;padding:12px 0}.give>li>input{width:20px;height:20px;margin:0;accent-color:var(--me)}.give a,.gave a{font-weight:600}.give .dim a{color:inherit}
+.give small,.gave small{display:block;font-size:13px;line-height:20px;color:var(--mut)}.give small.old{color:var(--warn)}.give .dim,.gave .dim{color:var(--mut)}.give .why{grid-column:3/-1;justify-self:end;font-size:14px}
+.many{display:flex;flex-direction:column;font-size:13px;line-height:20px;color:var(--mut)}.many span{display:flex;align-items:center;gap:8px;white-space:nowrap}.many input{width:92px;min-height:40px;text-align:right}.many input[aria-invalid=true]{border-color:var(--warn)}.many input:disabled{opacity:.6}
+.give dl{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:0;text-align:right}.give dt{font-size:13px;line-height:20px;color:var(--mut)}.give dd{margin:0;font-weight:600;font-variant-numeric:tabular-nums}
+.gave>li{display:flex;align-items:center;justify-content:space-between;gap:8px 16px;padding:10px 0;font-size:15px}.gave .end{display:flex;align-items:center;justify-content:flex-end;gap:6px 14px;text-align:right}.gave .end small{display:inline}
+.gate li{display:grid;grid-template-columns:minmax(0,1fr) auto 64px;gap:16px;align-items:center;padding:9px 0;border-bottom:1px solid var(--line);font-size:14px}.gate .res{justify-self:end}.gate b{text-align:right}
+.total .go,.gave .wait,.give dt{white-space:nowrap}.total{position:sticky;bottom:0;display:flex;align-items:center;justify-content:space-between;gap:12px 20px;padding:14px 0;border-top:1px solid var(--edge);background:var(--bg)}.total div{display:flex;flex-direction:column;font-size:14px;line-height:22px}.total span{color:var(--mut)}.total span.old{color:var(--warn);font-weight:600}
+dialog .go{width:100%}dialog .gave .end{flex-direction:column;align-items:flex-end;gap:0}
 fieldset:has(>.set){margin:0;padding:0;border:0;min-width:0}fieldset>.set{display:block}
 
 /* 휴대폰 부품 (docs/13) */
@@ -237,10 +248,11 @@ fieldset:has(>.set){margin:0;padding:0;border:0;min-width:0}fieldset>.set{displa
 .every,.turn,.thin{display:none}
 @media(min-width:901px) and (max-width:1280px){.portfolio .move>svg{display:none}}
 
-@media(max-width:1280px){.top{gap:18px}.menu{gap:16px}.engine{padding-left:16px}.top .end{gap:14px}.top a,.top button{font-size:14px}}
+@media(max-width:1420px){.top{gap:18px}.menu{gap:16px}.engine{padding-left:16px}.top .end{gap:14px}.top a,.top button{font-size:14px}}
 @media(max-width:1040px){.kpi{grid-template-columns:1fr 1fr}.pair,.pair.half{grid-template-columns:minmax(0,1fr)}.hold .w2{display:none}.use .w2{display:none}}
-@media(max-width:1110px){.top{gap:12px;padding:0 16px}.menu{gap:12px}.engine{padding-left:12px}.top .words{display:none}}
-@media(max-width:970px){.top{gap:10px}.menu{gap:10px}.engine{padding-left:10px}.top a,.top button{font-size:13px}.top .brand{font-size:17px}}
+@media(max-width:1190px){.top{gap:12px;padding:0 16px}.menu{gap:12px}.engine{padding-left:12px}.top .words{display:none}}
+@media(max-width:1050px){.top{gap:10px}.menu{gap:10px}.engine{padding-left:10px}.top a,.top button{font-size:13px}.top .brand{font-size:17px}}
+@media(max-width:970px){.top,.menu{gap:8px}.engine{padding-left:8px}.top .brand span{display:none}}
 @media(max-width:900px){
   /* 손가락으로 누르는 자리는 44px. 접힌 제목은 줄 간격이 벌어지지 않게 위아래로만 넓힌다 */
   .seg button,details summary,tbody th button,.hold thead button,.lk,.check{min-height:44px}.icon{width:44px;height:44px}.hold tbody th .icon{margin-left:-14px}details:not(.fold)>summary{margin-block:-6px}
@@ -276,7 +288,10 @@ fieldset:has(>.set){margin:0;padding:0;border:0;min-width:0}fieldset>.set{displa
   .inf{grid-template-columns:minmax(96px,150px) 1fr 40px;gap:10px}.why{grid-template-columns:minmax(96px,130px) 1fr 58px}.like{grid-template-columns:1fr auto;padding:8px 0}.like .trk{grid-column:1/-1;order:3}.note.key{display:none}
   .goal{grid-template-columns:1fr auto auto;gap:4px 12px;padding:8px 0}.goal .trk{grid-column:1/-1;order:4}
   .conds fieldset{grid-template-columns:minmax(0,1fr) auto}.conds .icon{grid-row:1;grid-column:2}.conds .how,.conds .picks{grid-column:1/-1}.conds .how{flex-wrap:wrap;justify-content:space-between}.conds .val{min-width:0}.conds .val input{width:88px}.conds .seg button{padding:0 10px}
+  .give>li{grid-template-columns:44px minmax(0,1fr) minmax(0,1fr);gap:8px 0}.give>li>input{width:22px;height:22px;margin:11px}.give .who{grid-column:2/-1}.give .many{grid-column:2}.give dl{grid-template-columns:1fr;gap:2px}.give dl div{display:flex;justify-content:flex-end;gap:8px}.give .why{grid-column:2/-1;justify-self:start}.many input{min-height:44px;width:76px}
+  .total{bottom:calc(58px + env(safe-area-inset-bottom));z-index:2}.gave>li{align-items:flex-start}.gave .end{flex-direction:column;align-items:flex-end}.gave .end small{display:block}
   .set{grid-template-columns:1fr;gap:6px}.set>*+b{margin-top:14px}dialog>div{padding:18px 16px}
 }
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 @media(forced-colors:active){.seg button[aria-pressed=true],.pins a[aria-current]{outline:2px solid Highlight}}
+@media (max-width:360px){.give .many,.give dl{grid-column:2/-1}.give dl div{justify-content:flex-start}}

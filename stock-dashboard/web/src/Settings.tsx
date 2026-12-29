@@ -27,7 +27,7 @@ export function useHomeItems(): [HomeItem[], (v: HomeItem[]) => void] {
 }
 
 /** 휴대폰에는 위쪽 메뉴가 없으므로 아래 다섯 칸에 없는 화면을 여기에 모은다 */
-const ELSE: readonly (readonly [to: string, name: string, pic: Glyph])[] = [['holdings', '보유 종목', 'wallet'], ['scenario', '시나리오', 'branch'], ['paper', '모의투자', 'aim'], ['screen', '조건 검색', 'sift'],
+const ELSE: readonly (readonly [to: string, name: string, pic: Glyph])[] = [['holdings', '보유 종목', 'wallet'], ['scenario', '시나리오', 'branch'], ['paper', '모의투자', 'aim'], ['approve', '주문 승인', 'seal'], ['screen', '조건 검색', 'sift'],
   ['scorecard', '예측 성과', 'check'], ['factors', '영향 요인', 'layers'], ['brief', '아침 요약', 'sun'], ['analysis', '변동 원인', 'why']]
 
 export function Settings({ theme, setTheme, voice, setVoice, items, setItems, setCover, words, who, engine }: { who: Who | null; setCover: (on: boolean) => void; theme: Theme; setTheme: (v: Theme) => void; voice: Voice; setVoice: (v: Voice) => void

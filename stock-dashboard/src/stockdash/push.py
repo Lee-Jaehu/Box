@@ -23,7 +23,7 @@ from cryptography.hazmat.primitives.asymmetric.utils import decode_dss_signature
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
-from . import brief, db
+from . import brief, db, scorecard
 from .config import KST
 
 log = logging.getLogger("stockdash")
@@ -57,6 +57,8 @@ KINDS = {
     "surge": Kind("급등 관찰 후보", "급등 관찰 후보 갱신", "새 후보 {n}종목", "#/surge", H(12)),
     "check": Kind("작업 실패와 확인 필요", "대시보드 확인 필요", "확인할 항목 {n}건", "#/sources", H(12), M(60)),
     "halt": Kind("긴급 정지와 기록 이상", "긴급 확인 필요", "자동매매 정지 또는 기록 이상 {n}건", "#/paper", H(12), urgent=True, quick=True),
+    "approve": Kind("주문 승인 시작", "주문 승인 시작", "다음 거래일 모델 선정 {n}종목", "#/approve", H(10)),
+    "approved": Kind("주문 직전 확인 결과", "승인 종목 주문 직전 확인", "확인 결과 {n}건", "#/approve", H(3), quick=True),
     "login": Kind("새 기기 등록", "새 패스키 등록", "직접 등록한 기기가 아니면 PC에서 삭제", "#/more", H(24), urgent=True, quick=True),
     "test": Kind("시험", "시험 알림", "알림 수신 정상", "#/more", M(5), urgent=True, quick=True),
 }
@@ -76,6 +78,8 @@ def found(conn, kind: str, since: datetime, until: datetime, sub: int) -> tuple[
     elif kind == "spot":
         from .surge import spot, spotter
         a["good"] = [k for k, v in spotter.looks(conn).items() if spot.state(v) == "pass"]
+    elif kind == "approve":
+        a["version"] = next((v["version"] for v in scorecard.versions(conn)), None)
     r = conn.execute(COUNTS[kind], a).fetchone()
     return r["n"], r["at"]
 
@@ -90,6 +94,10 @@ COUNTS = {
     "surge": "SELECT count(DISTINCT w.symbol) AS n, max(s.at) AS at FROM surge_scan s JOIN surge_watch w USING (rule, as_of) WHERE s.at > %(a)s AND s.at <= %(b)s",
     "check": "SELECT count(*) AS n, max(at) AS at FROM alert_log WHERE level = 'ACTION' AND at > %(a)s AND at <= %(b)s",
     "halt": "SELECT count(*) AS n, max(at) AS at FROM alert_log WHERE level = 'CRITICAL' AND at > %(a)s AND at <= %(b)s",
+    # 예측은 21:01에 저장되지만 승인은 21:10부터 받는다
+    "approve": "SELECT coalesce(sum(candidates), 0)::int AS n, max(at) AS at FROM (SELECT candidates, greatest(saved_at, (last_day + time '21:10') AT TIME ZONE 'Asia/Seoul') AS at FROM prediction_run "
+               "WHERE version = %(version)s AND no_buy IS NULL) r WHERE at > %(a)s AND at <= %(b)s",
+    "approved": "SELECT count(*) AS n, max(at) AS at FROM approval_check WHERE at > %(a)s AND at <= %(b)s",
     "login": "SELECT count(*) AS n, max(at) AS at FROM passkey WHERE at > %(a)s AND at <= %(b)s",
     "test": "SELECT count(*) AS n, max(test_at) AS at FROM push_sub WHERE id = %(sub)s AND test_at > %(a)s AND test_at <= %(b)s",
 }

@@ -42,7 +42,7 @@ export function SignalsPage({ state }: { state: State }) {
           <td className="w1">{r.cap === null ? '−' : won(r.cap)}</td><td>{p0(r.prob)}</td><td className="w1">{pct(r.exp)}</td>
           <td>{d.current || !r.candidate ? nowTag(r, d.current) : r.net === null ? <span className="faint">집계 전</span> : <b className={tone(r.net)}>{pct(r.net)}</b>}</td></tr>)}</tbody>
       </table></div> : <p className="empty">비용을 넘는 기대수익률의 종목 없음</p>}
-      <p className="note">{[d.base !== null && `평소 수익 확률 ${p0(d.base)}`, `비용 ${cost} 차감`, !d.current && kospi != null && `같은 기간 코스피 ${pct(kospi)}`, d.more > 0 && `기대수익률 양수인 제외 종목 ${d.more}개`].filter(Boolean).join(' · ')}</p>
+      <p className="note">{[d.base !== null && `평소 수익 확률 ${p0(d.base)}`, `비용 ${cost} 차감`, !d.current && kospi != null && `같은 기간 코스피 ${pct(kospi)}`, d.more > 0 && `기대수익률 양수인 제외 종목 ${d.more}개`].filter(Boolean).join(' · ')}{d.current && d.count > 0 && <> · <a href="#/approve">주문 승인</a></>}</p>
       <Help>수익 확률은 당일 시가에 매수해 5거래일째 종가에 매도할 때 비용을 뺀 수익이 0보다 클 가능성입니다. 매수 권유가 아닌 모델의 계산 결과입니다. 5거래일째 공식 시세가 나온 다음 날 결과를 집계합니다.</Help>
     </section>
     {on && d.current && <Detail key={on.symbol} r={on} stage={d.stage!} />}

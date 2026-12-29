@@ -419,13 +419,13 @@ def test_api_changes_only_what_is_listed_and_is_local(client, conn, days):
     assert client.get("/api/symbols/000010/chart?days=9999").status_code == 422
     assert client.get("/api/state", headers={"host": "evil.example"}).status_code == 400
     assert "npm run build" in client.get("/").text
-    # 바꿀 수 있는 길은 관심종목과 조건 검색, 모의투자와 시뮬레이션의 요청, 로그인과 알림(test_login)뿐이다. 요청은 다른 프로그램이 읽는 한 줄이고 증권사로 바로 가지 않는다. 시나리오는 계산만 하고 아무것도 적지 않는다
+    # 바꿀 수 있는 길은 관심종목과 조건 검색, 모의투자와 시뮬레이션의 요청, 실계좌 주문의 승인(test_approve), 로그인과 알림(test_login)뿐이다. 요청은 다른 프로그램이 읽는 한 줄이고 증권사로 바로 가지 않는다. 시나리오는 계산만 하고 아무것도 적지 않는다
     assert {(m, r.path) for r in client.app.routes for m in getattr(r, "methods", None) or () if m not in ("GET", "HEAD")} == {
-        ("POST", "/api/pins"), ("DELETE", "/api/pins"), ("POST", "/api/screen/match"), ("POST", "/api/screen/test"), ("POST", "/api/screen/saved"), ("POST", "/api/screen/saved/{id_}"), ("POST", "/api/paper/asks"),
+        ("POST", "/api/pins"), ("DELETE", "/api/pins"), ("POST", "/api/screen/match"), ("POST", "/api/screen/test"), ("POST", "/api/screen/saved"), ("POST", "/api/screen/saved/{id_}"), ("POST", "/api/paper/asks"), ("POST", "/api/approvals"), ("DELETE", "/api/approvals/{number}"),
         ("POST", "/api/sim/check"), ("POST", "/api/sim/asks"), ("POST", "/api/scenario"),
         ("POST", "/api/login"), ("DELETE", "/api/login"), ("POST", "/api/login/ask"), ("POST", "/api/login/enroll/ask"), ("POST", "/api/login/enroll"), ("POST", "/api/devices/code"), ("DELETE", "/api/devices/{number}"),
         ("POST", "/api/push"), ("DELETE", "/api/push"), ("POST", "/api/push/look"), ("POST", "/api/push/test")}
-    for method, path in (("POST", "login/ask"), ("DELETE", "login"), ("POST", "devices/code"), ("DELETE", "devices/1")):
+    for method, path in (("POST", "login/ask"), ("DELETE", "login"), ("POST", "devices/code"), ("DELETE", "devices/1"), ("DELETE", "approvals/1")):
         assert client.request(method, f"/api/{path}").status_code == 403
     for path in ("match", "test", "saved", "saved/1"):
         assert client.post(f"/api/screen/{path}", json={"conds": [], "name": "x"}).status_code == 403            # 다른 사이트가 보낸 요청은 받지 않는다

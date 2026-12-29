@@ -2,6 +2,7 @@ import { StrictMode, useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { usePoll, type Model, type Positions, type Scorecard, type State, type Summary } from './api'
 import { AiUsage } from './Ai'
+import { ApprovePage } from './Approve'
 import { BriefPage } from './Brief'
 import { refreshPush } from './Devices'
 import { FactorsPage, FactorTests } from './Factors'
@@ -30,11 +31,11 @@ import { Fail, Icon, Tooltip, Wait } from './ui'
 
 type Page = readonly [to: string, name: string]
 // 앞은 투자 판단에 쓰는 화면, 뒤는 분석 엔진을 관리하는 화면이다. 둘을 섞지 않는다 (docs/06 6절)
-const MENU: readonly Page[] = [['', '내 자산'], ['holdings', '보유 종목'], ['scenario', '시나리오'], ['paper', '모의투자'], ['stock', '종목 검색'], ['screen', '조건 검색'], ['surge', '급등 관찰'], ['signals', '5거래일 예측'], ['scorecard', '예측 성과'], ['factors', '영향 요인']]
+const MENU: readonly Page[] = [['', '내 자산'], ['holdings', '보유 종목'], ['scenario', '시나리오'], ['paper', '모의투자'], ['approve', '주문 승인'], ['stock', '종목 검색'], ['screen', '조건 검색'], ['surge', '급등 관찰'], ['signals', '5거래일 예측'], ['scorecard', '예측 성과'], ['factors', '영향 요인']]
 const ENGINE: readonly Page[] = [['model', '모델 검증'], ['tests', '요인 검증'], ['surge-study', '급등 연구'], ['lab', '시뮬레이션'], ['records', '예측 기록'], ['ai', 'AI 사용'], ['sources', '데이터 상태']]
 const OTHER: readonly Page[] = [['analysis', '변동 원인'], ['brief', '아침 요약'], ['more', '설정']]
 const PAGES = [...MENU, ...ENGINE, ...OTHER]
-const OWN = MENU.slice(0, 4), STOCKS = MENU.slice(4, 6), FORECAST = MENU.slice(7)
+const OWN = MENU.slice(0, 5), STOCKS = MENU.slice(5, 7), FORECAST = MENU.slice(8)
 // 휴대폰 아래 줄. 자주 보는 넷과 더보기. 나머지 화면은 묶음의 윗줄과 더보기에 있다 (docs/13)
 const TABS: readonly (readonly [to: string, name: string, pic: Glyph, pages: readonly string[]])[] = [['', '홈', 'home', ['brief', ...OWN.map(p => p[0])]], ['stock', '종목', 'search', ['stock', 'analysis', 'screen']], ['surge', '급등', 'pulse', ['surge']],
   ['signals', '예측', 'trend', FORECAST.map(p => p[0])], ['more', '더보기', 'more', ['more', ...ENGINE.map(p => p[0])]]]
@@ -79,6 +80,9 @@ function App({ who }: { who: Who | null }) {
     else body.current!.focus({ preventScroll: true })      // 화면이 바뀌면 읽기 프로그램과 탭 순서를 본문에서 시작한다
   }, [title])
 
+  // 옆으로 미는 메뉴에서 지금 화면의 이름이 잘려 있지 않게 한다
+  useEffect(() => { document.querySelectorAll('.sibs [aria-current]').forEach(a => { const bar = a.parentElement!; bar.scrollLeft = (a as HTMLElement).offsetLeft - (bar.clientWidth - a.clientWidth) / 2 }) }, [page])
+
   const state = usePoll<State>('/api/state', 5)
   const summary = usePoll<Summary>(page === '' ? '/api/summary' : null, 10)
   const positions = usePoll<Positions>(page === 'holdings' ? '/api/positions' : null, 10)
@@ -95,7 +99,7 @@ function App({ who }: { who: Who | null }) {
     <a className="skip" href="#content" onClick={e => { e.preventDefault(); body.current!.focus() }}>본문 바로가기</a>
     {s?.demo && <div className="banner">데모 · 모의 시세 및 잔고</div>}
     <nav className="top" aria-label="주 메뉴">
-      <a className="brand" href="#/"><svg width="18" height="17" viewBox="0 0 18 17" aria-hidden="true"><path d="M0 10h4.6v7H0zM6.6 5h4.6v12H6.6zM13.2 0H18v17h-4.8z" /></svg>내 주식</a>
+      <a className="brand" href="#/" aria-label="내 주식"><svg width="18" height="17" viewBox="0 0 18 17" aria-hidden="true"><path d="M0 10h4.6v7H0zM6.6 5h4.6v12H6.6zM13.2 0H18v17h-4.8z" /></svg><span>내 주식</span></a>
       <div className="menu">{MENU.map(link)}</div>
       <div className="menu engine"><a href="#/model" aria-current={engine ? 'page' : undefined}>분석 엔진</a></div>
       <div className="end"><button className="words" onClick={words}>용어 사전</button><a href="#/more" aria-current={page === 'more' ? 'page' : undefined}>설정</a></div>
@@ -115,6 +119,7 @@ function App({ who }: { who: Who | null }) {
       {s && page === 'holdings' && positions.data && <Holdings data={positions.data} state={s} />}
       {page === 'scenario' && <ScenarioPage />}
       {page === 'paper' && <PaperPageView />}
+      {page === 'approve' && <ApprovePage />}
       {page === 'model' && model.data && <ModelPage data={model.data} />}
       {page === 'sources' && <SourcesPage />}
       {page === 'ai' && <AiUsage />}

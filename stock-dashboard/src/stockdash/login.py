@@ -26,6 +26,7 @@ from webauthn.helpers.structs import (
 IDLE = timedelta(hours=12)             # 마지막으로 본 뒤 이만큼 지나면 다시 로그인한다
 LONGEST = timedelta(days=7)            # 계속 쓰고 있어도 이만큼 지나면 다시 로그인한다
 CODE = timedelta(minutes=10)
+FRESH = timedelta(minutes=5)           # 돈이 움직이는 요청은 이 안에 패스키로 확인한 화면만 할 수 있다
 TRIES = 5
 LETTERS = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"      # 헷갈리는 0, 1, I, O를 뺀 32자. 여덟 자면 1조 가지
 MOST = 10                              # 등록할 수 있는 패스키
@@ -119,9 +120,17 @@ def _where(request: Request) -> dict:
 
 def _open(conn, request: Request, response: Response, passkey: int) -> None:
     conn.execute("DELETE FROM login_session WHERE seen_at <= now() - %s OR at <= now() - %s", (IDLE, LONGEST))
+    if old := request.cookies.get(_cookie(request)):       # 다시 확인한 것이면 앞의 로그인을 새것으로 바꾼다
+        conn.execute("DELETE FROM login_session WHERE token = %s", (_hash(old),))
     token = secrets.token_urlsafe(32)
     conn.execute("INSERT INTO login_session (token, passkey_id) VALUES (%s, %s)", (_hash(token), passkey))
     response.set_cookie(_cookie(request), token, max_age=int(LONGEST.total_seconds()), path="/", secure=not local(request), httponly=True, samesite="strict")
+
+
+def confirmed(conn, request: Request) -> dict | None:
+    """방금 패스키로 확인한 화면이면 그 패스키와 끝나는 시각. 로그인을 묻지 않는 PC 화면도 여기서는 똑같이 본다."""
+    me = session(conn, request)
+    return me and conn.execute("SELECT %s::text AS name, at + %s AS until FROM login_session WHERE token = %s AND at > now() - %s", (me["name"], FRESH, me["token"], FRESH)).fetchone()
 
 
 def look(conn, request: Request) -> dict:

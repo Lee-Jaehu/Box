@@ -1,13 +1,13 @@
 """화면이 부르는 API. 이 프로그램은 증권사 키를 읽지 않고 증권사에 접속하지 않는다.
 
-VPN으로 온 요청은 로그인해야 한다(login.py). 화면이 바꿀 수 있는 것은 관심종목(pin), 조건 검색의 기록, 모의투자와 시뮬레이션의 요청 줄(paper_ask, sim_ask), 로그인과 알림 받을 곳뿐이다. 주문은 요청을 읽은 주문 프로그램이 모의 계좌에만 낸다. DB 계정도 그만큼만 쓸 수 있게 나눈다(deploy/web_role.sql).
+VPN으로 온 요청은 로그인해야 한다(login.py). 화면이 바꿀 수 있는 것은 관심종목(pin), 조건 검색의 기록, 모의투자와 시뮬레이션의 요청 줄(paper_ask, sim_ask), 실계좌 주문의 승인(approval), 로그인과 알림 받을 곳뿐이다. 주문은 요청을 읽은 주문 프로그램이 모의 계좌에만 낸다. 승인은 기록과 확인에만 쓰고, 실계좌로 주문을 보내는 프로그램은 없다. DB 계정도 그만큼만 쓸 수 있게 나눈다(deploy/web_role.sql).
 """
 
 import logging
 import re
 from collections.abc import Iterator
 from datetime import date, datetime
-from typing import Annotated
+from typing import Annotated, Literal
 
 import psycopg
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Response
@@ -16,7 +16,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from . import brief, db, forecast_view, health, login, model_view, pins, push, scorecard, us, views
+from . import approve, brief, db, forecast_view, health, login, model_view, pins, push, scorecard, us, views
 from .brain import live, scenario, usage
 from .brain import view as factor_view
 from .config import KST, ROOT, Settings
@@ -63,6 +63,18 @@ class Ask(BaseModel):
     kind: str
     body: dict = {}
     note: str | None = None
+
+
+class Give(BaseModel):
+    symbol: str = Field(pattern=SYMBOL)
+    side: Literal["BUY", "SELL"]
+    max_qty: int = Field(ge=1, le=10_000_000)
+    price_bound: int | None = None
+
+
+class Gives(BaseModel):
+    day: date
+    items: list[Give] = Field(min_length=1, max_length=20)
 
 
 class Move(BaseModel):
@@ -374,6 +386,37 @@ def create_app(settings: Settings, connect=None, dist=DIST) -> FastAPI:
     @app.get("/api/paper")
     def paper_page(c: Conn):
         return paper.page(c, clock(c)[0])
+
+    # ───────────── 실계좌 주문 승인. 승인은 5분 안에 패스키로 확인한 화면만, 취소는 로그인만으로 ─────────────
+    def approve_page(c, request: Request) -> dict:
+        me, (now, demo) = login.confirmed(c, request), clock(c)
+        return approve.page(c, approve_clock(c, now)) | {"demo": demo, "confirmed": me and me["until"], "passkey": login.look(c, request)["known"]}
+
+    def approve_clock(c, now: datetime) -> datetime:
+        demo = db.demo_now(c)                       # 예시 자료의 시각에는 승인 시간이 지나 있어, 이 화면만 그날 개장 전의 시각을 쓴다
+        return now.replace(hour=8, minute=40, second=0) if demo else now
+
+    @app.get("/api/approvals")
+    def approvals(c: Conn, request: Request):
+        return approve_page(c, request)
+
+    @app.post("/api/approvals", dependencies=[Depends(by_screen)])
+    def approvals_give(c: Conn, request: Request, a: Gives):
+        if (me := login.confirmed(c, request)) is None:
+            raise HTTPException(403, "패스키 확인 필요")
+        try:
+            approve.grant(c, approve_clock(c, clock(c)[0]), me["name"], a.day, [i.model_dump() for i in a.items])
+        except approve.Refused as e:
+            raise HTTPException(e.code, str(e)) from None
+        return approve_page(c, request)
+
+    @app.delete("/api/approvals/{number}", dependencies=[Depends(by_screen)])
+    def approvals_drop(number: int, c: Conn, request: Request):
+        try:
+            approve.revoke(c, approve_clock(c, clock(c)[0]), number)
+        except approve.Refused as e:
+            raise HTTPException(e.code, str(e)) from None
+        return approve_page(c, request)
 
     @app.post("/api/paper/asks", dependencies=[Depends(by_screen)])
     def paper_ask(c: Conn, a: Ask):

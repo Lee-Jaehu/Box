@@ -466,6 +466,9 @@ def todo(conn, now: datetime, acct: dict | None, stale: bool, prices: dict) -> l
     from .trade import view as paper
     if found := paper.trouble(conn, now):
         add(*found, "paper")
+    from . import approve
+    if found := approve.todo(conn, now):
+        add(*found, "approve")
     for w in cal.warnings(conn, now.date()):
         add("개장 시각 확인 필요", w)
     return out

@@ -131,6 +131,7 @@ def fill(conn, settings: Settings) -> None:
         _surge(conn, days)
         _spot(conn, days)
         _paper(conn, days, master)
+        _approvals(conn, days)
         _lab(conn)
         _ai(conn, [d for d in days if (d.year, d.month) == (TODAY.year, TODAY.month)])
         for d in days[-60:]:
@@ -703,6 +704,27 @@ def _paper(conn, days: list[date], master: list[dict]) -> None:
             sim.depth = {s: 7 for s in picks[n % 3:n % 3 + 1]} if n % 4 == 1 or d == TODAY else {}         # 가끔 일부만 체결된다
             sim.faults = [("order-cash", "답 없음")] if n == 9 else []                                      # 한 번은 답을 못 받아 주문 내역에서 찾는다
             drill.play(t, clock, NOW if d == TODAY else datetime.combine(d, time(15, 42), KST), 60 if d == TODAY else 3600)
+
+
+def _approvals(conn, days: list[date]) -> None:
+    """실계좌 주문 승인용. 팔 종목 하나와 지난 여섯 거래일의 승인 연습. 확인 결과는 그날 시가로 지어냈다."""
+    version = conn.execute("SELECT version FROM prediction_run WHERE trade_date = %s", (TODAY,)).fetchone()["version"]
+    symbol, opened = code(3), days[-12]                  # 가상종목 C. 실계좌 예시의 보유 수량과 같다
+    conn.execute("INSERT INTO position (version, symbol, opened_on, qty, cost_amount, stop_price) VALUES (%s, %s, %s, 41, 981950, 23600)", (version, symbol, opened))
+    conn.execute("INSERT INTO exit_decision (decided_for, version, symbol, decision, reasons, close, stop_price, holding_days, created_at) VALUES (%s, %s, %s, 'SELL', '{손절}', 23350, 23600, 13, %s)",
+                 (TODAY, version, symbol, datetime.combine(days[-1], time(21, 2), KST)))
+    for n, d in enumerate(days[-6:]):
+        rows = conn.execute("SELECT p.symbol, p.rank, p.entry_cap::int AS cap, r.open::int AS open, r.name FROM prediction p JOIN price_raw r ON r.symbol = p.symbol AND r.trade_date = p.trade_date "
+                            "WHERE p.trade_date = %s AND p.version = %s AND p.is_candidate ORDER BY p.rank LIMIT %s", (d, version, 2 + n % 2)).fetchall()
+        start, given = datetime.combine(d, time(9), KST), datetime.combine(days[days.index(d) - 1], time(21, 18 + n), KST)
+        for i, r in enumerate(rows):
+            most, ask, gone = 1_000_000 // r["cap"], _tick(r["open"] * 1.001), (n, i) == (2, 1)
+            a = conn.execute("INSERT INTO approval (trade_date, version, symbol, side, max_qty, price_bound, kind, granted_by, granted_at, expires_at, revoked_at, seen) VALUES (%s, %s, %s, 'BUY', %s, %s, 'RESERVED', '내 휴대폰', %s, %s, %s, %s) RETURNING id",
+                             (d, version, r["symbol"], most, r["cap"], given, start + timedelta(minutes=20), given + timedelta(minutes=6) if gone else None, Jsonb({"name": r["name"], "rank": r["rank"]}))).fetchone()["id"]
+            if not gone:
+                why = "승인 후 새 공시 · 주요사항보고서(유상증자결정)" if (n, i) == (4, 0) else f"매도 1호가 {ask:,}원 · 매수 상한 초과" if ask > r["cap"] else None
+                conn.execute("INSERT INTO approval_check (approval_id, at, reason, price, qty, binding, limits) VALUES (%s, %s, %s, %s, %s, %s, '{}')",
+                             (a, start + timedelta(minutes=10, seconds=4 + i), why, *((None, None, None) if why else (ask, most, "approved"))))
 
 
 def _lab(conn) -> None:

@@ -4,7 +4,7 @@ import logging
 import time
 from datetime import timedelta
 
-from . import account, cal, collect, db, us
+from . import account, approve, cal, collect, db, us
 from .brain import split
 from .config import ConfigError, redact
 from .http import ApiError
@@ -133,6 +133,7 @@ class Watcher:
             return min(INTERVAL * 2 ** min(self.failures - 1, 5), 300)
         self.failures = 0
         if did == "장중":
+            approve.recheck(self.conn, self.quick.kis, self.c.now())       # 시각이 정해진 일이라 오래 걸릴 수 있는 것보다 먼저 한다
             self.moves()
         self.us(session=did == "장중")
         return INTERVAL if did == "장중" else 30

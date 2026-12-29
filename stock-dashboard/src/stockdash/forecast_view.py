@@ -54,7 +54,7 @@ def signals(conn, now: datetime, day: date | None = None) -> dict:
     buys = [r for r in rows if r["is_candidate"]]
     left = [r for r in rows if not r["is_candidate"]]
     symbols = [r["symbol"] for r in buys + left[:EXCLUDED]]
-    extra = _today(conn, run, v[0]["stage"], [r["symbol"] for r in buys]) if current else {}
+    extra = today(conn, run, v[0]["stage"], [r["symbol"] for r in buys]) if current else {}
     quotes, is_open = (views.quotes(conn, symbols), views.session(conn, now)[1]) if current else ({}, False)
     out |= {"version": version, "stage": v[0]["stage"], "date": day, "dates": dates, "current": current,
             "saved_at": run["saved_at"].astimezone(KST), "on_time": scorecard.on_time(run), "no_buy": run["no_buy"],
@@ -79,7 +79,7 @@ def signals(conn, now: datetime, day: date | None = None) -> dict:
     return out
 
 
-def _today(conn, run: dict, stage_name: str, symbols: list[str]) -> dict[str, dict]:
+def today(conn, run: dict, stage_name: str, symbols: list[str]) -> dict[str, dict]:
     """후보마다 예측을 저장한 뒤 새로 생긴 제한과 공시, 앞으로 5거래일의 권리락, 한도로 계산한 수량"""
     if not symbols:
         return {}

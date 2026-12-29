@@ -197,6 +197,13 @@ export type PaperAsk = { id: number; kind: PaperKind; note: string | null; at: s
 export type PaperLog = { at: string; what: 'ORDER' | 'STATE' | 'ASK'; kind: string; name: string | null; side: 'BUY' | 'SELL' | null; note: string | null
   body: { filled?: number; canceled?: number; rejected?: number; why?: string; text?: string; reasons?: string[]; ok?: boolean; result?: string } }
 export type PaperRun = { id: number; strategy: string; name: string; kind: 'PRACTICE' | 'PAPER'; capital: number; per_symbol: number; started_on: string; slots: number; closing: boolean; why: Goal[] }
+export type Offer = { symbol: string; side: 'BUY' | 'SELL'; name: string; qty: number; close: number; blocked: string | null; cap?: number; prob?: number; exp?: number; rank?: number; news?: string[]; ex_dates?: string[]; reasons?: string[]; avg?: number; stop?: number; days?: number }
+export type Given = { id: number; day: string; symbol: string; side: 'BUY' | 'SELL'; name: string; max_qty: number; bound: number | null; kind: string; by: string; at: string; revoked_at: string | null
+  checked_at: string | null; reason: string | null; price: number | null; qty: number | null; binding: string | null }
+/** day가 없으면 승인할 예측이 없는 날이라 past와 gate만 온다 */
+export type ApprovalPage = { at: string; demo: boolean; day: string | null; confirmed: string | null; passkey: boolean; past: Given[]; gate: { id: 'observe' | 'paper' | 'practice' | 'sender'; value: number; need: number | null }[]
+  phase: 'WAIT' | 'RESERVED' | 'NOW' | 'CLOSED'; opens: string; first: string; until: string; saved_at: string; halt: { state: 'BUY_HALT' | 'FULL_HALT'; reasons: string[] } | null; no_buy: string | null
+  room: { total: number; symbol: number; slots: number; left: number; slots_left: number }; buys: Offer[]; sells: Offer[]; given: Given[] }
 export type PaperPage = { at: string; beat: { at: string; alive: boolean; ready: boolean; note: string | null } | null; state: { state: 'OK' | 'BUY_HALT' | 'FULL_HALT'; reasons: string[]; note: string | null; at: string | null }
   drills: { name: string; ok: boolean | null; detail: string; at: string | null }[]; limit: { total: number; symbol: number; slots: number; loss: number }; asks: PaperAsk[]
   choices: { id: string; name: string; checks: Goal[]; ready: boolean }[]; past: { id: number; name: string; kind: PaperRun['kind']; from: string; to: string; days: number; trips: number; cum: number | null }[] }
