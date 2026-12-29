@@ -38,7 +38,7 @@ def news_near(conn, symbol: str, since: datetime, until: datetime, most: int = 3
         if known <= since:
             continue
         out.append({"kind": "공시", "ref": r["rcept_no"], "symbol": r["symbol"], "text": r["report_nm"].strip(), "url": filings.URL.format(r["rcept_no"]),
-                    "place": "전자공시", "known_at": known, "body": {"plain": p} if (p := filings.explain(r["report_nm"])) else {}})
+                    "place": "전자공시", "known_at": known, "body": {k: v for k, v in (("plain", filings.explain(r["report_nm"])), ("earlier", filings.earlier(conn, r))) if v}})
     for r in conn.execute("SELECT srno, at, title, provider FROM news_title WHERE symbols @> ARRAY[%s] AND at > %s AND at <= %s ORDER BY at DESC LIMIT %s",
                           (symbol, since, until, most)):
         out.append(headline(r, symbol))
@@ -71,9 +71,12 @@ def alive(conn, now: datetime) -> bool:
 
 
 def cost(conn, day: date) -> dict:
+    """오늘과 이번 달에 쓴 비용. 아직 도는 것은 잡아 둔 만큼 센다."""
+    month = conn.execute("SELECT (SELECT usd_per_month FROM agent_budget)::float8 AS cap, coalesce(sum(coalesce(cost_usd, reserved_usd)), 0)::float8 AS used FROM agent_run "
+                         "WHERE day >= %(d)s AND day < %(d)s + interval '1 month'", {"d": day.replace(day=1)}).fetchone()
     r = conn.execute("SELECT (SELECT usd_per_day FROM agent_budget)::float8 AS cap, coalesce(sum(coalesce(cost_usd, reserved_usd)), 0)::float8 AS used FROM agent_run WHERE day = %s",
                      (day,)).fetchone()
-    return {"used": round(r["used"], 2), "limit": r["cap"]}
+    return {"used": round(r["used"], 2), "limit": r["cap"], "month_used": round(month["used"], 2), "month_limit": month["cap"]}
 
 
 def _state(m: dict, today: bool, on: bool) -> str:
@@ -84,7 +87,7 @@ def _state(m: dict, today: bool, on: bool) -> str:
 def _moves(conn, day: date, symbols: list[str] | None = None) -> list[dict]:
     """그날 문턱을 넘은 순간과 마지막 답. 새것이 앞이다."""
     return conn.execute(
-        "SELECT m.*, e.id AS told, e.verdict, e.unknown, e.missing, e.at AS told_at FROM move m LEFT JOIN LATERAL (SELECT * FROM explanation WHERE move_id = m.id ORDER BY id DESC LIMIT 1) e "
+        "SELECT m.*, e.id AS told, e.verdict, e.unknown, e.missing, e.rule, e.at AS told_at FROM move m LEFT JOIN LATERAL (SELECT * FROM explanation WHERE move_id = m.id ORDER BY id DESC LIMIT 1) e "
         "ON true WHERE m.at >= %(a)s AND m.at < %(b)s AND (%(s)s::text[] IS NULL OR m.symbol = ANY(%(s)s)) ORDER BY m.at DESC, m.id DESC",
         {"a": datetime.combine(day, time(), KST), "b": datetime.combine(day + timedelta(days=1), time(), KST), "s": symbols}).fetchall()
 
@@ -132,8 +135,8 @@ def stock(conn, now: datetime, symbol: str) -> dict | None:
         "line": [[round((r["at"] - hours["open_at"]).total_seconds() / 60), num(r["total"], 6), None if r["rest"] is None else num(r["total"] - r["rest"], 6)] for r in rows],
         "last": _last(last, fit) | {"late": today and opened and now - last["at"] > STOPPED},
         "moves": [{"id": m["id"], "at": m["at"].astimezone(KST), "total": num(m["total"], 6), "rest": num(m["rest"], 6), "z": num(m["z"], 2), "state": _state(m, today, out["alive"]),
-                   "told_at": m["told_at"] and m["told_at"].astimezone(KST), "unknown": m["unknown"] or "", "missing": m["missing"] or [], "claims": _claims(conn, m)} for m in moves],
-        "news": [{**{k: x[k] for k in ("kind", "text", "url", "place")}, "known_at": x["known_at"].astimezone(KST), "plain": x["body"].get("plain")} for x in sorted(near, key=lambda x: x["known_at"], reverse=True)],
+                   "told_at": m["told_at"] and m["told_at"].astimezone(KST), "unknown": m["unknown"] or "", "by_rule": m["rule"] is not None, "missing": m["missing"] or [], "claims": _claims(conn, m)} for m in moves],
+        "news": [{**{k: x[k] for k in ("kind", "text", "url", "place")}, "known_at": x["known_at"].astimezone(KST), "plain": " · ".join(v for k in ("plain", "earlier") if (v := x["body"].get(k))) or None} for x in sorted(near, key=lambda x: x["known_at"], reverse=True)],
         "after": [x for x in view.after(conn, symbol) if x["d"] >= since.astimezone(KST).date()]}
 
 

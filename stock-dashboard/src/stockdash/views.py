@@ -418,7 +418,7 @@ JOB_NAMES = {"token": "접속 토큰", "calendar": "거래일 달력", "master":
              "overseas": "해외 시장"}
 WORK_NAMES = {"predict": "다음 거래일 예측", "lock": "예측 확정", "recheck": "예측 재계산", "score": "예측 성과 집계",
               "factor_exam": "영향 요인 검증", "factor_watch": "영향 요인 일일 점검", "factor_agent": "영향 요인 AI 해석",
-              "brief": "아침 요약 작성", "brief_ai": "아침 요약 AI 문장 작성", "brief_mail": "아침 요약 알림 발송"}
+              "brief": "아침 요약 작성", "brief_ai": "공시 이름 AI 풀이", "brief_mail": "아침 요약 알림 발송"}
 
 
 def todo(conn, now: datetime, acct: dict | None, stale: bool, prices: dict) -> list[dict]:

@@ -61,12 +61,12 @@ export type State = { now: string; demo: boolean; market: string; session: boole
 export type Source = { name: string; used: string; last: string | null; state: 'ok' | 'late' | 'bad' | 'none'; text: string; fix: string | null }
 export type Sources = { at: string; late: number; groups: { name: string; note: string | null; rows: Source[] }[] }
 export type MorningLine = { no: number; part: string; basis: 'fact' | 'est'; symbol: string | null; us: boolean; held: boolean; as_of: string; got_at: string; url: string; place: string
-  body: { id?: string; name: string; unit?: string; value?: number; change?: number; diff?: boolean; since?: { d: string; change: number } | null; title?: string; plain?: string | null
+  body: { id?: string; name: string; unit?: string; value?: number; change?: number; diff?: boolean; since?: { d: string; change: number } | null; title?: string; plain?: string | null; by_ai?: boolean
     d?: string | null; what?: string; last?: string; driver?: string; move?: number; effect?: number; err?: number; was?: Mark; now?: Mark; reason?: string; near?: string[] } }
 /** 아침 요약 한 판. 줄마다 원문, 기준일, 받은 시각이 있다 */
 export type Morning = { day: string; version: number; at: string; since: string; today: boolean; watching: number; missing: { name: string; last: string | null }[]; failed: string[]
   minor: number; account: boolean; until: string; closed: string[]; hours: { d: string; open: string }[]; parts: { id: string; name: string; lines: MorningLine[] }[]
-  note: { at: string; market: { text: string; nos: number[] }[]; stocks: { symbol: string; text: string; nos: number[] }[] } | null
+  note: { text: string; nos: number[] }[]
   news: { at: string; title: string; from: string; names: string[] }[] }
 export type MorningPage = { days: string[]; late: boolean; brief: Morning | null }
 export type Pin = { symbol: string; name: string; us: boolean; change?: number | null }
@@ -94,7 +94,7 @@ export type FactorBrief = { id: string; status: string; mark: Mark; grade: strin
 export type Cell = FactorBrief & { d: string; t: string }
 export type FactorDriver = { id: string; name: string; step: number; diff: boolean; bucket: string; sd?: number; max?: number }
 export type Factors = { run: { as_of: string; first: string; split: string; tested: number; passed: number; missing: string[] } | null
-  watch_day: string | null; counts: { [status: string]: number }; note: { body: string; at: string } | null
+  watch_day: string | null; counts: { [status: string]: number }; note: string | null
   changes: { id: string; name: string; was: Mark; now: Mark; as_of: string; reason: string }[]
   drivers: FactorDriver[]; targets: { name: string; beta: number | null }[]; cells: Cell[]
   info: { driver: string; name: string; how: string; used: boolean; share: number | null; h: { [days: string]: FactorBrief | undefined }; drop: Est | null }[]
@@ -120,12 +120,12 @@ export type StockFactors = { status: 'NONE' | 'OUT' | 'OK'; as_of: string | null
 export type MoveState = '찾음' | '짐작' | '못 찾음' | '찾는 중' | '꺼짐' | '버림' | '한도' | '실패'
 export type MoveSource = { no: number; kind: string; text: string; url: string | null; place: string; known_at: string; before: boolean; own: boolean }
 export type MoveClaim = { text: string; role: '이유' | '뒤에 나온 보도' | '배경'; quote: string; sources: MoveSource[] }
-export type Moment = { id: number; at: string; total: number; rest: number; z: number; state: MoveState; told_at: string | null; unknown: string; missing: string[]; claims: MoveClaim[] }
+export type Moment = { id: number; at: string; total: number; rest: number; z: number; state: MoveState; told_at: string | null; unknown: string; by_rule: boolean; missing: string[]; claims: MoveClaim[] }
 /** 마지막으로 나눈 1분. why가 있으면 나누지 못한 까닭이고 나머지 값은 비어 있다 */
 export type Divided = { at: string; late: boolean; total: number; why: string | null; index: string; index_move: number | null; sector_move: number | null; market: number | null; sector: number | null
   parts: { id: string; name: string; diff: boolean; move: number; effect: number }[]; rest: number | null; z: number | null; usual: number | null; missing: string[] }
 export type LiveStock = { symbol: string; name: string; now: string; session: boolean; day: string | null; today: boolean; group: string | null; open?: string; close?: string
-  line: [number, number, number | null][]; last: Divided | null; moves: Moment[]; threshold: number; alive: boolean; cost: { used: number; limit: number }; heard: { filings: string | null; news: string | null }
+  line: [number, number, number | null][]; last: Divided | null; moves: Moment[]; threshold: number; alive: boolean; cost: { used: number; limit: number; month_used: number; month_limit: number }; heard: { filings: string | null; news: string | null }
   news: { kind: string; text: string; url: string | null; place: string; known_at: string; plain: string | null }[]; after: StockFactors['events']
   price: { price: number; diff: number; change: number; at: string; late: boolean } | null; forecast: { status: string; date: string | null; prob: number | null; base: number | null; why: string | null } }
 export type Movers = { day: string; at: string | null; late: boolean; threshold: number; watching: number; crossed: number; undivided: number
@@ -314,3 +314,14 @@ export function useKept<T>(data: T | null): T | null {
   if (data && data !== kept) keep(data)
   return data ?? kept
 }
+
+export type AiKind = { kind: string; name: string; built: boolean; limit: number; usd: number; calls: number; simple: number; tokens_in: number; tokens_out: number; dropped: number; failed: number
+  reused: number; rule: number; sampled: number; blocked: number }
+/** AI 사용 현황. 금액은 달러 */
+export type AiPage = { month: string; day: string; cap: { day: number; month: number; spare: number }; today: number
+  total: { calls: number; tokens_in: number; tokens_out: number; dropped: number; failed: number; usd: number; reused: number; rule: number; blocked: number }
+  kinds: AiKind[]; days: { d: string; usd: number }[]; quality: { name: string; bad: number; n: number; rate: number | null; limit: number; ok: boolean | null; text: string }[]
+  ideas: { name: string; made: number; waiting: number; refused: number; judged: number; kept: number; usd: number; each: number | null }[]
+  moves: { days: number; need: number; rows: { verdict: '찾음' | '짐작' | '못 찾음'; n: number; mean: number | null }[] }
+  models: { name: string; tier: string; calls: number; dropped: number; usd: number; each: number | null }[]
+  recent: { at: string; kind: string; choice: string; why: string; run: number | null; usd: number | null; status: string | null }[] }

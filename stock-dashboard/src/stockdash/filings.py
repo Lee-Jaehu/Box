@@ -61,6 +61,13 @@ PLAIN = [(re.compile(p), text) for p, text in [
     ("사업보고서|반기보고서|분기보고서", "정기 보고서. 확정 실적 포함"),
     ("증권신고서|투자설명서", "신주 또는 채권 발행 전에 내는 설명서"),
     ("증권발행실적보고서", "신주 또는 채권 발행 결과"),
+    ("생산중단", "공장 가동 중단"),
+    ("거래처와의거래중단", "주요 거래처와의 거래 중단"),
+    ("특허권취득", "특허 취득"),
+    ("장래사업.?경영계획", "회사가 발표한 사업 계획"),
+    ("최대주주등소유주식변동", "최대주주와 관계인의 지분 변동"),
+    ("기타경영사항|기타주요경영사항", "정해진 항목에 없는 경영 사항. 원문 확인 필요"),
+    ("투자판단관련주요경영사항", "투자 판단에 관한 주요 사항. 원문 확인 필요"),
 ]]
 FIXED = re.compile(r"\[[^\]]*정정[^\]]*\]")
 UNDONE = re.compile(r"철회|취소|부인|해제")
@@ -74,3 +81,27 @@ def explain(title: str) -> str | None:
         return fixed
     plain = next((text for pattern, text in PLAIN if pattern.search(name)), None)
     return f"{fixed}. {plain}" if fixed and plain else fixed or plain
+
+
+def name_key(title: str) -> str:
+    """풀이를 저장할 때 쓰는 이름. 같은 종류의 공시가 날짜나 정정 표시 때문에 달라 보이지 않게 한다."""
+    return re.sub(r"\([\d.\s년월분기~-]+\)|\s", "", FIXED.sub("", title))[:120]
+
+
+def known(title: str) -> bool:
+    """쉬운 말을 이미 정해 둔 이름인지. 결정을 뒤집는 공시와 처음 보는 이름은 아니다."""
+    return explain(FIXED.sub("", title)) is not None
+
+
+def earlier(conn, r: dict) -> str | None:
+    """정정 공시보다 먼저 나온 같은 이름의 공시. 무엇을 고쳤는지는 원문에만 있다."""
+    if not FIXED.search(r["report_nm"]):
+        return None
+    old = conn.execute("SELECT rcept_dt FROM disclosure WHERE symbol = %s AND rcept_no < %s AND rcept_dt > %s::date - 365 AND report_nm !~ '정정' AND regexp_replace(report_nm, '\\s', '', 'g') = %s "
+                       "ORDER BY rcept_no DESC LIMIT 1", (r["symbol"], r["rcept_no"], r["rcept_dt"], re.sub(r"\s", "", FIXED.sub("", r["report_nm"])))).fetchone()
+    return old and f"같은 이름의 앞 공시 {old['rcept_dt']:%Y-%m-%d} 접수"
+
+
+def words(conn, keys: list[str]) -> dict[str, str]:
+    """AI가 풀이한 공시 이름"""
+    return {r["title"]: r["plain"] for r in conn.execute("SELECT title, plain FROM filing_word WHERE title = ANY(%s)", (keys,))}

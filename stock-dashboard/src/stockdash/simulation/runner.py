@@ -245,7 +245,7 @@ def drain(c: Collector, load: Callable | None = None) -> int:
         log.info("시뮬레이션 %s번 시작", run)
         ok = execute(c.conn, run, c.settings.state_dir, load)
         log.info("시뮬레이션 %s번 %s", run, "완료" if ok else "중단")
-        if ok and c.settings.llm_model and c.conn.execute("SELECT kind FROM sim_run WHERE id = %s", (run,)).fetchone()["kind"] == "RESEARCH" and (no := explain.after(c, run)):
+        if ok and c.settings.llm_model and c.conn.execute("SELECT kind FROM sim_run WHERE id = %s", (run,)).fetchone()["kind"] == "RESEARCH" and (no := explain.after(c, run, auto=True)):
             log.info("AI 분석 안 함: %s", no)
         n += 1
 

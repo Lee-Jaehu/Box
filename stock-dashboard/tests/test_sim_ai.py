@@ -222,7 +222,7 @@ def test_runs_by_itself_only_after_research(ready, collector, ai, market, full, 
 
     from stockdash.brain import llm
     c, asked = collector(datetime(2027, 2, 24, 23, 0)), []
-    monkeypatch.setattr(explain, "read", lambda conn, s, run: asked.append(run) or {})
+    monkeypatch.setattr(explain, "read", lambda conn, s, run, why: asked.append((run, why)) or {})
     store.register(ready, plan())
     assert runner.drain(c, source(market, full)) == 1 and asked == []                        # 모델을 정하지 않았으면 부르지 않는다
     store.ask(ready, "EXPLAIN", {"run": 1})
@@ -235,14 +235,17 @@ def test_runs_by_itself_only_after_research(ready, collector, ai, market, full, 
     c.settings = replace(ai, state_dir=c.settings.state_dir)
     store.register(ready, plan(stocks=61))
     runner.drain(c, source(market, full))
-    assert asked == [2]
+    assert asked == [] and ready.execute("SELECT kind, choice, about FROM agent_gate").fetchall() == [{"kind": "실험", "choice": "규칙", "about": "sim:2"}]   # 차이가 없으면 부르지 않는다
+    store.ask(ready, "EXPLAIN", {"run": 2})
+    runner.drain(c)
+    assert asked == [(2, "화면이나 명령으로 요청")]                                              # 사람이 요청하면 부른다
     monkeypatch.undo()
     monkeypatch.setattr(llm, "client", lambda s: Server("답이 아님").api())
     store.ask(ready, "EXPLAIN", {"run": 1})
     runner.drain(c)
     assert "버림" in lab_view.detail(ready, 1)["asks"][0]["result"]
     ready.execute("UPDATE agent_budget SET usd_per_day = 0.4")
-    assert explain.after(c, 1) == "오늘의 AI 비용 한도 도달"
+    assert explain.after(c, 1).startswith("AI 비용 한도 도달. 오늘 쓸 수 있는 비용")
 
 
 # ───────────── 가설과 재시험 ─────────────

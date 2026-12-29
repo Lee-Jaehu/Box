@@ -2,6 +2,7 @@
 
 - 무엇이 언제 알려졌는지는 코드가 정한다. AI는 코드가 번호를 붙여 준 자료만 근거로 댈 수 있다.
 - 보유 여부, 수량, 금액, 내 생각은 보내지 않는다. 묻는 종목의 이름과 지켜보는 종목들의 움직임만 나간다.
+- 변동보다 먼저 알려진 소식도, 업종의 동반 변동도 없으면 AI를 부르지 않고 코드가 '못 찾음'으로 끝낸다. 열에 하나는 표본으로 물어 이 규칙이 놓치는 것을 잰다.
 - 뉴스와 공시 속 글은 자료일 뿐 지시가 아니다. 정해진 조회만 할 수 있고 웹이나 DB를 마음대로 열지 못한다.
 """
 
@@ -20,13 +21,13 @@ from ..config import KST, ConfigError, redact
 from ..http import ApiError
 from ..jobs import Collector, QualityError
 from . import catalog as cat
-from . import data, llm, view
+from . import data, events, gate, llm, view
 from .agent import ADVICE
 from .live import headline, news_near, since_close
 
 log = logging.getLogger("stockdash")
 
-VERSION = "why-2"
+VERSION = "why-3"
 EVERY = 15                             # 초. 새로 넘은 순간이 있는지 보는 간격
 BUDGET, ROUNDS, SECONDS, WAIT, MAX_TOKENS = 0.50, 8, 150, 90, 6_000
 LATE = timedelta(seconds=90)           # 공시는 1분마다 확인하므로 받은 시각이 실제보다 늦다. 이만큼은 먼저 알려진 것으로 본다
@@ -40,6 +41,7 @@ SYSTEM = """당신은 한국 주식이 장중에 크게 움직인 이유를 찾�
 
 자료를 읽는 법
 - facts에는 번호(no)가 붙어 있습니다. before가 true면 움직임보다 먼저, false면 뒤에 알려진 것입니다. already_moved_pct는 그 소식이 알려졌을 때 미설명 변동이 이미 얼마나 쌓여 있었는지입니다.
+- same_reports는 거의 같은 제목의 기사가 모두 몇 건인지입니다. 하나로 묶었으니 많다고 더 확실한 것이 아닙니다. earlier는 정정 공시의 앞 공시입니다. 앞 공시와 달라진 것만 새 소식입니다.
 - path는 미설명 변동이 시각마다 얼마였는지입니다. 소식보다 먼저 대부분 움직였으면 그 소식은 이유가 아닙니다.
 - 주가가 움직였다는 것만 전하는 기사(특징주, 급등, 급락, 신고가)는 이유가 아닙니다.
 - 모자란 것만 도구로 더 찾으세요. 공시가 이유로 보이면 원문을 읽어 규모를 확인하세요.
@@ -149,13 +151,20 @@ def work(c: Collector, m: dict, api=None) -> str:
     """한 순간의 이유를 찾아 저장하고 판정을 돌려준다. 어떤 실패든 적어 두고 다음으로 간다."""
     s, missing = c.settings, refresh(c)
     case = Case(c, m)
-    who, out, verdict = None, None, "실패"
+    who, out, verdict, about = None, None, "실패", f"move:{m['id']}"
     try:
         case.start()
+        found, said = gate.leads([*case.facts.values()], m["rest"], case.moved_before)
+        if sample := not found and gate.sampled(about):
+            said = f"표본 확인 · {said}"
+        elif not found:
+            gate.note(c.conn, "이유", about, "규칙", said)
+            save(c.conn, m["id"], None, "못 찾음", None, case, missing, c.now(), said)
+            return "못 찾음"
         api = (api or llm.client(s)).with_options(timeout=WAIT)
         who, out = llm.converse(c.conn, s, api, kind="이유", version=VERSION, system=SYSTEM, text=json.dumps(case.payload(missing), ensure_ascii=False),
                                 reply=Answer, tools=tool_specs(), call=case.call, check=case.check, max_tokens=MAX_TOKENS, budget=BUDGET, rounds=ROUNDS,
-                                seconds=SECONDS, detail={"move": m["id"]})
+                                seconds=SECONDS, detail={"move": m["id"]}, about=about, why=said, simple=True, sample=sample)
         verdict = out.verdict
     except llm.Discarded as e:
         who, verdict = e.run, "버림"
@@ -181,13 +190,13 @@ def refresh(c: Collector) -> list[str]:
     return missing
 
 
-def save(conn, move: int, who: int | None, verdict: str, out: Answer | None, case: "Case", missing: list[str], at: datetime) -> int:
+def save(conn, move: int, who: int | None, verdict: str, out: Answer | None, case: "Case", missing: list[str], at: datetime, rule: str | None = None) -> int:
     with conn.transaction():
         for f in case.facts.values():
             conn.execute("INSERT INTO move_fact (move_id, no, kind, ref, symbol, text, url, place, known_at, before, body) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) "
                          "ON CONFLICT DO NOTHING", (move, f["no"], f["kind"], f["ref"], f["symbol"], f["text"][:400], f["url"], f["place"], f["known_at"], f["before"], Jsonb(f["body"])))
-        e = conn.execute("INSERT INTO explanation (move_id, run_id, verdict, unknown, missing, at) VALUES (%s,%s,%s,%s,%s,%s) RETURNING id",
-                         (move, who, verdict, out.unknown.strip()[:200] if out else "", missing, at)).fetchone()["id"]
+        e = conn.execute("INSERT INTO explanation (move_id, run_id, verdict, unknown, missing, at, rule) VALUES (%s,%s,%s,%s,%s,%s,%s) RETURNING id",
+                         (move, who, verdict, out.unknown.strip()[:200] if out else "", missing, at, rule)).fetchone()["id"]
         for i, x in enumerate(out.claims if out else [], 1):
             conn.execute("INSERT INTO claim (explanation_id, seq, text, role, nos, quote) VALUES (%s,%s,%s,%s,%s,%s)",
                          (e, i, x.text.strip().rstrip("."), x.role, sorted({*x.nos}), x.quote.strip()))
@@ -226,7 +235,7 @@ class Case:
         """AI를 부르기 전에 코드가 모으는 것: 이 종목의 소식, 같은 묶음 종목의 소식과 움직임, 업종 지수, 요소"""
         m, at = self.m, self.m["at"]
         since = since_close(self.conn, self.day)
-        for f in news_near(self.conn, m["symbol"], since, self.now):
+        for f in events.merge(news_near(self.conn, m["symbol"], since, self.now), at):
             self._keep(f)
         peers = self.peers()
         names = {p["symbol"]: p["name"] for p in peers}
@@ -238,7 +247,7 @@ class Case:
                                 "url": filings.URL.format(r["rcept_no"]), "place": "전자공시", "known_at": r["received_at"],
                                 "body": {"plain": p} if (p := filings.explain(r["report_nm"])) else {}})
         for p in sorted(peers, key=lambda p: -abs(p["rest"]))[:5]:
-            self._keep({"kind": "종목", "ref": p["symbol"], "symbol": p["symbol"], "url": None, "place": "1분 단위 분해", "known_at": at, "body": {},
+            self._keep({"kind": "종목", "ref": p["symbol"], "symbol": p["symbol"], "url": None, "place": "1분 단위 분해", "known_at": at, "body": {"rest": round(p["rest"], 6)},
                         "text": f"같은 업종 {p['name']}: 전일 대비 {view.pct(p['total'])}, 미설명 변동 {view.pct(p['rest'])}"})
         minute = self.conn.execute("SELECT * FROM move_minute WHERE symbol = %s AND at = %s", (m["symbol"], at)).fetchone()
         if minute:
@@ -265,6 +274,10 @@ class Case:
         """그때까지 설명되지 않는 몫이 얼마나 움직여 있었나"""
         past = [p["rest"] for p in self.path if p["at"] <= at]
         return round(past[-1] * 100, 2) if past else 0.0 if self.path and at < self.path[0]["at"] else None
+
+    def moved_before(self, f: dict) -> float | None:
+        """그 소식이 알려지기 바로 전까지의 몫. 공시는 받은 시각이 늦으므로 그만큼 앞을 본다."""
+        return self._moved(f["known_at"] - (LATE if f["kind"] == "공시" else timedelta(minutes=1)))
 
     def show(self, no: int) -> dict:
         f = self.facts[no]

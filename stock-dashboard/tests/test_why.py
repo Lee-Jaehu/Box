@@ -187,7 +187,7 @@ def test_a_mistake_can_be_fixed_once(conn, rang, ai):
     (Server(GOOD, stop="refusal"), "버림", "버림"), (Server(GOOD, stop="max_tokens"), "버림", "버림"), (Server(READ, stop="schema_enforcement_failed"), "버림", "버림"),
     (Server('{"verdict": "찾'), "버림", "버림"), (Server({"verdict": "아마도", "claims": [], "unknown": ""}), "버림", "버림"), (Server(GOOD, status=529), "실패", "실패")])
 def test_broken_replies(conn, rang, ai, server, verdict, status):
-    assert look(conn, rang, ai, server) == verdict and len(server.asked) == 1
+    assert look(conn, rang, ai, server) == verdict and len(server.asked) == (3 if verdict == "실패" else 1)     # 붐빌 때만 두 번 더 부른다
     run = conn.execute("SELECT * FROM agent_run").fetchone()
     assert run["status"] == status and (float(run["cost_usd"]) == 0) == (verdict == "실패")
     assert len(why.pending(conn, at("11:36"))) == (verdict == "실패") and why.pending(conn, at("11:32")) == []
@@ -254,13 +254,14 @@ def test_one_run_never_spends_more_than_it_reserved(conn, rang, ai):
 
 def test_two_runs_at_once_stay_under_the_daily_limit(conn, ai):
     conn.execute("UPDATE agent_budget SET usd_per_day = 1.2")
+    conn.execute("UPDATE agent_share SET usd_per_day = 1.2 WHERE kind = '이유'")
     path = conn.execute("SHOW search_path").fetchone()["search_path"]
 
     def reserve(_):
         with psycopg.connect(conn.info.dsn, autocommit=True, row_factory=psycopg.rows.dict_row) as c:
             c.execute(f"SET search_path = {path}")
             try:
-                return llm._open(c, ai, "이유", "x", 0.5, None)
+                return llm._open(c, llm.models(ai, False)[0], "이유", "x", 0.5, None)
             except llm.OverBudget:
                 return None
     with ThreadPoolExecutor(6) as pool:

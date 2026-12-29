@@ -34,7 +34,7 @@ export const Delta = ({ v, children }: { v: number; children: ReactNode }) =>
 const BASIS = {
   fact: ['확인된 사실', '공시, 공식 발표, 실제 거래 자료'],
   est: ['통계적 추정', '과거 자료로 계산한 값. 원인을 뜻하지 않음'],
-  sum: ['AI 요약', '저장된 자료를 AI가 이어 적은 글. 자료에 없는 숫자와 이유는 제외'],
+  word: ['AI 풀이', '공시 이름의 뜻을 AI가 풀이한 글. 내용은 원문 확인 필요'],
   ai: ['AI 가설', 'AI가 적은 설명. 자료로 확인되지 않음'],
 } as const
 

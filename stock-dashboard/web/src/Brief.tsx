@@ -36,9 +36,9 @@ export function BriefCard() {
   const filings = part('filing'), rest = b.parts.filter(p => p.id !== 'market' && p.id !== 'filing' && p.lines.length)
   return <Card title="아침 요약" sub={`${hm(b.at)} 기준`} right={<a className="more" href="#/brief">전체 보기</a>}>
     {values.length > 0 && <dl className="vals">{values.map(x => <div key={x.no}><dt>{x.body.name}</dt><dd>{size(x.body.value!, x.body.unit!)} <Move v={x.body.change!} diff={x.body.diff!} /></dd></div>)}</dl>}
-    {b.note && b.note.market.length > 0 && <p className="said"><Basis kind="sum" /> {b.note.market.map(n => n.text).join('. ')}</p>}
+    {b.note.length > 0 && <p className="said">{b.note.map(n => n.text).join('. ')}</p>}
     {filings.length > 0 ? <ul className="moved linked">{filings.slice(0, 3).map(x => <li key={x.no}><span><Name x={x} /> {x.body.title}</span><a href={x.url} target="_blank" rel="noreferrer">원문</a>
-      {x.body.plain && <small>{x.body.plain}</small>}</li>)}</ul> : <p className="note">{noFilings(b)}</p>}
+      {x.body.plain && <small>{x.body.plain}{x.body.by_ai && ' · AI 풀이'}</small>}</li>)}</ul> : <p className="note">{noFilings(b)}</p>}
     {(filings.length > 3 || rest.length > 0) && <p className="note">{[filings.length > 3 && `공시 ${filings.length - 3}건 추가`, ...rest.map(p => `${p.name} ${p.lines.length}건`)].filter(Boolean).join(' · ')}</p>}
     {b.failed.length > 0 && <p className="note old">미수신 · {b.failed.join(', ')}</p>}
   </Card>
@@ -57,7 +57,7 @@ export function BriefPage() {
       <section className="card bare slim"><b>{mdk(b.day)} {hm(b.at)} 기준</b><span className="sub">{mdk(b.since)} 이후 신규</span>
         {d.days.length > 1 && <label className="date">조회 날짜<select value={b.day} onChange={e => setDay(e.target.value === d.days[0] ? null : e.target.value)}>{d.days.map(x => <option key={x} value={x}>{mdk(x)}</option>)}</select></label>}</section>
       {b.failed.length > 0 && <p className="warnbar" role="status">{b.failed.join(', ')} 수신 실패 · 누락된 내용이 있을 수 있음</p>}
-      {b.note && (b.note.market.length > 0 || b.note.stocks.length > 0) && <Note b={b} />}
+      {b.note.length > 0 && <Note b={b} />}
       <Market b={b} />
       <Filings b={b} />
       <div className="g2"><Schedule b={b} /><Care b={b} /></div>
@@ -77,11 +77,9 @@ const toLine = (no: number) => {
 
 function Note({ b }: { b: Morning }) {
   const all = b.parts.flatMap(p => p.lines), name = (no: number) => all.find(x => x.no === no)?.body.name
-  const name_of = (symbol: string) => all.find(x => x.symbol === symbol && !x.us)?.body.name
-  return <Card title="요약" right={<Basis kind="sum" />}>
-    <ul className="moved">{[...b.note!.market.map(n => ({ ...n, who: null })), ...b.note!.stocks.map(n => ({ ...n, who: name_of(n.symbol) }))].map((n, i) =>
-      <li key={i}><p className="said">{n.who && <b>{n.who} </b>}{n.text}</p>
-        <small>근거 {n.nos.map((no, j) => <span key={no}>{j > 0 && ', '}<button className="to" onClick={() => toLine(no)}>{n.who ? '공시' : name(no)}</button></span>)}</small></li>)}</ul>
+  return <Card title="요약" right={<Basis kind="fact" />}>
+    <ul className="moved">{b.note.map((n, i) => <li key={i}><p className="said">{n.text}</p>
+      <small>근거 {n.nos.map((no, j) => <span key={no}>{j > 0 && ', '}<button className="to" onClick={() => toLine(no)}>{name(no)}</button></span>)}</small></li>)}</ul>
   </Card>
 }
 
@@ -99,7 +97,7 @@ function Market({ b }: { b: Morning }) {
 function Filings({ b }: { b: Morning }) {
   const rows = lines(b, 'filing')
   return <Card title="보유·관심종목 공시" sub={`${b.watching}종목`} right={<Basis kind="fact" />}>
-    {rows.length ? <ul className="moved">{rows.map(x => <li key={x.no} id={`line-${x.no}`} tabIndex={-1}><span><Name x={x} /> {x.body.title}</span>{x.body.plain && <p>{x.body.plain}</p>}<Source x={x} b={b} /></li>)}</ul>
+    {rows.length ? <ul className="moved">{rows.map(x => <li key={x.no} id={`line-${x.no}`} tabIndex={-1}><span><Name x={x} /> {x.body.title}</span>{x.body.plain && <p>{x.body.plain}{x.body.by_ai && <> <Basis kind="word" /></>}</p>}<Source x={x} b={b} /></li>)}</ul>
       : <p className="empty">{noFilings(b)}</p>}
     {b.minor > 0 && <p className="note">임원·대주주 지분 보고 {b.minor}건 제외</p>}
     {!b.account && <p className="note">국내 잔고 미수신 · 관심종목만 조회</p>}

@@ -12,7 +12,7 @@ from typing import Literal
 from psycopg.types.json import Jsonb
 from pydantic import BaseModel, Field, ValidationError
 
-from ..brain import llm
+from ..brain import gate, llm
 from ..brain.agent import NUMBER
 from ..brain.why import FORBID, SURE
 from ..jobs import Collector
@@ -242,19 +242,25 @@ def refuse(conn, run_id: int) -> str | None:
     return None
 
 
-def after(c: Collector, run_id: int) -> str | None:
-    """작업으로 돌리고 실패한 까닭을 돌려준다. 하루 한도를 넘으면 부르지 않는다."""
+def after(c: Collector, run_id: int, auto: bool = False) -> str | None:
+    """작업으로 돌리고 실패한 까닭을 돌려준다. auto는 실험이 끝나 저절로 부르는 것이다. 그때는 읽을 만한 차이가 있을 때만 부른다."""
     if not c.settings.llm_model:
         return "AI 설정 없음 (LLM_MODEL)"
     if no := refuse(c.conn, run_id):
         return no
-    said = {}
+    said, why = {}, "화면이나 명령으로 요청"
+    if auto:
+        rows = Case(c.conn, run_id).board.rows
+        if not (n := sum(r["grade"] != cases.GRADES[0] for r in rows)):
+            gate.note(c.conn, "실험", f"sim:{run_id}", "규칙", f"비교 {len(rows)}가지에서 차이 미확인")
+            return f"비교 {len(rows)}가지에서 급락을 가르는 차이 미확인. 필요하면 직접 요청"
+        why = f"차이가 보이는 비교 {n}가지"
 
     def work() -> dict:
         try:
-            return read(c.conn, c.settings, run_id)
-        except llm.OverBudget:
-            said["why"] = "오늘의 AI 비용 한도 도달"
+            return read(c.conn, c.settings, run_id, why=why)
+        except llm.OverBudget as e:
+            said["why"] = f"AI 비용 한도 도달. {e}"
             raise
         except llm.Discarded:
             said["why"] = "AI의 답이 검사를 통과하지 못해 버림"
@@ -263,12 +269,13 @@ def after(c: Collector, run_id: int) -> str | None:
     return None if c.run("sim_agent", c.today, work) else said.get("why", "AI 요청 실패. 작업 기록 확인 필요")
 
 
-def read(conn, settings, run_id: int, api=None) -> dict:
+def read(conn, settings, run_id: int, api=None, why: str = "직접 요청") -> dict:
     if no := refuse(conn, run_id):
         raise BadPlan(no)
     x = Case(conn, run_id)
     who, out = llm.converse(conn, settings, api or llm.client(settings).with_options(timeout=WAIT), kind="실험", version=VERSION, system=SYSTEM, text=json.dumps(x.payload(), ensure_ascii=False),
-                            reply=Reply, tools=tool_specs(), call=x.call, check=x.check, max_tokens=MAX_TOKENS, budget=BUDGET, rounds=ROUNDS, seconds=SECONDS, detail={"sim": run_id})
+                            reply=Reply, tools=tool_specs(), call=x.call, check=x.check, max_tokens=MAX_TOKENS, budget=BUDGET, rounds=ROUNDS, seconds=SECONDS, detail={"sim": run_id},
+                            about=f"sim:{run_id}", why=why)
     return keep(conn, run_id, who, x, out)
 
 

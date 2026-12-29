@@ -240,72 +240,75 @@ def ai(settings):
     return replace(settings, llm_key="sk-test-key", llm_model="시험용-모델", llm_price_in=3.0, llm_price_out=15.0)
 
 
-def test_ai_never_learns_what_i_hold(conn, collector, ready, ai, monkeypatch):
-    from stockdash.brain import llm
-    filing(conn, MINE, "유상증자결정", date(2026, 12, 28))
-    filing(conn, "100390", "현금ㆍ현물배당결정", date(2026, 12, 28), 2)
+def test_market_sentences_come_from_the_numbers(conn, collector, ready):
+    """해외 시장 문장은 AI 없이 코드가 만든다. 같은 쪽으로 움직인 것끼리 묶고, 저장한 줄의 숫자를 그대로 쓴다."""
     ready.feeds.codes |= {"SPX": 1, "SOX": 5}
-    ref = lambda sent, word: next(x["ref"] for x in sent["lines"] if word in x["text"])
-    note = lambda sent, name: next(x for x in sent["stocks"] if x["name"] == name)
+    brief.run(collector(at()))
+    note = brief.view(conn, at().replace(tzinfo=KST))["brief"]["note"]
+    lines = {r["no"]: r for r in body(conn)["market"]}
+    assert [n["text"] for n in note] == ["S&P500 2.40%, 미국 반도체 지수 0.57% 상승. 나스닥 종합 보합", "미국 10년물 금리, 원·달러 환율 보합", "WTI 원유 0.05% 상승. 뉴욕 금 보합"]
+    assert [lines[n]["body"]["id"] for n in note[0]["nos"]] == ["SPX", "SOX", "NASDAQ"]
+    assert conn.execute("SELECT count(*) AS n FROM agent_run").fetchone()["n"] == 0
+
+
+ODD, TURNED = "기술도입ㆍ이전계약체결", "[기재정정]유상증자결정 철회"
+
+
+def test_ai_sees_only_filing_names(conn, collector, ready, ai, monkeypatch):
+    from stockdash.brain import llm
+    filing(conn, MINE, ODD + "(2026.12.28)", date(2026, 12, 28))
+    filing(conn, SMALL, TURNED, date(2026, 12, 28), 2)
+    filing(conn, SMALL, "유상증자결정", date(2026, 12, 28), 3)                       # 정해 둔 말이 있어 묻지 않는다
+    filing(conn, "100390", "주식병합절차개시", date(2026, 12, 28), 4)                 # 남의 공시를 섞는다
+    says = {ODD: "외부 기술을 들여오는 계약 체결", "유상증자결정철회": "새 주식을 발행해 자금 조달 결정", "주식병합절차개시": "여러 주식을 하나로 합치는 절차 시작"}
 
     def answer(sent):
-        spx, sox, won = ref(sent, "S&P500"), ref(sent, "반도체"), ref(sent, "원·달러")
-        good = {"text": "S&P500 2.40%, 미국 반도체 지수 0.57% 상승", "refs": [spx, sox]}
-        mine, other = note(sent, "가상전자"), note(sent, "다른39")
-        return {"market": [good, good | {"refs": []}, good | {"text": "S&P500 2.4% 상승"}, good | {"text": "S&P500 2.40% 하락"},
-                           {"text": "금리 영향으로 S&P500 상승", "refs": [spx]}, {"text": "S&P500 추가 상승 전망", "refs": [spx]}, {"text": "원·달러 환율 보합", "refs": [won, "M99"]}],
-                "stocks": [{"name": "가상전자", "text": "신주 발행으로 자금 조달 결정", "refs": [mine["filings"][0]["ref"]]},
-                           {"name": "가상전자", "text": "배당 결정", "refs": [other["filings"][0]["ref"]]},     # 남의 공시를 댔다
-                           {"name": "다른39", "text": "주주 배당 결정", "refs": [other["filings"][0]["ref"]]}]}
+        return {"words": [{"no": x["no"], "plain": says[x["name"]]} for x in sent["names"]] + [{"no": 99, "plain": "없는 번호"}]}
     s, c = Server(answer), collector(at())
     c.settings = ai
     monkeypatch.setattr(llm, "client", lambda _: s.api())
     assert brief.run(c)
     text = s.asked[0]["messages"][0]["content"]
     sent = json.loads(text)
-    assert set(sent) == {"day", "lines", "stocks"} and len(sent["stocks"]) == 30 and {"가상전자", "가상식품", "가상조선"} < {x["name"] for x in sent["stocks"]}
-    assert [set(x) for x in sent["stocks"]] == [{"name", "filings"}] * 30          # 보유인지, 얼마인지 적지 않는다
-    assert "DEMOA" not in text and "보유" not in text and "관심" not in text and "000010" not in text
-    got = brief.view(conn, at().replace(tzinfo=KST))["brief"]["note"]
-    assert [m["text"] for m in got["market"]] == ["S&P500 2.40%, 미국 반도체 지수 0.57% 상승"]
-    assert [(x["symbol"], x["text"]) for x in got["stocks"]] == [(MINE, "신주 발행으로 자금 조달 결정")]
-    lines = {r["no"]: r["text"] for rows in body(conn).values() for r in rows}
-    assert lines[got["market"][0]["nos"][0]].startswith("S&P500") and "유상증자" in lines[got["stocks"][0]["nos"][0]]
+    assert set(sent) == {"names"} and [x["name"] for x in sent["names"]] == sorted(says) and all(set(x) == {"no", "name"} for x in sent["names"])
+    assert not any(w in text for w in (*NAMES, *NAMES.values(), "DEMOA", "보유", "관심", "2026"))
+    got = {x["body"]["title"]: x["body"] for p in brief.view(conn, at().replace(tzinfo=KST))["brief"]["parts"] if p["id"] == "filing" for x in p["lines"]}
+    assert got[ODD + "(2026.12.28)"]["plain"] == says[ODD] and got[ODD + "(2026.12.28)"]["by_ai"]
+    assert got[TURNED]["plain"] == "기존 공시 정정" and "by_ai" not in got[TURNED]                 # 철회를 결정이라고 적은 답은 버린다
+    assert "by_ai" not in got["유상증자결정"]
+
+    says["유상증자결정철회"] = ""                                                     # 두 번 물어도 모르면 더 묻지 않는다
     brief.run(c)
-    assert len(s.asked) == 1                                                       # 같은 판에는 다시 묻지 않는다
-
-
-def test_order_and_numbers_do_not_show_my_sectors(conn, collector, ready):
-    """바뀐 영향 관계는 내 업종의 것부터 저장한다. 그 순서와 빈 번호를 그대로 보내면 무엇을 갖고 있는지 알 수 있다."""
+    assert len(s.asked) == 2 and [x["name"] for x in json.loads(s.asked[1]["messages"][0]["content"])["names"]] == ["유상증자결정철회"]
     from stockdash.brain import writer
-    brief.run(collector(at()))
-    for n, name in ((40, "나 관계"), (41, "가 관계")):                                # 저장한 순서는 나, 가
-        conn.execute("INSERT INTO brief_line (day, version, no, part, basis, as_of, got_at, url, place, text, body) VALUES (%s,1,%s,'relation','est',%s,%s,'#/factors/x','영향 요소 시험',%s,%s)",
-                     (DAY, n, DAY, at(), name, Jsonb({"id": name, "near": ["가상전자"] if n == 40 else []})))
-    sent, known = writer.payload(conn, brief._latest(conn, DAY))
-    assert [x["text"] for x in sent["lines"]][-2:] == ["가 관계", "나 관계"] and "가상전자" not in json.dumps(sent["lines"], ensure_ascii=False)
-    refs = [x["ref"] for x in sent["lines"]]
-    assert [int(r[1:]) for r in refs] == [*range(1, len(refs) + 1)] and {known[r]["no"] for r in refs[-2:]} == {40, 41}
+    assert writer.unknown(conn, brief._latest(conn, DAY)) == []
+
+
+def test_no_call_when_every_name_is_known(conn, collector, ready, ai, monkeypatch):
+    from stockdash.brain import llm
+    filing(conn, MINE, "유상증자결정", date(2026, 12, 28))
+    filing(conn, OTHER, ODD, date(2026, 12, 28), 2)                                  # 내 종목이 아닌 것 때문에 부르지는 않는다
+    c = collector(at())
+    c.settings = ai
+    monkeypatch.setattr(llm, "client", lambda _: pytest.fail("물을 것이 없는데 불렀다"))
+    assert brief.run(c)
+
+
+@pytest.mark.parametrize("bad", ["수혜가 기대되는 계약", "지금 사야 하는 까닭", "300억원 규모 계약", "실적 부진 영향으로 체결", "가" * 81, ""])
+def test_guesses_in_a_filing_name_are_dropped(bad):
+    from stockdash.brain import writer
+    assert not writer.usable(bad, ODD) and writer.usable("외부 기술을 들여오는 계약 체결", ODD)
 
 
 def test_the_page_stays_when_ai_fails(conn, collector, ready, ai, monkeypatch):
     from stockdash.brain import llm
-    s, c = Server(status=529), collector(at())
+    filing(conn, MINE, ODD, date(2026, 12, 28))
+    s, c = Server(status=400), collector(at())
     c.settings = ai
     monkeypatch.setattr(llm, "client", lambda _: s.api())
     assert brief.run(c) and brief.run(c) and brief.run(c) and len(s.asked) == 2    # 두 번까지만
     b = brief.view(conn, at().replace(tzinfo=KST))["brief"]
-    assert b["note"] is None and b["parts"][0]["lines"]
-
-
-def test_order_sent_to_ai_does_not_follow_my_list(conn, collector, ready):
-    import random
-
-    from stockdash.brain import writer
-    brief.run(collector(at()))
-    b = brief._latest(conn, DAY)
-    names = lambda seed: [x["name"] for x in writer.payload(conn, b, random.Random(seed))[0]["stocks"]]
-    assert names(1) != names(2) and sorted(names(1)) == sorted(names(2))
+    assert b["note"] and b["parts"][0]["lines"]
 
 
 # ───────────── 알림과 확인 ─────────────

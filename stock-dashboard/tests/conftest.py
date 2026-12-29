@@ -59,3 +59,10 @@ def collector(conn, settings, http_kw):
     def make(now: datetime):
         return Collector(conn, settings, now=lambda: now.replace(tzinfo=KST), http_kw=http_kw)
     return make
+
+
+@pytest.fixture(autouse=True)
+def no_waiting(monkeypatch):
+    """AI 서버가 바쁠 때 쉬는 시간을 시험에서는 0으로 둔다"""
+    from stockdash.brain import llm
+    monkeypatch.setattr(llm, "WAITS", (0, 0))

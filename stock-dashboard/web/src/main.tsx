@@ -1,6 +1,7 @@
 import { StrictMode, useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { usePoll, type Model, type Positions, type Scorecard, type State, type Summary } from './api'
+import { AiUsage } from './Ai'
 import { BriefPage } from './Brief'
 import { FactorsPage, FactorTests } from './Factors'
 import { hm, md, mdk, won } from './format'
@@ -27,7 +28,7 @@ import { Fail, Icon, Tooltip, Wait } from './ui'
 type Page = readonly [to: string, name: string]
 // 앞은 투자 판단에 쓰는 화면, 뒤는 분석 엔진을 관리하는 화면이다. 둘을 섞지 않는다 (docs/06 6절)
 const MENU: readonly Page[] = [['', '내 자산'], ['holdings', '보유 종목'], ['scenario', '시나리오'], ['paper', '모의투자'], ['stock', '종목 검색'], ['screen', '조건 검색'], ['surge', '급등 관찰'], ['signals', '5거래일 예측'], ['scorecard', '예측 성과'], ['factors', '영향 요인']]
-const ENGINE: readonly Page[] = [['model', '모델 검증'], ['tests', '요인 검증'], ['surge-study', '급등 연구'], ['lab', '시뮬레이션'], ['records', '예측 기록'], ['sources', '데이터 상태']]
+const ENGINE: readonly Page[] = [['model', '모델 검증'], ['tests', '요인 검증'], ['surge-study', '급등 연구'], ['lab', '시뮬레이션'], ['records', '예측 기록'], ['ai', 'AI 사용'], ['sources', '데이터 상태']]
 const OTHER: readonly Page[] = [['analysis', '변동 원인'], ['brief', '아침 요약'], ['more', '설정']]
 const PAGES = [...MENU, ...ENGINE, ...OTHER]
 const OWN = MENU.slice(1, 4), STOCKS = MENU.slice(4, 7), FORECAST = MENU.slice(7)
@@ -108,6 +109,7 @@ function App() {
       {page === 'paper' && <PaperPageView />}
       {page === 'model' && model.data && <ModelPage data={model.data} />}
       {page === 'sources' && <SourcesPage />}
+      {page === 'ai' && <AiUsage />}
       {page === 'brief' && <BriefPage />}
       {page === 'analysis' && <AnalysisPage symbol={route.arg} />}
       {page === 'factors' && <FactorsPage id={route.hypo} />}

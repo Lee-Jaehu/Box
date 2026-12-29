@@ -1,7 +1,7 @@
 """아침 요약. 06:40에 한 장을 만들고, 07:30에 들어온 것이 있으면 08:20에 새 판을 더한다. docs/06 4.1절
 
 줄마다 원문 링크, 자료 기준일, 받은 시각이 있다. 하나라도 없으면 그 줄을 뺀다. 숫자와 줄의 글은 모두 여기서 만든다.
-AI(brain/writer.py)는 저장이 끝난 뒤에 줄을 이어 적기만 하므로, 꺼져 있거나 멈춰도 요약은 나온다.
+맨 위의 문장도 저장한 숫자를 코드가 이어 적은 것이다(sentences). AI(brain/writer.py)는 처음 보는 공시 이름의 뜻만 풀이하므로, 꺼져 있거나 멈춰도 요약은 나온다.
 """
 
 import logging
@@ -28,6 +28,7 @@ BACK = 10                              # 요약을 오래 쉬었어도 이보다
 AHEAD = 5                              # 일정을 보는 거래일
 FELT = 0.003                           # 요소의 몫이 이보다 작으면 주의 종목에 넣지 않는다
 CARES, CHANGES = 6, 8
+SAID = (("SPX", "NASDAQ", "SOX"), ("US10Y", "USDKRW"), ("WTI", "GOLD"))      # 맨 위 문장에 함께 적는 값
 
 KIND = "https://kind.krx.co.kr/"
 WARNED = ("한국거래소 투자경고·위험", KIND + "investwarn/investattentwarnrisky.do?method=investattentwarnriskyMain")
@@ -44,7 +45,7 @@ PAID = "현금.현물배당결정"
 
 # ───────────── 만들기 ─────────────
 def run(c: Collector, again: bool = False) -> bool:
-    """밤사이 나온 것을 받고, 요약을 저장하고, AI의 문장을 붙이고, 준비됐다고 알린다."""
+    """밤사이 나온 것을 받고, 요약을 저장하고, 처음 보는 공시 이름을 풀이하고, 준비됐다고 알린다."""
     from .brain import writer  # AI 도구는 여기서만 부른다
     day = c.today
     try:
@@ -333,6 +334,21 @@ def relations(conn, who: list[dict], since: date, day: date) -> list[dict]:
 
 
 # ───────────── 화면 ─────────────
+def sentences(lines: list[dict]) -> list[dict]:
+    """해외 시장을 한두 줄로. 같은 쪽으로 움직인 것끼리 묶고, 까닭은 적지 않는다."""
+    at = {x["body"].get("id"): x for x in lines if x["part"] == "market" and x["body"].get("id")}
+    out = []
+    for ids in SAID:
+        ways: dict[str, list[dict]] = {}
+        for x in (at[i] for i in ids if i in at):
+            ways.setdefault(moved(x["body"]["change"], x["body"]["diff"], "", "보합").split()[-1], []).append(x)
+        said = [", ".join(f"{x['body']['name']} {moved(x['body']['change'], x['body']['diff'], '').rsplit(' ', 1)[0]}" if way != "보합" else x["body"]["name"] for x in rows) + f" {way}"
+                for way, rows in ways.items()]
+        if said:
+            out.append({"text": ". ".join(said), "nos": [x["no"] for rows in ways.values() for x in rows]})
+    return out
+
+
 def view(conn, now: datetime, day: date | None = None) -> dict:
     now = now.astimezone(KST)
     days = [r["day"] for r in conn.execute("SELECT DISTINCT day FROM brief WHERE day <= %s ORDER BY 1 DESC LIMIT 20", (now.date(),))]
@@ -347,7 +363,10 @@ def view(conn, now: datetime, day: date | None = None) -> dict:
     held = {(w["us"], w["symbol"]) for w in b["meta"]["mine"] if w["held"]}
     lines = [{k: x[k] for k in ("no", "part", "basis", "symbol", "us", "as_of", "url", "place", "body")} | {
         "got_at": x["got_at"].astimezone(KST), "held": (x["us"], x["symbol"]) in held} for x in _lines(conn, b)]
-    note = conn.execute("SELECT body, at FROM brief_note WHERE day = %s AND version = %s", (b["day"], b["version"])).fetchone()
+    said = filings.words(conn, [filings.name_key(x["body"]["title"]) for x in lines if x["part"] == "filing"])
+    for x in lines:                    # 정해 둔 말이 없는 이름에만 AI의 풀이를 붙인다
+        if x["part"] == "filing" and not filings.known(x["body"]["title"]) and (word := said.get(filings.name_key(x["body"]["title"]))):
+            x["body"] = x["body"] | {"plain": f"{x['body']['plain']}. {word}" if x["body"]["plain"] else word, "by_ai": True}
     names = {w["symbol"]: w["name"] for w in b["meta"]["mine"] if not w["us"]}
     news = conn.execute("SELECT at, title, provider, symbols FROM news_title WHERE symbols && %s AND at >= %s AND at <= %s ORDER BY at DESC LIMIT 60",
                         ([*names], datetime.combine(b["since"], time(), KST), b["at"])).fetchall()
@@ -355,7 +374,7 @@ def view(conn, now: datetime, day: date | None = None) -> dict:
         "day": b["day"], "version": b["version"], "at": b["at"].astimezone(KST), "since": b["since"], "today": b["day"] == now.date(),
         "watching": len(b["meta"]["mine"]), **{k: b["meta"][k] for k in ("missing", "failed", "minor", "account", "until", "closed", "hours")},
         "parts": [{"id": k, "name": name, "lines": [x for x in lines if x["part"] == k]} for k, name in PARTS.items()],
-        "note": note and note["body"] | {"at": note["at"].astimezone(KST)},
+        "note": sentences(lines),
         "news": [{"at": n["at"].astimezone(KST), "title": n["title"], "from": n["provider"], "names": [names[s] for s in n["symbols"] if s in names][:3]} for n in news]}}
 
 

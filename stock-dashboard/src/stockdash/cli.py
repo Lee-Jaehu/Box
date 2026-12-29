@@ -35,6 +35,7 @@ PAPER = {"check": "주문 없이 접속만 확인한다", "drill": "고장 훈�
 SIM = {"run": "실험을 하나 돌린다. 종류: 기준 실험, 모델 비교, 급등·급락 전조, 변수 제거, 매매 전략, 전체", "list": "실험 목록과 진행", "show": "결과 읽기 (번호)",
        "cancel": "기다리거나 도는 실험을 멈춘다 (번호)", "confirm": "신호 후보를 그 실험이 보지 못한 새 자료로 한 번 확인한다 (번호)", "explain": "급락으로 끝난 예측을 AI가 분석한다. 실험마다 한 번 (번호)",
        "adopt": "AI가 제안한 가설을 채택한다 (가설 번호)", "reject": "가설을 기각한다 (가설 번호)", "retest": "채택한 가설을 새 자료로 한 번 시험한다 (번호)"}
+AI = {"limit": "한도를 바꾼다. 예: limit --month 10 --day 2, limit '변동 원인' --month 5", "forget": "저장한 답을 다시 쓰지 않게 한다 (실행 번호)"}
 FLOWS = {"입금": "DEPOSIT", "출금": "WITHDRAW", "배당": "DIVIDEND", "이자": "INTEREST"}
 
 
@@ -88,6 +89,11 @@ def main(argv: list[str] | None = None) -> int:
     q.add_argument("--set", action="append", metavar="이름=값", help="run: 설정을 바꾼다. 예: --set stocks=100 --set horizons=1,5,20 --set trading=on")
     y = sub.add_parser("why", help="크게 움직인 이유 찾기 (계속 켜 둔다)")
     y.add_argument("--once", action="store_true", help="남은 것만 하고 끝낸다")
+    i = sub.add_parser("ai", help="AI 사용 현황: 이번 달 비용, 기능별 호출과 재사용", formatter_class=argparse.RawDescriptionHelpFormatter, epilog="\n".join(f"{k:8} {v}" for k, v in AI.items()))
+    i.add_argument("step", choices=[*AI], nargs="?")
+    i.add_argument("what", nargs="?", help="limit: 기능 이름(적지 않으면 전체), forget: 실행 번호")
+    i.add_argument("--day", type=float, help="limit: 하루 한도(달러)")
+    i.add_argument("--month", type=float, help="limit: 한 달 한도(달러)")
     sub.add_parser("status", help="오늘 작업과 남은 문제")
     h = sub.add_parser("history", help="자료마다 되받을 수 있는 첫날을 물어보고 실험을 몇 개 할지 정한다")
     h.add_argument("--fill", action="store_true", help="2020년부터의 수급과 환율·금리, 2018년 사업보고서부터의 재무 자료를 받는다. 끊기면 다시 실행해 이어 간다")
@@ -221,6 +227,9 @@ def _run(args, settings, conn) -> bool:
     if args.cmd == "why":
         from .brain import why
         return why.run(c, once=args.once)
+    if args.cmd == "ai":
+        from .brain import usage
+        return usage.main(conn, c.now(), args)
     if args.cmd == "status":
         return status(conn, c.today)
     if args.cmd == "verify":

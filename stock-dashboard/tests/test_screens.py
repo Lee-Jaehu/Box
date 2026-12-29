@@ -452,7 +452,7 @@ def test_demo_fills_only_an_empty_db(conn, settings, client, capsys):
     assert m["models"][0]["id"] == "v1.0-2027H1" and m["retrain_failed"] is None
     # 화면에 나가는 글은 모두 같은 문체다. 명령은 데이터 상태 화면에서만 준다 (docs/03 5절)
     one = [client.get("/api/factors/one", params={"id": h}).json() for h in ("SENS:SOX:반도체:0", "SENS:GOLD:게임:0", "PRED:frgn_5:전체 종목:5", "EVENT:RIGHTS:전체 종목:20")]
-    held, paths = [h["symbol"] for h in a["account"]["rows"]], ("sources", "brief", "pins", "positions", "market", "factors", "brain/movers", "us/chart?symbol=DEMOA", "screen", "surge", "surge/study", "surge/spot", "sim", "sim/runs/1", "sim/runs/2", "scenario")
+    held, paths = [h["symbol"] for h in a["account"]["rows"]], ("sources", "brief", "pins", "positions", "market", "factors", "brain/movers", "us/chart?symbol=DEMOA", "screen", "surge", "surge/study", "surge/spot", "sim", "sim/runs/1", "sim/runs/2", "scenario", "ai")
     per = [f"{p.format(x)}" for x in (*held, sig["rows"][0]["symbol"], "0D0060", "0D0050", "0D0070") for p in ("symbols/{}/chart", "symbols/{}/factors", "brain/{}")]
     pages = {p: client.get(f"/api/{p}") for p in (*paths, *per)}
     assert {r.status_code for r in pages.values()} == {200}

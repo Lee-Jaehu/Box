@@ -85,11 +85,11 @@ const ago = (at: string | null, now: string) => {
 
 function Analysis({ d }: { d: LiveStock }) {
   const v = d.last, p = d.price, f = d.forecast, same = v && v.why === null, late = !!p?.late || !!v?.late
-  const spent = d.cost.used >= d.cost.limit
+  const c = d.cost, spent = c.used >= c.limit || c.month_used >= c.month_limit
   return <>
     <section className="chips live">{d.session && (late ? <span className="bad"><Icon name="warn" />시세 지연</span> : <b><i className="pulse" />{v?.why ? '계산 불가' : '1분 간격 갱신'}</b>)}{!d.session && <b>장 마감</b>}
       <span>시세 {ago(p?.at ?? null, d.now)}</span><span>공시 {ago(d.heard.filings, d.now)}</span><span>뉴스 {ago(d.heard.news, d.now)}</span>
-      <span className={spent ? 'old' : ''}>AI 분석 비용 ${d.cost.used.toFixed(2)} / ${d.cost.limit.toFixed(2)}</span></section>
+      <span className={spent ? 'old' : ''}>AI 비용 오늘 ${c.used.toFixed(2)} / ${c.limit.toFixed(2)} · 이번 달 ${c.month_used.toFixed(2)} / ${c.month_limit.toFixed(2)}</span></section>
     <section className="card bare"><div className="kpi">
       <Kpi label={p ? `${p.at.slice(0, 10) === d.now.slice(0, 10) ? '' : `${md(p.at)} `}${hm(p.at)} 현재` : '현재가'} value={p ? `${won(p.price)}원` : '−'}>{p ? <Delta v={p.diff}>{won(Math.abs(p.diff))}원 ({pct(p.change)})</Delta> : '미수신'}</Kpi>
       <Kpi label="시장·업종 요인" value={same ? pct(v.total - v.rest!) : '−'} tone={same ? tone(v.total - v.rest!) : ''}>
@@ -157,11 +157,11 @@ function DayChart({ d }: { d: LiveStock }) {
 const NOTE: Record<MoveState, (m: Moment, d: LiveStock) => ReactNode> = {
   '찾음': () => '변동 전에 알려진 소식과 시각·크기가 맞음 · 원인 미확정',
   '짐작': () => '이 종목의 직접 소식 아님 · 원인 미확정',
-  '못 찾음': (m, d) => `${hm(m.told_at!)}까지의 공시, 기사 제목, 동일 업종 종목에서 원인 미확인${d.today && minutes(m.at, d.now) < 30 ? ' · 30분간 재확인' : ''}`,
+  '못 찾음': (m, d) => `${hm(m.told_at!)}까지의 공시, 기사 제목, 동일 업종 종목에서 원인 미확인${m.by_rule ? ' · AI 호출 없이 판정' : ''}${d.today && minutes(m.at, d.now) < 30 ? ' · 30분간 재확인' : ''}`,
   '찾는 중': () => '약 3분 소요',
   '꺼짐': () => '변동 요인 수치와 공시·뉴스 목록만 제공',
   '버림': () => 'AI 답변이 근거와 맞지 않음 · 공시와 뉴스 직접 확인 필요',
-  '한도': (_, d) => (d.today ? `일일 한도 $${d.cost.limit.toFixed(2)} 사용 · 내일 재개` : '당일 분석 비용 한도 도달'),
+  '한도': (_, d) => (d.today ? (d.cost.month_used >= d.cost.month_limit ? '이번 달 AI 비용 한도 도달 · 다음 달 재개' : 'AI 비용 한도 도달 · 변동 요인 수치와 공시·뉴스 목록만 제공') : 'AI 비용 한도 도달로 미분석'),
   '실패': (_, d) => `AI 응답 오류${d.today ? ' · 자동 재시도' : ''}`,
 }
 

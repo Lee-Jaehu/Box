@@ -86,13 +86,14 @@ def test_minutes_that_cannot_be_divided_have_no_numbers(conn, collector, world, 
 
 
 def test_every_state_of_the_search(conn, collector, world):
+    conn.execute("UPDATE agent_share SET usd_per_day = NULL")
     step(collector, world, "11:25", a=0.09)
     assert state(conn, at("11:26")) == "꺼짐"
     beat(conn, at("11:25"))
     assert state(conn, at("11:26")) == "찾는 중" and state(conn, at("11:29")) == "꺼짐"          # 신호가 2분 넘게 끊기면 꺼진 것이다
     asked(conn, at("11:26"))
     assert state(conn, at("11:29")) == "찾는 중" and state(conn, at("11:40")) == "꺼짐"          # 묻는 동안에는 몇 분 기다린다
-    assert live.cost(conn, DAY) == {"used": 0.5, "limit": 2.0}
+    assert live.cost(conn, DAY) == {"used": 0.5, "limit": 2.0, "month_used": 0.5, "month_limit": 10.0}
     for verdict in ("실패", "버림", "한도", "못 찾음"):
         tell(conn, verdict)
         assert state(conn, at("11:29")) == verdict                                              # 답이 여럿이면 마지막 것

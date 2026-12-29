@@ -44,7 +44,7 @@ function Overview() {
       <Kpi label="최근 점검" value={d.watch_day ? mdk(d.watch_day) : '−'}><a href="#/tests">검증 상세</a></Kpi>
     </div>
       <p className="note">과거 상관관계 기준 · 인과관계 미확정 · 통과한 관계의 약 10%는 우연일 수 있음</p>
-      {d.note && <p className="said"><Basis kind="sum" /> {d.note.body}</p>}
+      {d.note && <p className="said"><Basis kind="est" /> {d.note}</p>}
     </section>
     <Scenario d={d} />
     <div className="g2"><Changes d={d} /><Traits d={d} /></div>

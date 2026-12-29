@@ -7,7 +7,7 @@ from pathlib import Path
 
 from psycopg.types.json import Jsonb
 
-from . import account, brief, cal, db, feeds, pins, us
+from . import account, brief, cal, db, feeds, filings, pins, us
 from .config import KST, Settings, load_hours
 from .jobs import Collector, breadth_of
 from .watch import save_quotes
@@ -132,6 +132,7 @@ def fill(conn, settings: Settings) -> None:
         _spot(conn, days)
         _paper(conn, days, master)
         _lab(conn)
+        _ai(conn, [d for d in days if (d.year, d.month) == (TODAY.year, TODAY.month)])
         for d in days[-60:]:
             db.save_breadth(conn, d, breadth_of(conn, d, days))
 
@@ -350,7 +351,7 @@ def _factors(conn, days: list[date], symbols: list[str]) -> None:
         past = data.upto(d, int(d.p.days.searchsorted(pd.Timestamp(first))))
         run.register(conn)
         items, info = exam.exam(past, run.hypos(conn))
-        got = run.store(conn, past, items, info)
+        run.store(conn, past, items, info)
     run.check(conn, d, conn.execute("SELECT * FROM factor_run ORDER BY id DESC LIMIT 1").fetchone())
 
     # 마지막 날의 움직임을 나눠 보려면 그날의 시장 값이 있어야 한다. 늦게 발표되는 값은 마지막 이틀을 비워 둔다
@@ -368,11 +369,6 @@ def _factors(conn, days: list[date], symbols: list[str]) -> None:
     with conn.cursor() as cur:
         cur.executemany("INSERT INTO macro_raw (series, obs_date, value, name, source, revision, payload_hash, received_at) VALUES (%s,%s,%s,%s,'예시',1,'예시',%s)", rows)
 
-    who = conn.execute("INSERT INTO agent_run (kind, tier, prompt_version, reserved_usd, cost_usd, ended_at, status, detail) "
-                       "VALUES ('검증', '분석', '예시', 0.01, 0, now(), '끝', %s) RETURNING id", (Jsonb({"run": got["run"]}),)).fetchone()["id"]
-    conn.execute("INSERT INTO factor_note (run_id, body, agent_run_id) VALUES (%s, %s, %s)", (
-        got["run"], ("외국인 순매수와 이후 5거래일 수익률의 관계가 약화되어 확인 목록에서 제외. 미국 반도체 지수와 반도체 업종의 관계는 최근 자료에서도 유지. "
-                     "동반 변동 결과로 인과관계는 미확인"), who))
     for key, channel, why, other in (
             ("SENS:SOX:반도체:0", "수익성", "세계 반도체 주문 기대가 미국 주가에 먼저 반영된 뒤 국내 반도체 기업의 이익 기대도 변화",
              "미국 주식 전체 상승에 따른 동반 상승 가능성"),
@@ -380,6 +376,9 @@ def _factors(conn, days: list[date], symbols: list[str]) -> None:
         conn.execute("UPDATE factor_hypo SET channel = %s, why = %s, other = %s, plausible = '높음' WHERE id = %s AND why IS NULL", (channel, why, other, key))
     run.add(conn, "SENS", "USDKRW", "자동차", 0, "KRW_WEAK", 1, "원화 약세가 이어질 때 환율이 이익 전망에 더 크게 반영될 가능성", "AI", "수익성",
             "원화 약세기와 세계 경기 둔화기의 중복")
+
+
+ODD = "기술도입ㆍ이전계약체결(자율공시)"        # 쉬운 말을 정해 두지 않은 이름
 
 
 def _morning(conn, days: list[date]) -> None:
@@ -408,6 +407,7 @@ def _morning(conn, days: list[date]) -> None:
     filed(4, "단일판매ㆍ공급계약체결", last, 901, t("20:31", last))
     filed(2, "[기재정정]주요사항보고서(자기주식취득결정)", last, 902, t("20:31", last))
     filed(3, "임원ㆍ주요주주특정증권등소유상황보고서", last, 903, t("20:31", last))
+    filed(4, ODD, last, 906, t("20:31", last))
     filed(2, "영업(잠정)실적(공정공시)", date(2026, 2, 27), 904, t("20:31", date(2026, 2, 27)))
     conn.execute("INSERT INTO cash_dividend (symbol, record_date, ex_date, pay_date, amount, payload, payload_hash, received_at) VALUES (%s,%s,%s,%s,620,'{}','예시',%s)",
                  (code(4), date(2027, 3, 2), date(2027, 2, 26), date(2027, 4, 20), t("13:31", last)))
@@ -423,20 +423,13 @@ def _morning(conn, days: list[date]) -> None:
     conn.execute("INSERT INTO restriction (symbol, checked_at, blocked, reasons, payload) VALUES (%s, %s, true, '{단기과열}', '{}')", (code(6), t("07:31")))
     brief.make(conn, t("08:21"), [])
 
-    # AI의 문장도 예시다. 숫자는 저장한 줄에서 옮기고, 진짜 답과 같은 검사를 지나야 한다
-    b = brief._latest(conn, TODAY)
-    lines = brief._lines(conn, b)
-    at = lambda i: next(x for x in lines if x["body"].get("id") == i)
-    pct = lambda i: f"{abs(at(i)['body']['change']) * (1 if at(i)['body']['diff'] else 100):.2f}"
-    deal = next(x for x in lines if x["part"] == "filing" and x["symbol"] == code(4))
-    body = {"market": [{"text": f"미국 반도체 지수 {pct('SOX')}% 하락. 나스닥 종합 {pct('NASDAQ')}%, S&P500 {pct('SPX')}% 하락", "nos": [at(i)["no"] for i in ("SOX", "NASDAQ", "SPX")]},
-                       {"text": f"미국 10년물 금리 {pct('US10Y')}%p, WTI 원유 {pct('WTI')}% 상승", "nos": [at(i)["no"] for i in ("US10Y", "WTI")]}],
-            "stocks": [{"symbol": code(4), "text": "매출 대비 규모가 큰 공급 계약 체결. 금액과 기간은 원문 참고", "nos": [deal["no"]]}]}
-    known = {str(x["no"]): {"text": x["text"], "change": x["body"].get("change")} for x in lines}
-    assert all(writer.usable(x["text"], [str(n) for n in x["nos"]], known) for x in body["market"] + body["stocks"])
-    who = conn.execute("INSERT INTO agent_run (kind, tier, prompt_version, reserved_usd, cost_usd, ended_at, status, detail) "
-                       "VALUES ('요약', '분석', '예시', 0.01, 0, now(), '끝', '{}') RETURNING id").fetchone()["id"]
-    conn.execute("INSERT INTO brief_note (day, version, agent_run_id, body, at) VALUES (%s,%s,%s,%s,%s)", (TODAY, b["version"], who, Jsonb(body), t("08:22")))
+    # 처음 보는 공시 이름의 풀이도 예시다. 진짜 답과 같은 검사를 지나야 한다
+    name, plain = filings.name_key(ODD), "외부에서 기술을 들여오거나 넘기는 계약 체결"
+    assert writer.unknown(conn, brief._latest(conn, TODAY)) == [name] and writer.usable(plain, name)
+    who = conn.execute("INSERT INTO agent_run (kind, tier, prompt_version, day, started_at, reserved_usd, cost_usd, ended_at, status, tokens_in, tokens_out, detail) "
+                       "VALUES ('요약', '간단', '예시', %s, %s, 0.01, 0.0006, %s, '끝', 1120, 410, '{\"model\": \"간단 모델 (예시)\"}') RETURNING id", (TODAY, t("08:21"), t("08:22"))).fetchone()["id"]
+    conn.execute("INSERT INTO agent_gate (at, day, kind, about, choice, why, run_id) VALUES (%s,%s,'요약','filing:예시','호출','풀이 없는 공시 이름 1개',%s)", (t("08:21"), TODAY, who))
+    conn.execute("INSERT INTO filing_word (title, plain, agent_run_id, at) VALUES (%s,%s,%s,%s)", (name, plain, who, t("08:22")))
 
 
 # 오늘 장중에 나눈 것처럼 보일 종목: 업종 코드, 시장 민감도, 업종 민감도, 하루 고유 변동
@@ -450,7 +443,7 @@ TODAY_BURST = {17: (38, 26, 0.02), 29: (61, 22, 0.16), 46: (22, 30, 0.22), 58: (
 
 def _moves(conn, settings: Settings, last: date) -> None:
     """S9와 S1 '주요 변동 종목'용. 1분마다의 가격은 지어내지만, 나누고 문턱을 넘었는지 보고 답을 검사하는 일은 진짜 코드가 한다."""
-    from .brain import split, why
+    from .brain import gate, split, why
     day, rng = cal.get(conn, TODAY), random.Random(3)
     t = lambda hhmm, s=0: datetime.combine(TODAY, time.fromisoformat(hhmm), KST) + timedelta(seconds=s)
     minutes = [day["open_at"] + timedelta(minutes=i) for i in range(1, int((NOW - day["open_at"]).total_seconds() // 60) + 1)]
@@ -517,8 +510,9 @@ def _moves(conn, settings: Settings, last: date) -> None:
             claims = [("오전 7시 31분 유상증자 결정 공시, 변동 약 세 시간 전", "배경", [no["공시", "주요사항보고서(유상증자결정)"]])]
         out = why.Answer(verdict=verdict, claims=[why.Claim(text=a, role=b, nos=c, quote="") for a, b, c in claims], unknown=unknown)
         assert not (wrong := case.check(out)), wrong
-        who = conn.execute("INSERT INTO agent_run (kind, tier, prompt_version, day, started_at, reserved_usd, cost_usd, ended_at, status, detail) "
-                           "VALUES ('이유', '분석', '예시', %s, %s, 0.5, %s, %s, '끝', '{}') RETURNING id", (TODAY, m["at"], dollars, at)).fetchone()["id"]
+        who = conn.execute("INSERT INTO agent_run (kind, tier, prompt_version, day, started_at, reserved_usd, cost_usd, ended_at, status, tokens_in, tokens_out, detail) "
+                           "VALUES ('이유', '분석', '예시', %s, %s, 0.5, %s, %s, '끝', %s, 3900, '{\"model\": \"분석 모델 (예시)\"}') RETURNING id", (TODAY, m["at"], dollars, at, round(dollars * 4e5))).fetchone()["id"]
+        conn.execute("INSERT INTO agent_gate (at, day, kind, about, choice, why, run_id) VALUES (%s,%s,'이유',%s,'호출',%s,%s)", (m["at"], TODAY, f"move:{m['id']}", gate.leads([*case.facts.values()], m["rest"], case.moved_before)[1], who))
         why.save(conn, m["id"], who, verdict, out, case, [], at)
     for key, ago in (("heard_filings", 22), ("heard_news", 134), ("why_alive", 9)):
         conn.execute("INSERT INTO app_meta VALUES (%s, %s)", (key, (NOW - timedelta(seconds=ago)).isoformat()))
@@ -751,8 +745,10 @@ def _lab_note(conn, run: int) -> None:
                         ideas=[explain.Guess(no=r["no"], why=a, other=b) for r, (a, b) in zip(ideas, why, strict=False)])
     if bad := x.check(out):                            # 예시의 글도 진짜와 같은 검사를 지난다
         raise RuntimeError(bad[0])
-    who = conn.execute("INSERT INTO agent_run (kind, tier, prompt_version, reserved_usd, cost_usd, ended_at, status, detail) "
-                       "VALUES ('실험', '분석', '예시', 0.01, 0, now(), '끝', %s) RETURNING id", (Jsonb({"sim": run}),)).fetchone()["id"]
+    who = conn.execute("INSERT INTO agent_run (kind, tier, prompt_version, day, started_at, reserved_usd, cost_usd, ended_at, status, tokens_in, tokens_out, detail) "
+                       "VALUES ('실험', '분석', '예시', %s, %s, 0.5, 0.19, %s, '끝', 71000, 4600, %s) RETURNING id",
+                       (TODAY, NOW - timedelta(hours=2), NOW - timedelta(hours=2), Jsonb({"sim": run, "model": "분석 모델 (예시)"}))).fetchone()["id"]
+    conn.execute("INSERT INTO agent_gate (at, day, kind, about, choice, why, run_id) VALUES (%s,%s,'실험',%s,'호출','화면이나 명령으로 요청',%s)", (NOW - timedelta(hours=2), TODAY, f"sim:{run}", who))
     explain.keep(conn, run, who, x, out)
     if first := conn.execute("SELECT id FROM sim_idea WHERE run_id = %s ORDER BY id LIMIT 1", (run,)).fetchone():
         store.decide(conn, first["id"], "채택")
@@ -764,3 +760,30 @@ def check(conn) -> None:
         raise RuntimeError("예시 자료 DB입니다. 진짜 자료는 다른 DB에 받으세요 (DATABASE_URL)")
 
 
+def _ai(conn, days: list[date]) -> None:
+    """AI 사용 현황용. 이번 달에 부른 것과 부르지 않은 것의 기록을 지어낸다. 오늘 것은 앞에서 화면마다 만들었다."""
+    at = lambda i, hhmm: datetime.combine(days[i], time.fromisoformat(hhmm), KST)
+    said = {"호출": "변동 전에 알려진 소식 2건", "규칙": "변동 전에 알려진 공시·기사와 업종 동반 변동 없음", "표본": "표본 확인 · 변동 전에 알려진 공시·기사와 업종 동반 변동 없음"}
+
+    def run(when, kind, choice, why, usd, tokens, out, status="끝", tier="분석") -> int:
+        who = conn.execute("INSERT INTO agent_run (kind, tier, prompt_version, day, started_at, ended_at, reserved_usd, cost_usd, status, tokens_in, tokens_out, detail) "
+                           "VALUES (%s,%s,'예시',%s,%s,%s,0.5,%s,%s,%s,%s,%s) RETURNING id",
+                           (kind, tier, when.date(), when, when + timedelta(minutes=2), usd, status, tokens, out, Jsonb({"model": f"{tier} 모델 (예시)"}))).fetchone()["id"]
+        conn.execute("INSERT INTO agent_gate (at, day, kind, about, choice, why, run_id) VALUES (%s,%s,%s,'예시',%s,%s,%s)", (when, when.date(), kind, choice, why, who))
+        return who
+
+    def skip(when, kind, choice, why, who=None):
+        conn.execute("INSERT INTO agent_gate (at, day, kind, about, choice, why, run_id) VALUES (%s,%s,%s,'예시',%s,%s,%s)", (when, when.date(), kind, choice, why, who))
+
+    run(at(0, "22:31"), "검증", "호출", "설명 없는 관계 5건, 달라진 상태 2건", 0.083, 6200, 2900)
+    who = run(at(1, "08:21"), "요약", "호출", "풀이 없는 공시 이름 3개", 0.0009, 1210, 560, tier="간단")
+    skip(at(1, "08:36"), "요약", "재사용", "풀이 없는 공시 이름 3개", who)
+    for i, (hhmm, usd) in enumerate((("10:12", 0.021), ("13:40", 0.018), ("09:47", 0.024), ("11:05", 0.017), ("14:22", 0.02), ("10:51", 0.023), ("09:33", 0.019))):
+        day = min(2 * i + 1, len(days) - 1)
+        run(at(day, hhmm), "이유", "호출", said["호출"], usd, round(usd * 2.4e6), 3600, tier="간단")
+        for k in range(1 + i % 3):
+            skip(at(day, f"1{k + 1}:2{i}"), "이유", "규칙", said["규칙"])
+    run(at(4, "10:31"), "이유", "호출", said["호출"], 0.022, 52000, 3900, "버림", "간단")
+    run(at(4, "10:33"), "이유", "호출", "간단 모델의 답을 버려 분석 모델에 재요청", 0.21, 84000, 4100)
+    run(at(8, "13:02"), "이유", "표본", said["표본"], 0.16, 66000, 2100)
+    skip(at(3, "19:20"), "실험", "규칙", "비교 41가지에서 차이 미확인")

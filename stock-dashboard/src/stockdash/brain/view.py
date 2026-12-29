@@ -72,7 +72,6 @@ def overview(conn) -> dict:
     rows = conn.execute(ROWS.format(more="e.detail->'ablation' AS ablation, e.detail->'day' AS day, e.detail->'net' AS net")).fetchall()
     used = {r["driver"]: r["share"] for r in weights(conn)}
     seen = {r["driver"] for r in rows if r["kind"] == "SENS"}
-    note = conn.execute("SELECT body, at FROM factor_note WHERE run_id = %s ORDER BY at DESC LIMIT 1", (last["id"],)).fetchone()
     beta = {r["grp"]: r["b"] for r in conn.execute("SELECT grp, avg(market) AS b FROM factor_stock WHERE run_id = %s AND grp IS NOT NULL GROUP BY 1",
                                                    (last["id"],))}
     cells = [r for r in rows if r["kind"] == "SENS" and r["horizon"] == 0 and not r["cond"]]
@@ -83,7 +82,7 @@ def overview(conn) -> dict:
                 "passed": last["passed"], "by_chance": info["by_chance"], "missing": [_missing(n) for n in info["missing"]]},
         "counts": {"확인": sum(r["status"] == "확인" for r in rows), "약해짐": sum(state_of(r) == "약해짐" for r in rows),
                    "관찰": sum(r["status"] == "관찰" for r in rows), "보류": sum(r["status"] == "보류" for r in rows), "제안": len(out["proposals"])},
-        "note": note, "changes": changes(conn),
+        "note": told(conn, last), "changes": changes(conn),
         "drivers": [{"id": d.id, "name": d.name, "step": d.step, "diff": d.diff, "bucket": d.bucket, **info["moves"].get(d.id, {})} for d in cat.DRIVERS if d.id in seen],
         "targets": [{"name": t, "beta": 1.0 if t == cat.KOSPI else num(beta.get(t), 3)} for t in
                     sorted(strong, key=lambda t: (t != cat.KOSPI, -strong[t], t))],
@@ -95,6 +94,16 @@ def overview(conn) -> dict:
                    if any(r["kind"] == "EVENT" and r["driver"] == k for r in base)],
         "special": [{"name": cat.label(r["id"]), "origin": r["origin"], **_brief(r)} for r in rows if r["cond"]],
         "natural": info["natural"], "ablation": info["ablation"]}
+
+
+def told(conn, last: dict) -> str | None:
+    """이번 시험에서 달라진 것. 첫 시험은 견줄 것이 없어 적지 않는다."""
+    rows = conn.execute("SELECT hypo_id, now FROM factor_log WHERE as_of = %s AND as_of > (SELECT min(as_of) FROM factor_run) AND now IN ('확인','관찰','보류') ORDER BY id", (last["as_of"],)).fetchall()
+    out = []
+    for now, name in (("확인", "새로 확인"), ("보류", "보류로 변경"), ("관찰", "새로 관찰")):
+        if ids := [r["hypo_id"] for r in rows if r["now"] == now]:
+            out.append(f"{name} {len(ids)}건({' / '.join(cat.label(i) for i in ids[:2])}{' 외' if len(ids) > 2 else ''})")
+    return " · ".join(out) or None
 
 
 def _missing(n: str) -> str:

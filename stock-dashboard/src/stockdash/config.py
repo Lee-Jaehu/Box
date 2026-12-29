@@ -62,6 +62,9 @@ class Settings:
     llm_model: str | None = None                                # 영향 요소 검증이 쓰는 AI. 없으면 AI 없이 돈다
     llm_price_in: float = 0.0                                   # 토큰 100만 개의 값(달러)
     llm_price_out: float = 0.0
+    llm_low_model: str | None = None                            # 쉬운 일에 먼저 쓰는 값싼 모델. 없으면 모두 위의 모델이 한다
+    llm_low_price_in: float = 0.0
+    llm_low_price_out: float = 0.0
 
     def __post_init__(self):
         if self.kis_env not in KIS_BASE:
@@ -79,6 +82,8 @@ class Settings:
             raise ConfigError("모의투자의 앱키와 계좌가 실전과 같습니다. 모의투자용으로 따로 받은 것을 넣으세요")
         if self.llm_model and not (self.llm_key and self.llm_price_in > 0 and self.llm_price_out > 0):
             raise ConfigError("LLM_MODEL을 넣었으면 ANTHROPIC_API_KEY, LLM_PRICE_IN, LLM_PRICE_OUT도 넣어야 합니다. 단가를 모르면 하루 한도를 지킬 수 없습니다")
+        if self.llm_low_model and not (self.llm_model and self.llm_low_price_in > 0 and self.llm_low_price_out > 0):
+            raise ConfigError("LLM_LOW_MODEL은 LLM_MODEL에 더해 쓰는 것입니다. LLM_LOW_PRICE_IN, LLM_LOW_PRICE_OUT도 넣어야 합니다")
 
     @staticmethod
     def _digits(account: str | None) -> str:
@@ -145,6 +150,9 @@ def load_settings() -> Settings:
         llm_model=os.environ.get("LLM_MODEL", "").strip() or None,
         llm_price_in=float(os.environ.get("LLM_PRICE_IN") or 0),
         llm_price_out=float(os.environ.get("LLM_PRICE_OUT") or 0),
+        llm_low_model=os.environ.get("LLM_LOW_MODEL", "").strip() or None,
+        llm_low_price_in=float(os.environ.get("LLM_LOW_PRICE_IN") or 0),
+        llm_low_price_out=float(os.environ.get("LLM_LOW_PRICE_OUT") or 0),
     )
 
 

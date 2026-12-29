@@ -18,7 +18,7 @@ from pydantic import BaseModel, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from . import brief, db, forecast_view, health, model_view, pins, scorecard, us, views
-from .brain import live, scenario
+from .brain import live, scenario, usage
 from .brain import view as factor_view
 from .config import KST, ROOT, Settings
 from .costs import load_costs
@@ -276,6 +276,10 @@ def create_app(settings: Settings, connect=None, dist=DIST) -> FastAPI:
             raise HTTPException(409, "시세 자료 없음") from None
         except scenario.BadScenario as e:
             raise HTTPException(422, str(e)) from None
+
+    @app.get("/api/ai")
+    def ai(c: Conn):
+        return usage.page(c, clock(c)[0])
 
     @app.get("/api/paper")
     def paper_page(c: Conn):
