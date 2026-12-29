@@ -1,23 +1,22 @@
 """화면이 부르는 API. 이 프로그램은 증권사 키를 읽지 않고 증권사에 접속하지 않는다.
 
-화면이 바꿀 수 있는 것은 관심종목(pin), 조건 검색의 기록, 모의투자와 시뮬레이션의 요청 줄(paper_ask, sim_ask)뿐이다. 주문은 요청을 읽은 주문 프로그램이 모의 계좌에만 낸다. DB 계정도 그만큼만 쓸 수 있게 나눈다(deploy/web_role.sql).
+VPN으로 온 요청은 로그인해야 한다(login.py). 화면이 바꿀 수 있는 것은 관심종목(pin), 조건 검색의 기록, 모의투자와 시뮬레이션의 요청 줄(paper_ask, sim_ask), 로그인과 알림 받을 곳뿐이다. 주문은 요청을 읽은 주문 프로그램이 모의 계좌에만 낸다. DB 계정도 그만큼만 쓸 수 있게 나눈다(deploy/web_role.sql).
 """
 
 import logging
-import os
 import re
 from collections.abc import Iterator
 from datetime import date, datetime
 from typing import Annotated
 
 import psycopg
-from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Response
 from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from . import brief, db, forecast_view, health, model_view, pins, scorecard, us, views
+from . import brief, db, forecast_view, health, login, model_view, pins, push, scorecard, us, views
 from .brain import live, scenario, usage
 from .brain import view as factor_view
 from .config import KST, ROOT, Settings
@@ -76,6 +75,26 @@ class Wish(BaseModel):
     moves: list[Move] = Field(max_length=20)
 
 
+class Code(BaseModel):
+    code: str = Field(max_length=20)
+
+
+class NewKey(Code):
+    name: str = Field(max_length=60)
+    credential: dict
+
+
+class Where(BaseModel):
+    endpoint: str | None = Field(None, max_length=1000)
+
+
+class Sub(BaseModel):
+    endpoint: str = Field(max_length=1000)
+    p256dh: str = Field(max_length=120)
+    auth: str = Field(max_length=40)
+    kinds: list[str] = Field(max_length=20)
+
+
 class Edit(BaseModel):
     name: str | None = None
     hidden: bool | None = None
@@ -89,17 +108,21 @@ def by_screen(x_stockdash: Annotated[str | None, Header()] = None) -> None:
 
 def create_app(settings: Settings, connect=None, dist=DIST) -> FastAPI:
     connect = connect or (lambda: db.connect(settings.dsn))
-    app = FastAPI(title="stockdash", docs_url=None, redoc_url=None, openapi_url=None)
-    # 다른 사이트가 내 브라우저를 통해 이 주소를 읽지 못하게 접속 이름을 제한한다. CORS도 열지 않는다
-    hosts = [h.strip() for h in os.environ.get("STOCKDASH_HOSTS", "").split(",") if h.strip()]
-    app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost", *hosts])
-    costs, shelf = load_costs(settings.costs_file), screen.Shelf()
 
     def conn() -> Iterator[psycopg.Connection]:
         with connect() as c:
             yield c
 
     Conn = Annotated[psycopg.Connection, Depends(conn)]
+
+    def guard(c: Conn, request: Request) -> None:
+        login.guard(c, request)
+
+    # 앱 전체에 걸어 두므로 새로 더한 주소도 저절로 로그인을 거친다
+    app = FastAPI(title="stockdash", docs_url=None, redoc_url=None, openapi_url=None, dependencies=[Depends(guard)])
+    # 다른 사이트가 내 브라우저를 통해 이 주소를 읽지 못하게 접속 이름을 제한한다. CORS도 열지 않는다
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost", *login.hosts()])
+    costs, shelf, box = load_costs(settings.costs_file), screen.Shelf(), login.Challenges()
 
     def clock(c) -> tuple[datetime, bool]:
         demo = db.demo_now(c)
@@ -131,6 +154,72 @@ def create_app(settings: Settings, connect=None, dist=DIST) -> FastAPI:
         res.headers["X-Frame-Options"] = "DENY"
         res.headers["X-Content-Type-Options"] = "nosniff"
         return res
+
+    # ───────────── 로그인. 앞의 여섯은 로그인하지 않아도 열린다(login.OPEN) ─────────────
+    @app.get("/api/login")
+    def who(c: Conn, request: Request):
+        return login.look(c, request)
+
+    @app.post("/api/login/ask", dependencies=[Depends(by_screen)])
+    def login_ask(request: Request):
+        return login.ask(request, box)
+
+    @app.post("/api/login", dependencies=[Depends(by_screen)])
+    def login_enter(c: Conn, request: Request, response: Response, credential: dict):
+        login.enter(c, request, response, box, credential)
+        return {"ok": True}
+
+    @app.delete("/api/login", dependencies=[Depends(by_screen)])
+    def login_leave(c: Conn, request: Request, response: Response):
+        login.leave(c, request, response)
+        return {"ok": True}
+
+    @app.post("/api/login/enroll/ask", dependencies=[Depends(by_screen)])
+    def enroll_ask(c: Conn, request: Request, a: Code):
+        return login.enroll_ask(c, request, box, a.code)
+
+    @app.post("/api/login/enroll", dependencies=[Depends(by_screen)])
+    def enroll(c: Conn, request: Request, response: Response, a: NewKey):
+        login.enroll(c, request, response, box, a.code, a.name, a.credential)
+        return {"ok": True}
+
+    @app.get("/api/devices")
+    def devices(c: Conn):
+        return {"rows": login.devices(c), "hosts": login.hosts()}
+
+    @app.post("/api/devices/code", dependencies=[Depends(by_screen), Depends(login.only_here)])
+    def device_code(c: Conn):
+        return {"code": login.new_code(c), "minutes": login.CODE.seconds // 60}
+
+    @app.delete("/api/devices/{number}", dependencies=[Depends(by_screen), Depends(login.only_here)])
+    def device_drop(number: int, c: Conn):
+        login.remove(c, number)
+        return {"rows": login.devices(c), "hosts": login.hosts()}
+
+    # ───────────── 알림 ─────────────
+    @app.post("/api/push/look", dependencies=[Depends(by_screen)])
+    def push_look(c: Conn, a: Where):
+        return push.look(c, datetime.now(KST), a.endpoint)
+
+    @app.post("/api/push", dependencies=[Depends(by_screen)])
+    def push_save(c: Conn, request: Request, a: Sub):
+        me = login.session(c, request)
+        try:
+            push.save(c, a.endpoint, a.p256dh, a.auth, a.kinds, me and me["id"])
+        except push.BadSub as e:
+            raise HTTPException(400, str(e)) from None
+        return push.look(c, datetime.now(KST), a.endpoint)
+
+    @app.post("/api/push/test", dependencies=[Depends(by_screen)])
+    def push_test(c: Conn, a: Where):
+        if not push.test(c, a.endpoint or ""):
+            raise HTTPException(404, "알림이 꺼진 브라우저")
+        return {"ok": True}
+
+    @app.delete("/api/push", dependencies=[Depends(by_screen)])
+    def push_drop(c: Conn, a: Where):
+        push.drop(c, a.endpoint or "")
+        return {"ok": True}
 
     @app.get("/api/state")
     def state(c: Conn):
@@ -328,10 +417,6 @@ def create_app(settings: Settings, connect=None, dist=DIST) -> FastAPI:
         out = surge.overview(c, shelf, clock(c)[0])
         now = views.changes(c, [r["symbol"] for r in out["rows"]])
         return out | {"rows": [r | {"change": now.get(r["symbol"])} for r in out["rows"]]}
-
-    @app.get("/api/surge/latest")
-    def surge_latest(c: Conn):
-        return (surge.latest(c) or {"as_of": None, "n": 0}) | {"spot": spot_view.told(c, clock(c)[0])}
 
     @app.get("/api/surge/spot")
     def surge_spot(c: Conn):

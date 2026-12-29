@@ -222,6 +222,14 @@ select:hover,input:hover{border-color:var(--mut)}::placeholder{color:var(--mut);
 #tip{position:fixed;inset:auto;margin:0;z-index:9;pointer-events:none;display:none;max-width:min(340px,calc(100vw - 16px));padding:8px 12px;border:0;border-radius:6px;background:light-dark(#142528,#E4ECEA);color:light-dark(#FFFFFF,#0F1817);font-size:13px;line-height:20px;white-space:pre-line}
 dialog{width:min(820px,calc(100vw - 32px));max-height:86vh;padding:0;border:0;border-radius:10px;background:var(--bg);color:var(--ink)}dialog>div{display:flex;flex-direction:column;gap:14px;padding:24px 28px}dialog::backdrop{background:#0F181799}
 
+/* 로그인과 기기 (docs/14) */
+.login{max-width:400px;min-height:100dvh;gap:18px;padding:max(72px,14vh) 24px 48px}.login .brand{display:flex;align-items:center;gap:8px;margin:0 0 12px;font-size:19px;font-weight:700;letter-spacing:-.03em}
+.login form{display:flex;flex-direction:column;gap:16px}.login label{display:flex;flex-direction:column;gap:6px;font-size:14px;font-weight:600}.login input{width:100%;font-weight:400}.login>.lk{align-self:center}
+.go{min-height:52px;padding:0 20px;border:0;border-radius:8px;background:var(--me);color:var(--on-me);font-size:16px;font-weight:700;cursor:pointer}.go:disabled{opacity:.55;cursor:default}
+.code{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 16px;padding:14px 16px;border-radius:6px;background:var(--me-soft)}.code b{font-size:28px;line-height:36px;letter-spacing:.06em}.code span{color:var(--mut);font-size:14px}.code p{flex-basis:100%;margin:0;font-size:14px;line-height:22px;overflow-wrap:anywhere}
+.devices{margin:0;padding:0;list-style:none;max-width:620px}.devices li{display:flex;justify-content:space-between;align-items:center;gap:12px;min-height:60px;border-bottom:1px solid var(--line)}.devices div{min-width:0;overflow-wrap:anywhere}.devices small{display:block;color:var(--mut);font-size:13px;line-height:20px}
+fieldset:has(>.set){margin:0;padding:0;border:0;min-width:0}fieldset>.set{display:block}
+
 /* 휴대폰 부품 (docs/13) */
 .mono{flex:none;display:grid;place-items:center;width:38px;height:38px;border-radius:50%;background:var(--me-soft);color:var(--me);font-size:14px;line-height:1;font-style:normal;font-weight:700;letter-spacing:-.04em}
 .move{justify-content:flex-start}.move>span{flex:1;min-width:0}.move em{font-style:normal}.move>svg{flex:none}.move>.i{color:var(--mut)}

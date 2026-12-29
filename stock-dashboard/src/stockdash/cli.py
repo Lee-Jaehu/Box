@@ -112,6 +112,10 @@ def main(argv: list[str] | None = None) -> int:
     a.add_argument("--note", required=True, help="확인한 근거 (예: 공시 접수번호)")
     w = sub.add_parser("web", help="화면 켜기")
     w.add_argument("--port", type=int, default=8000)
+    j = sub.add_parser("login", help="휴대폰 로그인: 등록 코드 만들기(code), 등록한 기기(list), 지우기(remove 번호)")
+    j.add_argument("step", choices=["code", "list", "remove"])
+    j.add_argument("number", type=int, nargs="?")
+    sub.add_parser("push", help="휴대폰 알림 보내기 (계속 켜 둔다)")
     sub.add_parser("watch", help="장중 잔고와 현재가 받기 (계속 켜 둔다)")
     sub.add_parser("demo", help="빈 DB를 예시 자료로 채워 화면을 먼저 본다")
     f = sub.add_parser("cash-flow", help="입출금과 배당 적기. 수익률에서 뺀다")
@@ -160,6 +164,12 @@ def _run(args, settings, conn) -> bool:
         demo.fill(conn, settings)
         print("예시 자료를 넣었습니다. `stockdash web`으로 화면을 켜세요")
         return True
+    if args.cmd == "login":
+        from . import login
+        return login.main(conn, args.step, args.number)
+    if args.cmd == "push":
+        from . import push
+        push.Sender(conn, settings.state_dir).run()
     demo.check(conn)
     c = Collector(conn, settings)
     if args.cmd == "watch":

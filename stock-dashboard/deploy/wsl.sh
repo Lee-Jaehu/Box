@@ -48,9 +48,10 @@ set -a; . "$KEYS"; set +a
 for k in DATA_GO_KR_KEY DART_KEY KIS_APP_KEY KIS_APP_SECRET; do [ -n "${!k:-}" ] || stop "$KEYS 에 $k 가 없습니다"; done
 [ -z "${DATABASE_URL:-}" ] || stop "$KEYS 에서 DATABASE_URL을 지우세요. 자동 실행은 stockdash DB만 씁니다"
 mkdir -p "$STATE"; chmod 700 "$STATE"
+"$HERE/.venv/bin/pip" install -q --disable-pip-version-check -e "$HERE"      # 새 버전에서 더해진 라이브러리
 "$HERE/.venv/bin/stockdash" init-db           # DB가 켜져 있는지도 여기서 드러난다
 
-# ── 화면이 쓰는 DB 계정. 관심종목과 요청 말고는 쓸 수 없다. 비밀번호는 실행할 때마다 새로 만든다 ──
+# ── 화면이 쓰는 DB 계정. 관심종목, 요청, 로그인 말고는 쓸 수 없다. 비밀번호는 실행할 때마다 새로 만든다 ──
 port=$(psql -XtA stockdash -c "SHOW port")
 pass=$(od -An -N24 -tx1 /dev/urandom | tr -d ' \n')
 psql -Xq -v ON_ERROR_STOP=1 stockdash <<SQL
@@ -66,6 +67,7 @@ put() {
   case $name in
     stockdash-web.service) keys="EnvironmentFile=$WEB"; home="ProtectHome=read-only" ;;       # 증권사 키를 주지 않고, 키와 토큰이 있는 곳을 가린다
     stockdash-sim.service) drop="\nUnsetEnvironment=DATA_GO_KR_KEY DART_KEY KIS_APP_KEY KIS_APP_SECRET KIS_ACCOUNT KIS_US_ACCOUNT KIS_US_APP_KEY KIS_US_APP_SECRET KIS_PAPER_APP_KEY KIS_PAPER_APP_SECRET KIS_PAPER_ACCOUNT" ;;   # 계산만 한다
+    stockdash-push.service) drop="\nUnsetEnvironment=DATA_GO_KR_KEY DART_KEY KIS_APP_KEY KIS_APP_SECRET KIS_ACCOUNT KIS_US_ACCOUNT KIS_US_APP_KEY KIS_US_APP_SECRET KIS_PAPER_APP_KEY KIS_PAPER_APP_SECRET KIS_PAPER_ACCOUNT ANTHROPIC_API_KEY MAIL_PASSWORD" ;;      # 건수만 센다
     stockdash-paper.service) drop="\nUnsetEnvironment=DATA_GO_KR_KEY DART_KEY KIS_APP_KEY KIS_APP_SECRET KIS_ACCOUNT KIS_US_ACCOUNT KIS_US_APP_KEY KIS_US_APP_SECRET" ;;
   esac
   { echo "$MARK. 고치지 말고 스크립트를 다시 실행한다"
@@ -87,6 +89,7 @@ fi
 want web yes ""
 want spot yes ""
 want sim yes ""
+want push yes ""
 want watch "${KIS_ACCOUNT:-}" "KIS_ACCOUNT를 넣으면 장중 잔고와 현재가를 받습니다"
 want paper "${KIS_PAPER_APP_KEY:-}" "모의투자 키 세 개를 넣으면 켭니다"
 want why "${LLM_MODEL:-}" "AI 설정을 넣으면 움직인 이유를 찾습니다"

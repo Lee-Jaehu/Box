@@ -3,11 +3,13 @@ import { createRoot } from 'react-dom/client'
 import { usePoll, type Model, type Positions, type Scorecard, type State, type Summary } from './api'
 import { AiUsage } from './Ai'
 import { BriefPage } from './Brief'
+import { refreshPush } from './Devices'
 import { FactorsPage, FactorTests } from './Factors'
 import { amt, cover, hm, md, mdk, won } from './format'
 import { Holdings } from './Holdings'
 import { Home } from './Home'
 import { LabPage } from './Lab'
+import { Gate, type Who } from './Login'
 import { AnalysisPage } from './Live'
 import { ModelPage } from './Model'
 import { PaperPageView } from './Paper'
@@ -20,7 +22,7 @@ import { Settings, THEMES, useHomeItems, type Theme } from './Settings'
 import { SignalsPage } from './Signals'
 import { SourcesPage } from './Sources'
 import { PERIODS, Stock } from './Stock'
-import { canNotify, SurgePageView, useSurgeNotice } from './Surge'
+import { SurgePageView } from './Surge'
 import { SurgeLabPage } from './SurgeLab'
 import './style.css'
 import { DICT, VoiceContext, type Voice } from './terms'
@@ -45,7 +47,7 @@ const read = () => {
   return { page, hypo, spot: page === 'surge' && arg === 'spot', lab: { run: /^\d{1,9}$/.test(arg) ? +arg : null, view: arg === 'new' ? arg : sub }, arg: /^[0-9A-Z]{6}$/.test(arg) ? arg : null, us: arg === 'us' && /^(?:[0-9A-Z.-]|%2F){1,16}$/.test(sub) ? decodeURIComponent(sub) : null }
 }
 
-function App() {
+function App({ who }: { who: Who | null }) {
   const [route, setRoute] = useState(read)
   const [voice, setVoice] = useSaved<Voice>('voice', 'plain', ['talk', 'plain'])
   const [theme, setTheme] = useSaved<Theme>('theme', 'system', THEMES.map(t => t[0]))
@@ -53,8 +55,7 @@ function App() {
   const [items, setItems] = useHomeItems()
   const [hide, setHide] = useSaved<'on' | 'off'>('stockdash.cover', 'off', ['on', 'off']), setCover = (on: boolean) => setHide(on ? 'on' : 'off')
   cover(hide === 'on')
-  const [notice, setNotice] = useSaved<'on' | 'off'>('surge.notice', 'off', ['on', 'off']), notify = notice === 'on' && canNotify()
-  useSurgeNotice(notify)
+  useEffect(() => { void refreshPush() }, [])
   const [query, setQuery] = useState('')
   const terms = DICT.terms.filter(t => [t.talk, t.mean, t.plain].some(v => v.toLowerCase().includes(query.trim().toLowerCase())))
   const dict = useRef<HTMLDialogElement>(null), body = useRef<HTMLElement>(null)
@@ -122,14 +123,14 @@ function App() {
       {page === 'factors' && <FactorsPage id={route.hypo} />}
       {page === 'tests' && <FactorTests />}
       {page === 'screen' && <ScreenerPage />}
-      {page === 'surge' && <SurgePageView spot={route.spot} notice={notify} setNotice={on => setNotice(on ? 'on' : 'off')} />}
+      {page === 'surge' && <SurgePageView spot={route.spot} />}
       {page === 'surge-study' && <SurgeLabPage />}
       {page === 'lab' && <LabPage {...route.lab} />}
       {s && page === 'signals' && <SignalsPage state={s} />}
       {page === 'scorecard' && card.data && <ScorecardPage data={card.data} model={model.data} pick={setVersion} />}
       {page === 'records' && card.data && <RecordsPage data={card.data} pick={setVersion} />}
       {s && page === 'stock' && <Stock symbol={route.arg} us={route.us} days={days} setDays={setDays} state={s} />}
-      {page === 'more' && <Settings {...{ theme, setTheme, voice, setVoice, items, setItems, setCover, words }} engine={ENGINE} />}
+      {page === 'more' && <Settings {...{ theme, setTheme, voice, setVoice, items, setItems, setCover, words, who }} engine={ENGINE} />}
       {!state.error && !main?.error && (!s || (main && !main.data)) && <Wait got={state} what="서버 상태" />}
     </main>
     <footer>실계좌는 조회 전용 · 주문은 모의 계좌에만 전송</footer>
@@ -154,4 +155,4 @@ function Status({ s, error }: { s: State; error: string | null }) {
     {bad.map(text => <a key={text} className="bad" href="#/sources"><Icon name="warn" />{text}</a>)}</p>
 }
 
-createRoot(document.getElementById('root')!).render(<StrictMode><App /></StrictMode>)
+createRoot(document.getElementById('root')!).render(<StrictMode><Gate>{who => <App who={who} />}</Gate></StrictMode>)

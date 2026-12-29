@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 from test_collect import calendar
 from test_screen import LAST, cube
 
-from stockdash import cal, mail
+from stockdash import cal, mail, push
 from stockdash.api import create_app
 from stockdash.brain import example as market_example
 from stockdash.config import KST
@@ -382,10 +382,11 @@ def test_screen_tells_signals_from_surges(conn, world, web, monkeypatch):
     assert own["since"] == pytest.approx(own["price"] / own["hits"][0]["price"] - 1, abs=1e-4)
     assert [r["early"] for r in d["rows"]] == sorted((r["early"] for r in d["rows"]), reverse=True)
     assert spot_view.overview(conn, None_shelf(), now + 20 * MIN)["stopped"] and spot_view.is_late(conn, now + 20 * MIN) and not spot_view.is_late(conn, now)
-    assert spot_view.told(conn, now) is None                                           # 통과한 조건이 없으면 알리지 않는다
+    ever = lambda: push.found(conn, "spot", datetime(2000, 1, 1, tzinfo=KST), datetime(2100, 1, 1, tzinfo=KST), 0)[0]
+    assert ever() == 0                                                                 # 통과한 조건이 없으면 알리지 않는다
     monkeypatch.setattr(spotter, "looks", lambda conn: {k: [{"passed": True, "recent": 0.01, "p": 0.0}] if k == "quiet" else [] for k in spot.RULES})
     n = conn.execute("SELECT count(*) AS n FROM spot_hit WHERE rule = 'quiet'").fetchone()["n"]
-    assert spot_view.told(conn, now) == {"day": D, "n": n} and n
+    assert ever() == n and n
 
 
 def None_shelf():

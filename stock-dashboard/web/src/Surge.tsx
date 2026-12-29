@@ -1,8 +1,7 @@
-import { useEffect, useRef, useState } from 'react'
-import { get, usePoll, type PaperTrade, type SurgePage, type SurgeRow } from './api'
+import { useRef, useState } from 'react'
+import { usePoll, type PaperTrade, type SurgePage, type SurgeRow } from './api'
 import { DOWN, UP } from './charts'
 import { mdk, pct, pp, tone, won } from './format'
-import { keep, load } from './saved'
 import { SpotPageView } from './Spot'
 import { Basis, Card, Fail, Help, Icon, Seg, Tag, Wait } from './ui'
 
@@ -10,56 +9,21 @@ const p1 = (v: number) => `${(v * 100).toFixed(1)}%`
 const STAGE = { none: '급등 확률은 모델 실험 등록과 검증 통과 후 표시', wait: '급등 모델 실험 등록 완료 · 확률은 검증 통과 후 표시', fail: '급등 모델 검증 기준 미달 · 확률 미표시', pass: null } as const
 const FIRST = 12
 
-/** 새 후보가 기록되면 건수만 알린다. 알림은 잠금 화면에도 뜨므로 종목 이름을 넣지 않는다. 대시보드를 열어 둔 동안만 된다 */
-export function useSurgeNotice(on: boolean) {
-  useEffect(() => {
-    if (!on) return
-    const look = async () => {
-      try {
-        const d = await get<{ as_of: string | null; n: number; spot: { day: string; n: number } | null }>('/api/surge/latest', AbortSignal.timeout(15_000))
-        if (d.as_of && d.n && load('surge.sent') !== d.as_of) {
-          new Notification('급등 관찰 후보 갱신', { body: `${mdk(d.as_of)} 장 마감 기준 ${d.n}종목`, tag: 'stockdash-surge' })
-          keep('surge.sent', d.as_of)
-        }
-        // 장중 감지는 판정을 통과한 조건이 있을 때만 온다
-        const seen = d.spot && `${d.spot.day} ${d.spot.n}`
-        if (d.spot && load('spot.sent') !== seen) {
-          new Notification('장중 감지', { body: `오늘 ${d.spot.n}건 기록`, tag: 'stockdash-spot' })
-          keep('spot.sent', seen!)
-        }
-      } catch { /* 서버가 잠시 멎었거나 브라우저가 막은 것. 5분 뒤에 다시 본다 */ }
-    }
-    void look()
-    const timer = window.setInterval(look, 300_000)
-    return () => window.clearInterval(timer)
-  }, [on])
-}
-
-// 휴대폰 브라우저는 열어 둔 화면이 직접 띄우는 알림을 받지 않는다. 켠 것처럼 보이고 오지 않으므로 아예 내놓지 않는다
-const able = () => 'Notification' in window && matchMedia('(hover:hover)').matches
-export const canNotify = () => able() && Notification.permission === 'granted'
-
-type Notice = { notice: boolean; setNotice: (on: boolean) => void }
-
-export function SurgePageView({ spot, ...notice }: Notice & { spot: boolean }) {
+export function SurgePageView({ spot }: { spot: boolean }) {
   return <>
     <Seg label="급등 관찰 종류" items={[['day', '매일 후보'], ['spot', '장중 감지']]} value={spot ? 'spot' : 'day'} pick={v => { location.hash = v === 'spot' ? '#/surge/spot' : '#/surge' }} />
-    {spot ? <SpotPageView /> : <Daily {...notice} />}
+    {spot ? <SpotPageView /> : <Daily />}
   </>
 }
 
-function Daily(notice: Notice) {
+function Daily() {
   const got = usePoll<SurgePage>('/api/surge', 60), d = got.data
   if (!d) return <Wait got={got} what="급등 관찰 자료" />
-  return <><Fail got={got} what="급등 관찰 자료" /><Candidates d={d} {...notice} />{d.as_of && <Paper d={d} />}<Rules d={d} /></>
+  return <><Fail got={got} what="급등 관찰 자료" /><Candidates d={d} />{d.as_of && <Paper d={d} />}<Rules d={d} /></>
 }
 
-function Candidates({ d, notice, setNotice }: { d: SurgePage } & Notice) {
-  const [picked, pick] = useState<string | null>(null), [blocked, setBlocked] = useState(false)
-  const toggle = async () => {
-    if (!notice && (!able() || await Notification.requestPermission() !== 'granted')) { setBlocked(true); return }
-    setBlocked(false); setNotice(!notice)
-  }
+function Candidates({ d }: { d: SurgePage }) {
+  const [picked, pick] = useState<string | null>(null)
   const detail = useRef<HTMLDivElement>(null)
   const choose = (symbol: string) => {
     pick(symbol)
@@ -67,9 +31,8 @@ function Candidates({ d, notice, setNotice }: { d: SurgePage } & Notice) {
   }
   const chance = d.stage === 'pass', on = d.rows.find(r => r.symbol === picked) ?? d.rows[0]
   return <Card className="bare" title="상승 후보" sub={d.as_of && `${mdk(d.as_of)} 장 마감 기준 · ${won(d.scans[0]?.scanned ?? 0)}종목 검사`}
-    right={able() && <button className="lk" aria-pressed={notice} onClick={() => void toggle()}>알림 {notice ? '끄기' : '켜기'}</button>}>
-    {blocked && <p className="warnbar" role="alert">브라우저 설정에서 알림이 차단됨</p>}
-    <p className="note">주문 신호 아님 · 급등 전 징후의 관찰 기록{!able() && ' · 알림은 PC 브라우저에서만 지원'}{STAGE[d.stage] && ` · ${STAGE[d.stage]}`}</p>
+    right={<a className="more" href="#/more">알림 설정</a>}>
+    <p className="note">주문 신호 아님 · 급등 전 징후의 관찰 기록{STAGE[d.stage] && ` · ${STAGE[d.stage]}`}</p>
     {!d.as_of ? <p className="empty">기록 없음 · 매일 밤 장 마감 자료로 생성</p> : !on ? <p className="empty">조건에 맞는 종목 없음</p> : <div className="pair">
       <div className="scroll"><table className="list"><thead><tr><th>종목</th><th data-tip="현재가 기준. 현재가가 없으면 마지막 종가 기준">등락률</th>{chance && <><th data-tip={d.goals.U5}>급등 확률</th><th className="w1" data-tip={d.goals.D5}>급락 확률</th></>}
         <th className={chance ? 'w1' : ''} data-tip="기준일 거래대금 ÷ 앞선 20일 평균">거래대금</th><th className="w1" data-tip="최근 20거래일, 같은 시장 지수와의 차이">20일 시장 대비</th><th>상태</th></tr></thead>
@@ -126,5 +89,5 @@ const Rules = ({ d }: { d: SurgePage }) => <Help title="선정 기준과 계산"
   <p>모의 매매: 다음 거래일 시가 매수, {d.hold}거래일째 종가 매도. 시가가 전일 종가에서 {(d.gap * 100).toFixed(0)}% 넘게 벗어나면 제외. 비용 왕복 {(d.cost * 100).toFixed(2)}% 차감. 보유 중 다시 선정된 종목은 추가 매수 없음.</p>
   <p>기록: 매일 밤 저장 후 수정 불가. 장 시작 뒤에는 저장 불가. 손익은 저장한 후보와 수정주가로 계산.</p>
   <p>유사 사례: 거래대금, 수급, 가격 위치, 변동성, 시가총액 등의 그날 순위가 가장 가까운 과거 {d.alike}건. 같은 종목은 20거래일 간격.</p>
-  <p>알림: 대시보드를 열어 둔 브라우저와 메일로 건수만 발송. <a href="#/surge-study">급등 연구<Icon name="next" /></a></p>
+  <p>알림: 설정에서 켠 기기와 메일로 건수만 발송. <a href="#/surge-study">급등 연구<Icon name="next" /></a></p>
 </Help>

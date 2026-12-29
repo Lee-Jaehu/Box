@@ -242,7 +242,7 @@ def enroll(conn, full, after, monkeypatch):
 
 
 def test_candidates_are_written_once_before_the_open(ready, full, collector, web):
-    assert web.get("/api/surge").json()["as_of"] is None and web.get("/api/surge/latest").json() == {"as_of": None, "n": 0, "spot": None}
+    assert web.get("/api/surge").json()["as_of"] is None
     c = collector(NIGHT.replace(tzinfo=None))
     late = replace_now(c, datetime(2027, 2, 25, 9, 0, tzinfo=KST))
     with pytest.raises(NotReady, match="이미 열렸습니다"):
@@ -252,7 +252,7 @@ def test_candidates_are_written_once_before_the_open(ready, full, collector, web
     d = web.get("/api/surge").json()
     assert d["as_of"] == str(LAST) and d["target"] == "2027-02-25" and d["stage"] == "none" and not d["ready"]
     assert len(d["rows"]) == d["n"] and all(r["alike"] is None and "up" not in r and r["days"] == 1 for r in d["rows"])      # 등록 전에는 과거 성적을 보이지 않는다
-    assert {x["rule"]: x["found"] for x in d["scans"]} == got and web.get("/api/surge/latest").json()["n"] == d["n"]
+    assert {x["rule"]: x["found"] for x in d["scans"]} == got
     for sql in ("UPDATE surge_watch SET rank = 9", "DELETE FROM surge_scan", "TRUNCATE surge_watch CASCADE", "DELETE FROM surge_watch"):
         with pytest.raises(psycopg.errors.RaiseException):
             ready.execute(sql)

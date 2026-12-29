@@ -419,10 +419,14 @@ def test_api_changes_only_what_is_listed_and_is_local(client, conn, days):
     assert client.get("/api/symbols/000010/chart?days=9999").status_code == 422
     assert client.get("/api/state", headers={"host": "evil.example"}).status_code == 400
     assert "npm run build" in client.get("/").text
-    # 바꿀 수 있는 길은 관심종목과 조건 검색, 모의투자와 시뮬레이션의 요청뿐이다. 요청은 다른 프로그램이 읽는 한 줄이고 증권사로 바로 가지 않는다. 시나리오는 계산만 하고 아무것도 적지 않는다
+    # 바꿀 수 있는 길은 관심종목과 조건 검색, 모의투자와 시뮬레이션의 요청, 로그인과 알림(test_login)뿐이다. 요청은 다른 프로그램이 읽는 한 줄이고 증권사로 바로 가지 않는다. 시나리오는 계산만 하고 아무것도 적지 않는다
     assert {(m, r.path) for r in client.app.routes for m in getattr(r, "methods", None) or () if m not in ("GET", "HEAD")} == {
         ("POST", "/api/pins"), ("DELETE", "/api/pins"), ("POST", "/api/screen/match"), ("POST", "/api/screen/test"), ("POST", "/api/screen/saved"), ("POST", "/api/screen/saved/{id_}"), ("POST", "/api/paper/asks"),
-        ("POST", "/api/sim/check"), ("POST", "/api/sim/asks"), ("POST", "/api/scenario")}
+        ("POST", "/api/sim/check"), ("POST", "/api/sim/asks"), ("POST", "/api/scenario"),
+        ("POST", "/api/login"), ("DELETE", "/api/login"), ("POST", "/api/login/ask"), ("POST", "/api/login/enroll/ask"), ("POST", "/api/login/enroll"), ("POST", "/api/devices/code"), ("DELETE", "/api/devices/{number}"),
+        ("POST", "/api/push"), ("DELETE", "/api/push"), ("POST", "/api/push/look"), ("POST", "/api/push/test")}
+    for method, path in (("POST", "login/ask"), ("DELETE", "login"), ("POST", "devices/code"), ("DELETE", "devices/1")):
+        assert client.request(method, f"/api/{path}").status_code == 403
     for path in ("match", "test", "saved", "saved/1"):
         assert client.post(f"/api/screen/{path}", json={"conds": [], "name": "x"}).status_code == 403            # 다른 사이트가 보낸 요청은 받지 않는다
 
@@ -551,7 +555,7 @@ def test_private_amounts_can_be_hidden():
 
 
 def test_home_screen_app_files():
-    """홈 화면에 두는 앱. 잔고를 폰에 남기지 않으려고 오프라인 저장(서비스 워커)은 두지 않는다"""
+    """홈 화면에 두는 앱. 잔고를 폰에 남기지 않으려고 서비스 워커는 알림만 맡고 화면이나 자료를 저장하지 않는다"""
     public = ROOT / "web" / "public"
     app = json.loads((public / "app.webmanifest").read_text(encoding="utf-8"))
     page = (ROOT / "web" / "index.html").read_text(encoding="utf-8")
@@ -561,7 +565,8 @@ def test_home_screen_app_files():
     for name in re.findall(r'href="/([\w.-]+)"', page):
         assert (public / name).is_file(), name
     assert "apple-touch-icon" in page and app["display"] == "standalone"
-    assert not [f for f in (ROOT / "web").rglob("*.ts*") if "node_modules" not in f.parts and "serviceWorker" in f.read_text(encoding="utf-8")]
+    worker = re.sub(r"//.*", "", (public / "sw.js").read_text(encoding="utf-8"))
+    assert "'push'" in worker and not re.search(r"\bfetch\b|caches|indexedDB", worker)
 
 
 def test_new_build_reaches_an_installed_app(conn, settings, tmp_path):

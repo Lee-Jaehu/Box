@@ -92,15 +92,6 @@ def _short(rows: list[dict]) -> list[dict]:
     return [f(r) for r in rows]
 
 
-def told(conn, now: datetime) -> dict | None:
-    """오늘 알릴 감지의 수. 기준을 통과한 조건만 센다."""
-    good = [k for k, v in spotter.looks(conn).items() if spot.state(v) == "pass"]
-    if not good:
-        return None
-    r = conn.execute("SELECT count(*) AS n FROM spot_hit WHERE day = %s AND rule = ANY(%s)", (now.astimezone(KST).date(), good)).fetchone()
-    return {"day": now.astimezone(KST).date(), "n": r["n"]} if r["n"] else None
-
-
 def last_seen(conn) -> datetime | None:
     return conn.execute("SELECT max(b.at) AS at FROM spot_bar b JOIN spot_day USING (day) WHERE live").fetchone()["at"]
 

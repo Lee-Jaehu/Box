@@ -1,4 +1,4 @@
-# 화면. 증권사 키를 주지 않고, 접속 토큰이 있는 폴더도 가린다. 계정을 나눠 DB에는 관심종목만 쓸 수 있다
+# 화면. 증권사 키를 주지 않고, 접속 토큰이 있는 폴더도 가린다. 계정을 나눠 DB에는 관심종목, 요청, 로그인만 쓸 수 있다
 # 먼저: useradd --system stockdash_web; sudo -u postgres createuser stockdash_web; sudo -u stockdash psql stockdash -f deploy/web_role.sql
 [Unit]
 Description=stockdash web
@@ -9,7 +9,7 @@ User=stockdash_web
 WorkingDirectory=/opt/stock-dashboard
 ExecStart=/opt/stock-dashboard/.venv/bin/stockdash web --port 8000
 Environment=DATABASE_URL=dbname=stockdash STOCKDASH_STATE_DIR=/run/stockdash-web
-# 휴대폰에서 볼 때 쓰는 VPN 주소 이름. 여기 없는 이름으로는 열리지 않는다
+# 휴대폰에서 볼 때 쓰는 VPN 주소 이름. 여기 없는 이름으로는 열리지 않고, 이 이름으로 열면 패스키 로그인이 필요하다(docs/14)
 #Environment=STOCKDASH_HOSTS=my-server.example.ts.net
 RuntimeDirectory=stockdash-web
 InaccessiblePaths=-/var/lib/stockdash -/etc/stockdash

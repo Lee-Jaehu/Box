@@ -271,9 +271,13 @@ export class Refused extends Error {
   constructor(message: string, readonly status: number) { super(message) }
 }
 
+/** 로그인이 풀렸다는 신호. Login.tsx의 Gate가 듣는다 */
+export const LOCKED = 'stockdash.locked'
+
 export async function get<T>(path: string, signal?: AbortSignal, change?: { method: 'POST' | 'DELETE'; body?: unknown }): Promise<T> {
   const res = await fetch(path, { signal, ...(change && { method: change.method, body: change.body ? JSON.stringify(change.body) : undefined,
     headers: { 'X-Stockdash': '1', 'Content-Type': 'application/json' } }) })
+  if (res.status === 401 && !path.startsWith('/api/login')) dispatchEvent(new Event(LOCKED))
   if (!res.ok) throw new Refused(((await res.json().catch(() => null)) as { detail?: string } | null)?.detail ?? '자료를 읽지 못함', res.status)
   return res.json() as Promise<T>
 }

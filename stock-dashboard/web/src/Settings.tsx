@@ -1,4 +1,6 @@
 import { useState } from 'react'
+import { DevicesCard, NoticeCard } from './Devices'
+import type { Who } from './Login'
 import { keep, load } from './saved'
 import type { Voice } from './terms'
 import { isCovered } from './format'
@@ -28,7 +30,7 @@ export function useHomeItems(): [HomeItem[], (v: HomeItem[]) => void] {
 const ELSE: readonly (readonly [to: string, name: string, pic: Glyph])[] = [['holdings', '보유 종목', 'wallet'], ['scenario', '시나리오', 'branch'], ['paper', '모의투자', 'aim'], ['screen', '조건 검색', 'sift'],
   ['scorecard', '예측 성과', 'check'], ['factors', '영향 요인', 'layers'], ['brief', '아침 요약', 'sun'], ['analysis', '변동 원인', 'why']]
 
-export function Settings({ theme, setTheme, voice, setVoice, items, setItems, setCover, words, engine }: { setCover: (on: boolean) => void; theme: Theme; setTheme: (v: Theme) => void; voice: Voice; setVoice: (v: Voice) => void
+export function Settings({ theme, setTheme, voice, setVoice, items, setItems, setCover, words, who, engine }: { who: Who | null; setCover: (on: boolean) => void; theme: Theme; setTheme: (v: Theme) => void; voice: Voice; setVoice: (v: Voice) => void
   items: HomeItem[]; setItems: (v: HomeItem[]) => void; words: () => void; engine: readonly (readonly [string, string])[] }) {
   const swap = (i: number, j: number) => setItems(items.map((v, k) => (k === i ? items[j]! : k === j ? items[i]! : v)))
   return <>
@@ -42,6 +44,8 @@ export function Settings({ theme, setTheme, voice, setVoice, items, setItems, se
         <button className="icon" aria-label={`${ITEMS[v.id]} 위로`} disabled={i === 0} onClick={() => swap(i, i - 1)}><Icon name="up" /></button>
         <button className="icon" aria-label={`${ITEMS[v.id]} 아래로`} disabled={i === items.length - 1} onClick={() => swap(i, i + 1)}><Icon name="down" /></button></li>)}</ul>
     </div></Card>
+    <NoticeCard />
+    <DevicesCard who={who} />
     <Card title="분석 엔진" sub="예측 모델과 데이터 관리"><ul className="links">{engine.map(([to, name]) => <li key={to}><a href={`#/${to}`}>{name}<Icon name="next" /></a></li>)}</ul></Card>
   </>
 }
