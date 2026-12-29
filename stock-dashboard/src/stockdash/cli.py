@@ -64,6 +64,9 @@ def main(argv: list[str] | None = None) -> int:
     g.add_argument("--threshold", type=float, help="이유를 찾기 시작하는 문턱(평소의 몇 배)을 바꾼다. 처음 값은 3.5")
     e = sub.add_parser("screen", help="22:40 조건 검색 자료: 새로 나온 재무 자료를 받고, 저장한 조건에 오늘 걸린 종목을 적는다")
     e.add_argument("--again", action="store_true", help="오늘 만든 것이 있어도 다시 만든다")
+    z = sub.add_parser("scenario", help="경제 시나리오: 환율·유가·금리가 함께 움직였을 때 내 종목의 과거 반응. 적지 않으면 고를 수 있는 요소를 보인다")
+    z.add_argument("moves", nargs="*", help="요소=크기. 비율은 %%, 금리는 %%p. 예: USDKRW=3 WTI=10 US10Y=0.3")
+    z.add_argument("--days", type=int, default=5, choices=(1, 5, 20), help="그만큼 움직이는 데 걸린 거래일 (기본 5)")
     n = sub.add_parser("surge", help="22:50 급등 관찰: 오늘의 후보를 적고 건수를 메일로 알린다", formatter_class=argparse.RawDescriptionHelpFormatter,
                        epilog="\n".join(f"{k:8} {v}" for k, v in SURGE.items()))
     n.add_argument("step", choices=[*SURGE], nargs="?")
@@ -194,6 +197,10 @@ def _run(args, settings, conn) -> bool:
     if args.cmd == "screen":
         from .screen import nightly
         return nightly.run(c, args.again)
+    if args.cmd == "scenario":
+        from .brain import scenario
+        from .screen.store import Shelf
+        return scenario.told(conn, Shelf(), args.moves, args.days)
     if args.cmd == "surge":
         from .surge import report
         return report.main(c, args.step)

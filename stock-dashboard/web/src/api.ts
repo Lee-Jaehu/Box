@@ -251,6 +251,19 @@ export type SimDetail = SimRun & { plan: SimPlan; claim: SimClaim | { ideas: { i
   confirm: { id: number; status: SimStatus; summary: SimSummary | null } | null; model_names: { [id: string]: string }; strategies: { [code: string]: string }; levels: { [id: string]: string }; kept: boolean }
 export type SimSymbol = { symbol: string; name: string; model: string; days: string[]; rows: { [h: string]: [Num, Num][] } }
 
+/** 경제 시나리오. 서버의 brain/scenario.py */
+export type WhatSize = { sd: number; up: number; down: number }
+export type WhatDriver = { id: string; name: string; bucket: string; diff: boolean; sizes: { [days: string]: WhatSize } | null; sure: string[] }
+export type WhatRow = { symbol: string | null; name: string; us: boolean; value: number | null; group: string | null }
+export type WhatPage = { as_of: string | null; from: string; window: number; drivers: WhatDriver[]; held: number
+  risk: { top: { name: string; share: number }; group: { name: string; share: number }; groups: number; corr: number | null; lean: { id: string; name: string; diff: boolean; size: number; b: number; se: number }[] } | null }
+type Moved = { id: string; name: string; diff: boolean; size: number }
+export type WhatIf = { days: number; as_of: string; from: string; moves: Moved[]
+  total: { value: number; won: number; se: number; low: number; high: number; parts: number[]; cash: number; all: number } | null
+  rows: (WhatRow & { b: number; se: number; low: number; high: number; n: number; parts: number[] })[]; left: (WhatRow & { why: string })[]
+  warn: ({ kind: 'size'; id: string; name: string; most: number | null } | { kind: 'few'; n: number })[]; others: Moved[]; check: { cover: number; n: number; explained: number } | null
+  similar: { n: number; known: number; mid: number | null; fell: number; rows: { from: string; to: string; moves: number[]; kospi: number | null; own: number | null; share: number }[] } }
+
 export type Loaded<T> = { data: T | null; error: string | null; retry: () => void }
 
 /** 서버가 거절했을 때의 까닭. status로 무엇을 할지 고른다 */

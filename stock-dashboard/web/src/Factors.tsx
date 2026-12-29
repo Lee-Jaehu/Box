@@ -119,7 +119,7 @@ function Heat({ d }: { d: Factors }) {
 }
 const tint = (v: number, high: number) => `color-mix(in srgb, var(--${v > 0 ? 'up' : 'down'}) ${Math.round((0.1 + 0.32 * Math.min(1, Math.abs(v) / high)) * 100)}%, transparent)`
 
-/** 확인된 관계만으로 답하는 '만약에'. 요인 하나가 하루에 그만큼 움직였을 때 */
+/** 확인된 관계만으로 답하는 '만약에'. 요인 하나가 하루에 그만큼 움직였을 때의 업종. 여러 요인과 내 종목은 시나리오 화면에 있다 */
 function Scenario({ d }: { d: Factors }) {
   const count = (id: string) => d.cells.filter(c => c.d === id && live(c)).length
   const order = d.drivers.slice().sort((a, b) => count(b.id) - count(a.id))
@@ -135,7 +135,7 @@ function Scenario({ d }: { d: Factors }) {
       tip: own && m ? `업종 고유 ${pct(a * move)}, 시장 경유 ${pct(m * move)}` : own ? '업종 고유 효과' : '시장 경유 효과' }]
   }).sort((p, q) => Math.abs(q.b) - Math.abs(p.b))
   const change = (id: string) => { const n = d.drivers.find(v => v.id === id)!; setPick(id); setText(String(n.diff ? n.step : +(n.step * 100).toFixed(2))) }
-  return <Card title="시장 변화 시나리오" sub="확인된 관계 기준 당일 평균" right={<Basis kind="est" />}>
+  return <Card title="요인 하나와 업종 반응" sub="확인된 관계 기준 당일 평균" right={<a className="more" href="#/scenario">여러 요인과 내 종목</a>}>
     <div className="ask">
       <label>요인<select value={pick} onChange={e => change(e.target.value)}>{order.map(v => <option key={v.id} value={v.id}>{v.name}{count(v.id) ? '' : ' (확인된 관계 없음)'}</option>)}</select></label>
       <label>하루 변동<input type="number" inputMode="decimal" step={x.diff ? 0.05 : 0.5} value={text} onChange={e => setText(e.target.value)} />{x.diff ? '%p' : '%'}</label>

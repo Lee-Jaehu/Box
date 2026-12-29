@@ -15,8 +15,10 @@ PLANTED = {"자동차": {"USDKRW": 0.35}, "항공": {"WTI": -0.12, "USDKRW": -0.
 RIGHTS_DAY, RIGHTS_AFTER, CANCEL_AFTER = -0.045, -0.030, 0.012   # 유상증자 당일과 그 뒤 20일, 자사주 소각 뒤 20일
 
 
-def macro(rng, T: int) -> dict[str, np.ndarray]:
+def macro(rng, T: int, lead: np.ndarray | None = None) -> dict[str, np.ndarray]:
+    """lead: 미국 주식의 하루 변화를 정해 줄 때. 나머지는 그것과 이어진 만큼 따라온다."""
     w, r, k = rng.normal(0, 0.010, T), rng.normal(0, 0.055, T), rng.normal(0, 0.030, T)
+    w = w if lead is None else lead
     e = lambda s: rng.normal(0, s, T)
     return {"SPX": w, "NASDAQ": 1.2 * w + e(0.004), "SOX": 1.5 * w + e(0.011), "VIX": -4.5 * w + e(0.045), "USDKRW": -0.15 * w + e(0.0045),
             "USDJPY": e(0.0055), "US2Y": 0.8 * r + e(0.020), "US10Y": r, "US10Y_REAL": 0.9 * r + e(0.018), "KTB3Y": k,

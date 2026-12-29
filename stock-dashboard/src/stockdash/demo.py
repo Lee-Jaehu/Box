@@ -580,6 +580,42 @@ def _screen(conn, days: list[date]) -> None:
         if name:
             store.save(conn, shelf, name, conds)
     nightly.put(conn, days[-1], fields.build(**full))
+    _macro_past(conn, old, p)
+
+
+def _macro_past(conn, old, p) -> None:
+    """경제 시나리오용. 시장 요소의 지난 5년. 앞의 4년은 지어낸 시세에 심은 관계 그대로다. 뒤의 1년은 예시 시세가 먼저 있으므로
+    요소를 보유 종목과 지수에 거꾸로 이어 붙인다. 최근 15거래일은 S10용으로 이미 넣은 값이다."""
+    import numpy as np
+
+    from .brain import catalog as cat
+    from .brain import example
+    rng, T = np.random.default_rng(12), len(p.days)
+    seen = lambda at, early: (at - timedelta(days=3 if at.weekday() == 0 else 1)) if early else at
+    z = lambda v: (np.nan_to_num(v) - np.nanmean(v)) / np.nanstd(v)
+    back = lambda v: np.concatenate([[np.nan], v[1:] / v[:-1] - 1])
+    kospi, own = back(p.index["KOSPI"]), {n: back(p.f["close"][:, i] / p.f["cum"][:, i]) for i, n in enumerate("ADCB")}
+    days, nights = [d.date() for d in p.days], []
+    for r in conn.execute("SELECT bars FROM us_bars"):
+        close = {date.fromisoformat(b[0]): b[4] for b in r["bars"]}
+        nights.append(z(back(np.array([close.get(seen(d, True), np.nan) for d in days]))))
+    x = example.macro(rng, T, 0.010 * (0.35 * z(kospi) + 0.35 * sum(nights) + 0.62 * rng.normal(size=T)))
+    x["USDKRW"] += 0.0045 * (-0.35 * z(own["D"]) + 0.15 * z(own["C"]))
+    x["WTI"] += 0.022 * (0.40 * z(own["B"]) - 0.30 * z(own["D"]))
+    x["SOX"] += 0.011 * 0.6 * z(own["C"])
+    at = [d.date() for d in old.p.days] + days[:-15]
+    rows = []
+    for d in cat.DRIVERS:
+        if not d.series:
+            continue
+        first = conn.execute("SELECT value::float8 AS v FROM macro_raw WHERE series = %s ORDER BY obs_date LIMIT 1", (d.series[0],)).fetchone()["v"]
+        step = np.concatenate([old.x[d.id], x[d.id][:-14]])                 # 마지막 하나는 이미 넣은 첫 값으로 이어지는 변화
+        down = np.cumsum(step[::-1])[::-1][1:]
+        level = first - down if d.diff else first * np.exp(-down)
+        rows += [(d.series[0], seen(a, d.before), round(float(v), 6), d.name, datetime.combine(a, time(6, 40), KST) if d.before else datetime.combine(a, time(21, 10), KST))
+                 for a, v in zip(at, level, strict=True)]
+    with conn.cursor() as cur:
+        cur.executemany("INSERT INTO macro_raw (series, obs_date, value, name, source, revision, payload_hash, received_at) VALUES (%s,%s,%s,%s,'예시',1,'예시',%s)", rows)
 
 
 def _surge(conn, days: list[date]) -> None:

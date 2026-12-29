@@ -418,10 +418,10 @@ def test_api_changes_only_what_is_listed_and_is_local(client, conn, days):
     assert client.get("/api/symbols/000010/chart?days=9999").status_code == 422
     assert client.get("/api/state", headers={"host": "evil.example"}).status_code == 400
     assert "npm run build" in client.get("/").text
-    # 바꿀 수 있는 길은 관심종목과 조건 검색, 모의투자와 시뮬레이션의 요청뿐이다. 요청은 다른 프로그램이 읽는 한 줄이고 증권사로 바로 가지 않는다
+    # 바꿀 수 있는 길은 관심종목과 조건 검색, 모의투자와 시뮬레이션의 요청뿐이다. 요청은 다른 프로그램이 읽는 한 줄이고 증권사로 바로 가지 않는다. 시나리오는 계산만 하고 아무것도 적지 않는다
     assert {(m, r.path) for r in client.app.routes for m in getattr(r, "methods", None) or () if m not in ("GET", "HEAD")} == {
         ("POST", "/api/pins"), ("DELETE", "/api/pins"), ("POST", "/api/screen/match"), ("POST", "/api/screen/test"), ("POST", "/api/screen/saved"), ("POST", "/api/screen/saved/{id_}"), ("POST", "/api/paper/asks"),
-        ("POST", "/api/sim/check"), ("POST", "/api/sim/asks")}
+        ("POST", "/api/sim/check"), ("POST", "/api/sim/asks"), ("POST", "/api/scenario")}
     for path in ("match", "test", "saved", "saved/1"):
         assert client.post(f"/api/screen/{path}", json={"conds": [], "name": "x"}).status_code == 403            # 다른 사이트가 보낸 요청은 받지 않는다
 
@@ -452,7 +452,7 @@ def test_demo_fills_only_an_empty_db(conn, settings, client, capsys):
     assert m["models"][0]["id"] == "v1.0-2027H1" and m["retrain_failed"] is None
     # 화면에 나가는 글은 모두 같은 문체다. 명령은 데이터 상태 화면에서만 준다 (docs/03 5절)
     one = [client.get("/api/factors/one", params={"id": h}).json() for h in ("SENS:SOX:반도체:0", "SENS:GOLD:게임:0", "PRED:frgn_5:전체 종목:5", "EVENT:RIGHTS:전체 종목:20")]
-    held, paths = [h["symbol"] for h in a["account"]["rows"]], ("sources", "brief", "pins", "positions", "market", "factors", "brain/movers", "us/chart?symbol=DEMOA", "screen", "surge", "surge/study", "surge/spot", "sim", "sim/runs/1", "sim/runs/2")
+    held, paths = [h["symbol"] for h in a["account"]["rows"]], ("sources", "brief", "pins", "positions", "market", "factors", "brain/movers", "us/chart?symbol=DEMOA", "screen", "surge", "surge/study", "surge/spot", "sim", "sim/runs/1", "sim/runs/2", "scenario")
     per = [f"{p.format(x)}" for x in (*held, sig["rows"][0]["symbol"], "0D0060", "0D0050", "0D0070") for p in ("symbols/{}/chart", "symbols/{}/factors", "brain/{}")]
     pages = {p: client.get(f"/api/{p}") for p in (*paths, *per)}
     assert {r.status_code for r in pages.values()} == {200}
@@ -469,6 +469,10 @@ def test_demo_fills_only_an_empty_db(conn, settings, client, capsys):
     assert spot["today"] and spot["open"] and not spot["stopped"] and {r["early"] for r in spot["rows"]} == {True} and spot["days"] == 45 and spot["past"]["n"] == 20
     assert all(len(r["path"]) == len(spot["times"]) for r in spot["rows"]) and [r["state"] for r in spot["rules"]] == ["wait", "wait", "few"]
     assert len(lab["trials"]) == 4 and all(t["metrics"] for t in lab["trials"]) and lab["study"]["body"]["sure"] > 0
+    what = got["scenario"]                               # 처음 화면의 예시 조합을 모두 고를 수 있고, 답의 글도 같은 문체다
+    assert {"USDKRW", "WTI", "US10Y", "SPX", "KTB3Y", "COPPER"} <= {d["id"] for d in what["drivers"] if d["sizes"]} and what["held"] == 7 and what["risk"]["groups"] > 1
+    said = client.post("/api/scenario", json={"days": 20, "moves": [{"id": "WTI", "size": 0.6}]}, headers={"x-stockdash": "1"}).json()
+    assert len(said["left"]) == 4 and [w["kind"] for w in said["warn"]] == ["size", "few"] and not any(map(talky, words(said)))
     sim = got["sim/runs/2"]                              # 학습, 채점, 매매, 재표본추출은 진짜 코드가 한 것이다
     assert [r["status"] for r in got["sim"]["runs"]] == ["RUNNING", "DONE", "DONE"] and {"models", "surge", "steps", "trades", "montecarlo", "failures"} <= set(sim["parts"])
     with pytest.raises(RuntimeError, match="빈|새 DB"):

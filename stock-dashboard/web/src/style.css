@@ -92,7 +92,7 @@ details.fold{border-top:1px solid var(--line);padding-top:12px}details.fold>summ
 details.fold[open]>summary{margin-bottom:20px}
 .kpi{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:20px 32px}
 .kpi .l{font-size:14px;line-height:22px;color:var(--mut)}.kpi .v{font-size:23px;line-height:34px;font-weight:700;letter-spacing:-.025em}
-.kpi .d{font-size:14px;line-height:22px;color:var(--mut)}
+.kpi .d{font-size:14px;line-height:22px;color:var(--mut)}.kpi.two{grid-template-columns:1fr 1fr}
 .row{display:flex;justify-content:space-between;gap:12px;font-size:14px;line-height:26px}.row>span{color:var(--mut)}.row b{text-align:right}
 
 /* 내 자산 */
@@ -206,6 +206,7 @@ select:hover,input:hover{border-color:var(--mut)}::placeholder{color:var(--mut);
 .conds{display:flex;flex-direction:column;gap:4px}.conds fieldset{display:grid;grid-template-columns:minmax(150px,220px) 1fr auto;gap:4px 12px;align-items:center;min-width:0;margin:0;padding:10px 0;border:0;border-bottom:1px solid var(--line)}.conds .icon{justify-self:end}
 .conds select{width:100%;padding-right:4px}.conds small{grid-column:1/-1;font-size:13px;line-height:20px;color:var(--mut)}.conds .how{display:flex;align-items:center;gap:8px 12px}.conds .val{display:inline-flex;align-items:center;gap:8px;min-width:150px;font-size:14px;white-space:nowrap}.conds .val input{width:96px;text-align:right}
 .conds .picks{display:flex;flex-wrap:wrap;gap:0 16px;max-height:176px;overflow-y:auto}.conds .tools{padding-top:12px}.to[aria-current] b{color:var(--me)}
+.stack{transition:opacity .15s}.stack[data-old]{opacity:.55}
 .keep{display:flex;flex-direction:column;gap:10px;padding:14px 16px;border-radius:6px;background:var(--soft)}.keep input:not([type=checkbox]){flex:0 1 280px}.keep p{margin:0}.keep.halt{background:var(--warn-soft)}.keep.halt b{color:var(--warn)}.text .num{text-align:right;white-space:nowrap;min-width:0}
 .search{position:relative;flex:0 1 320px}.search input{width:100%}
 .search ul{position:absolute;z-index:5;top:48px;left:0;right:0;margin:0;padding:4px;list-style:none;border:1px solid var(--edge);border-radius:6px;background:var(--pop)}
@@ -221,9 +222,10 @@ select:hover,input:hover{border-color:var(--mut)}::placeholder{color:var(--mut);
 #tip{position:fixed;inset:auto;margin:0;z-index:9;pointer-events:none;display:none;max-width:min(340px,calc(100vw - 16px));padding:8px 12px;border:0;border-radius:6px;background:light-dark(#142528,#E4ECEA);color:light-dark(#FFFFFF,#0F1817);font-size:13px;line-height:20px;white-space:pre-line}
 dialog{width:min(820px,calc(100vw - 32px));max-height:86vh;padding:0;border:0;border-radius:10px;background:var(--bg);color:var(--ink)}dialog>div{display:flex;flex-direction:column;gap:14px;padding:24px 28px}dialog::backdrop{background:#0F181799}
 
-@media(max-width:1220px){.top{gap:18px}.menu{gap:16px}.engine{padding-left:16px}.top .end{gap:14px}.top a,.top button{font-size:14px}}
+@media(max-width:1280px){.top{gap:18px}.menu{gap:16px}.engine{padding-left:16px}.top .end{gap:14px}.top a,.top button{font-size:14px}}
 @media(max-width:1040px){.kpi{grid-template-columns:1fr 1fr}.pair,.pair.half{grid-template-columns:minmax(0,1fr)}.hold .w2{display:none}}
-@media(max-width:1070px){.top{gap:12px;padding:0 16px}.menu{gap:12px}.engine{padding-left:12px}.top .words{display:none}}
+@media(max-width:1110px){.top{gap:12px;padding:0 16px}.menu{gap:12px}.engine{padding-left:12px}.top .words{display:none}}
+@media(max-width:970px){.top{gap:10px}.menu{gap:10px}.engine{padding-left:10px}.top a,.top button{font-size:13px}.top .brand{font-size:17px}}
 @media(max-width:900px){
   /* 손가락으로 누르는 자리는 44px. 접힌 제목은 줄 간격이 벌어지지 않게 위아래로만 넓힌다 */
   .seg button,details summary,tbody th button,.hold thead button,.lk,.check{min-height:44px}.icon{width:44px;height:44px}.hold tbody th .icon{margin-left:-14px}details:not(.fold)>summary{margin-block:-6px}

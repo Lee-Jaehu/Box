@@ -14,11 +14,11 @@ import psycopg
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from . import brief, db, forecast_view, health, model_view, pins, scorecard, us, views
-from .brain import live
+from .brain import live, scenario
 from .brain import view as factor_view
 from .config import KST, ROOT, Settings
 from .costs import load_costs
@@ -64,6 +64,16 @@ class Ask(BaseModel):
     kind: str
     body: dict = {}
     note: str | None = None
+
+
+class Move(BaseModel):
+    id: str = Field(max_length=20)
+    size: float
+
+
+class Wish(BaseModel):
+    days: int
+    moves: list[Move] = Field(max_length=20)
 
 
 class Edit(BaseModel):
@@ -253,6 +263,19 @@ def create_app(settings: Settings, connect=None, dist=DIST) -> FastAPI:
         if not screen.edit(c, id_, None if body.name is None else named(body.name), body.hidden):
             raise HTTPException(404, "저장한 조건 없음")
         return {"id": id_}
+
+    @app.get("/api/scenario")
+    def scenarios(c: Conn):
+        return scenario.page(c, shelf)
+
+    @app.post("/api/scenario", dependencies=[Depends(by_screen)])
+    def what_if(c: Conn, body: Wish):
+        try:
+            return scenario.answer(scenario.load(c, shelf), body.days, [m.model_dump() for m in body.moves])
+        except scenario.NoData:
+            raise HTTPException(409, "시세 자료 없음") from None
+        except scenario.BadScenario as e:
+            raise HTTPException(422, str(e)) from None
 
     @app.get("/api/paper")
     def paper_page(c: Conn):

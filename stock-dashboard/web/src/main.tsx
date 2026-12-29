@@ -11,6 +11,7 @@ import { AnalysisPage } from './Live'
 import { ModelPage } from './Model'
 import { PaperPageView } from './Paper'
 import { RecordsPage, ScorecardPage } from './Scorecard'
+import { ScenarioPage } from './Scenario'
 import { ScreenerPage } from './Screener'
 import { useSaved } from './saved'
 import { Settings, THEMES, useHomeItems, type Theme } from './Settings'
@@ -25,11 +26,11 @@ import { Fail, Icon, Tooltip, Wait } from './ui'
 
 type Page = readonly [to: string, name: string]
 // 앞은 투자 판단에 쓰는 화면, 뒤는 분석 엔진을 관리하는 화면이다. 둘을 섞지 않는다 (docs/06 6절)
-const MENU: readonly Page[] = [['', '내 자산'], ['holdings', '보유 종목'], ['paper', '모의투자'], ['stock', '종목 검색'], ['screen', '조건 검색'], ['surge', '급등 관찰'], ['signals', '5거래일 예측'], ['scorecard', '예측 성과'], ['factors', '영향 요인']]
+const MENU: readonly Page[] = [['', '내 자산'], ['holdings', '보유 종목'], ['scenario', '시나리오'], ['paper', '모의투자'], ['stock', '종목 검색'], ['screen', '조건 검색'], ['surge', '급등 관찰'], ['signals', '5거래일 예측'], ['scorecard', '예측 성과'], ['factors', '영향 요인']]
 const ENGINE: readonly Page[] = [['model', '모델 검증'], ['tests', '요인 검증'], ['surge-study', '급등 연구'], ['lab', '시뮬레이션'], ['records', '예측 기록'], ['sources', '데이터 상태']]
 const OTHER: readonly Page[] = [['analysis', '변동 원인'], ['brief', '아침 요약'], ['more', '설정']]
 const PAGES = [...MENU, ...ENGINE, ...OTHER]
-const OWN = MENU.slice(1, 3), STOCKS = MENU.slice(3, 6), FORECAST = MENU.slice(6)
+const OWN = MENU.slice(1, 4), STOCKS = MENU.slice(4, 7), FORECAST = MENU.slice(7)
 // 휴대폰 아래 줄. 관리 화면과 설정은 더보기에 있다
 const TABS: readonly (readonly [to: string, name: string, pages: readonly string[]])[] = [['', '내 자산', ['', 'brief']], ['holdings', '보유', OWN.map(p => p[0])], ['stock', '종목', ['stock', 'analysis', 'screen', 'surge']],
   ['signals', '예측', FORECAST.map(p => p[0])], ['more', '더보기', ['more', ...ENGINE.map(p => p[0])]]]
@@ -103,6 +104,7 @@ function App() {
       {main && !state.error && <Fail got={main} what="자료" />}
       {s && page === '' && summary.data && <Home data={summary.data} state={s} items={items} />}
       {s && page === 'holdings' && positions.data && <Holdings data={positions.data} state={s} />}
+      {page === 'scenario' && <ScenarioPage />}
       {page === 'paper' && <PaperPageView />}
       {page === 'model' && model.data && <ModelPage data={model.data} />}
       {page === 'sources' && <SourcesPage />}

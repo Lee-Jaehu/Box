@@ -162,14 +162,21 @@ def drivers(conn, days: pd.DatetimeIndex) -> dict[str, np.ndarray]:
     return out
 
 
-def align(s: pd.Series, days: pd.DatetimeIndex, d: cat.Driver) -> np.ndarray:
-    """거래일마다 '그때까지 나온 마지막 값'을 앞 거래일의 것과 견준다."""
+def level(s: pd.Series, days: pd.DatetimeIndex, d: cat.Driver) -> np.ndarray:
+    """거래일마다 '그때까지 나온 마지막 값'. 너무 오래된 값은 비운다."""
+    if not len(s):
+        return np.full(len(days), np.nan)
     at = s.index.searchsorted(days, side="left" if d.before else "right") - 1
     fresh = (at >= 0) & ((days - s.index[np.maximum(at, 0)]).days <= STALE_OBS)
-    level = np.where(fresh, s.to_numpy()[np.maximum(at, 0)], np.nan)
+    return np.where(fresh, s.to_numpy()[np.maximum(at, 0)], np.nan)
+
+
+def align(s: pd.Series, days: pd.DatetimeIndex, d: cat.Driver) -> np.ndarray:
+    """거래일마다의 값을 앞 거래일의 것과 견준다."""
+    v = level(s, days, d)
     if not d.diff:
-        level = np.log(np.where(level > 0, level, np.nan))          # 2020년 4월의 원유처럼 0 아래로 간 날은 뺀다
-    return level - _lag(level)
+        v = np.log(np.where(v > 0, v, np.nan))          # 2020년 4월의 원유처럼 0 아래로 간 날은 뺀다
+    return v - _lag(v)
 
 
 def flows(conn, p: Panel) -> dict[str, np.ndarray]:
