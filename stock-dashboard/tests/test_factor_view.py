@@ -23,7 +23,8 @@ MARKS = {"확인", "흔들림", "약해짐", "새로 찾음", "근거 부족", "
 @pytest.fixture(scope="module")
 def filled(tmp_path_factory):
     settings = Settings(dsn="", state_dir=tmp_path_factory.mktemp("state"), **KEYS)
-    with fresh_db() as c:
+    with fresh_db() as c, pytest.MonkeyPatch.context() as m:
+        m.setattr(demo, "_lab", lambda _: None)      # 시뮬레이션 예시는 test_screens.py가 본다
         demo.fill(c, settings)
         yield c
 

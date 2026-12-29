@@ -208,6 +208,42 @@ export type PaperOn = { run: PaperRun; times: { open: string; close: string; fir
   trades: { n: number; wins: number; mean: number | null; net: number; rows: PaperTrip[] }; curve: { d: string; v: number }[]
   checks: { rows: { id: 'days' | 'trips' | 'wrong' | 'twice' | 'drills'; value: number; need: number; ok: boolean }[]; counts: boolean; ready: boolean }; log: PaperLog[] }
 
+export type SimPlan = { name: string; market: 'ALL' | 'KOSPI' | 'KOSDAQ'; pick: 'strata' | 'all'; stocks: number; rounds: number; step: number; horizons: number[]; models: string[]; returns: boolean; surge: boolean; ablation: boolean; trading: boolean
+  resamples: number; paths: number; train_years: number; retrain: number; thin: number; capital: number; slip: number; seed: number }
+export type SimClaim = { model: string; h: number; ic: number; t: number; gain: number; q: number }
+export type SimSummary = { points: number; wanted: number; first: string; last: string; trained: number; rows: number; predictions: number; per_day: number; symbols: number; gone: number; inputs: number; missing: number[]; main: string
+  candidates: number; tested: number; claim: SimClaim | null; confirm?: { ok: boolean; why: string; p?: number; ic?: number; gain?: number; points?: number } }
+export type SimStatus = 'WAIT' | 'RUNNING' | 'DONE' | 'FAILED' | 'CANCELED'
+export type SimRun = { id: number; kind: 'RESEARCH' | 'CONFIRM'; base_id: number | null; name: string; status: SimStatus; asked_at: string; started_at: string | null; finished_at: string | null; step: string | null; done: number; total: number; cancel: boolean
+  error: string | null; as_of: string | null; seen_from: string | null; seen_to: string | null; summary: SimSummary | null }
+export type SimPage = { refuse: string | null; refuse_surge: string | null; on: boolean; data: { T: number; from: string; to: string; markets: { [id: string]: { first: number; per_day: number } } } | null
+  options: { markets: { [id: string]: string }; picks: { [id: string]: string }; horizons: number[]; limits: { [id: string]: [number, number] }; names: { [id: string]: string }; models: { id: string; name: string; ok: boolean }[] }
+  presets: { [name: string]: SimPlan }; runs: (SimRun & { fresh: number | null; need: number | null })[]
+  asks: { id: number; kind: 'START' | 'CONFIRM' | 'CANCEL'; name: string | null; run: number | null; at: string; done_at: string | null; ok: boolean | null; result: string | null }[] }
+export type SimCheck = { plan: SimPlan; points: number; wanted: number; first: string; last: string; per_day: number; results: number; blocks: number; fits: number; seen_to: string; notes: string[]; refuse: string | null }
+type Num = number | null
+export type SimCell = { model: string; h: number; points: number; n: number; ic: Num; t: Num; top: Num; base: Num; gain: Num; net: Num; name?: string; how?: string }
+export type SimModel = SimCell & { blocks: number; p: Num; q: Num; right: Num; brier: Num; gain_t: Num; verdict: string }
+export type SimSurge = { level: string; name: string; h: number; model: string; points: number; picks: number; hits: number; rate: Num; base: Num; lift: Num; q?: Num; over_vol?: Num; verdict?: string | null; days: Num; dip: Num; after: Num; kept: Num; early: Num; net: Num; net_all: Num }
+export type SimTrade = { code: string; name: string; how: string; ret: Num; year: Num; final: number; mdd: Num; sharpe: Num; trades: number; won: Num; each: Num; hold: Num; exposure: Num; excess: Num; q: Num; luck: Num; beat: number; of: number
+  slip: { [k: string]: Num }; missed: { [why: string]: number }; why: { [why: string]: number }; left: number; curve: number[] }
+export type SimScene = { code: string; name: string; how: string; low: number; mid: number; high: number; lose: number; mdd: number; mdd_bad: number; deep: number; streak: number; hist: number[] }
+export type SimParts = { checks: { name: string; ok: boolean; detail: string }[]; models: SimModel[]; time: { h: number; from: string[]; to: string[]; models: { [id: string]: Num[] } }; calibration: { [h: string]: { pred: number; real: number; n: number; se: number }[] }
+  phases: SimCell[]; phase_points: { [name: string]: number }; groups: SimCell[]; tiers: SimCell[]
+  symbols: { model: string; h: number; rows: { symbol: string; name: string; group: string; n: number; prob: Num; real: Num; picked: number; won: Num; net: Num }[] }
+  inputs: { id: string; name: string; kind: string; share: Num; ic?: Num; t?: Num; q?: Num }[]
+  failures: { model: string; h: number; picks: number; lost: number; rate: Num; tested: number; passed: number; ideas: string[]; missed: { n: number; caught?: Num; bottom?: Num }
+    causes: { code: string; name: string; how: string; n: number; share: number; won_share: Num; loss: Num }[]; signs: { id: string; name: string; high: Num; low: Num; q: Num }[]; where: { kind: string; name: string; rate: Num; n: number; q: Num }[]
+    repeat: { symbol: string; name: string; n: number; lost: number }[] }
+  returns?: { model: string; h: number; r2: Num; mae: Num; mae_flat: Num; ic: Num; t: Num; pred: Num; real: Num }[]
+  resample?: { h: number; rows: { model: string; times: number; count: number; ic: Num; ic_low: Num; ic_high: Num; gain: Num; gain_low: Num; gain_high: Num; above: Num }[] }
+  surge?: SimSurge[]; steps?: { code: string; name: string; inputs: number; ic: Num; top: Num; gain: Num; against: string | null; empty: boolean; diff: Num; q?: Num }[]
+  trades?: { model: string; h: number; capital: number; rows: SimTrade[]; days: string[]; kospi: number[]; kospi_ret: Num; kospi_mdd: Num }
+  montecarlo?: { strategy: string; paths: number; days: number; edges: number[]; scenes: SimScene[] } }
+export type SimDetail = SimRun & { plan: SimPlan; claim: SimClaim | null; before: number; parts: SimParts; note: { at: string; body: { findings: { title: string; text: string }[]; missing: string[]; proposals: string[] } } | null
+  confirm: { id: number; status: SimStatus; summary: SimSummary | null } | null; model_names: { [id: string]: string }; strategies: { [code: string]: string }; levels: { [id: string]: string }; kept: boolean }
+export type SimSymbol = { symbol: string; name: string; model: string; days: string[]; rows: { [h: string]: [Num, Num][] } }
+
 export type Loaded<T> = { data: T | null; error: string | null; retry: () => void }
 
 /** 서버가 거절했을 때의 까닭. status로 무엇을 할지 고른다 */

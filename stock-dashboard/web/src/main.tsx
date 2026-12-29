@@ -6,6 +6,7 @@ import { FactorsPage, FactorTests } from './Factors'
 import { hm, md, mdk, won } from './format'
 import { Holdings } from './Holdings'
 import { Home } from './Home'
+import { LabPage } from './Lab'
 import { AnalysisPage } from './Live'
 import { ModelPage } from './Model'
 import { PaperPageView } from './Paper'
@@ -25,7 +26,7 @@ import { Fail, Icon, Tooltip, Wait } from './ui'
 type Page = readonly [to: string, name: string]
 // 앞은 투자 판단에 쓰는 화면, 뒤는 분석 엔진을 관리하는 화면이다. 둘을 섞지 않는다 (docs/06 6절)
 const MENU: readonly Page[] = [['', '내 자산'], ['holdings', '보유 종목'], ['paper', '모의투자'], ['stock', '종목 검색'], ['screen', '조건 검색'], ['surge', '급등 관찰'], ['signals', '5거래일 예측'], ['scorecard', '예측 성과'], ['factors', '영향 요인']]
-const ENGINE: readonly Page[] = [['model', '모델 검증'], ['tests', '요인 검증'], ['surge-study', '급등 연구'], ['records', '예측 기록'], ['sources', '데이터 상태']]
+const ENGINE: readonly Page[] = [['model', '모델 검증'], ['tests', '요인 검증'], ['surge-study', '급등 연구'], ['lab', '시뮬레이션'], ['records', '예측 기록'], ['sources', '데이터 상태']]
 const OTHER: readonly Page[] = [['analysis', '변동 원인'], ['brief', '아침 요약'], ['more', '설정']]
 const PAGES = [...MENU, ...ENGINE, ...OTHER]
 const OWN = MENU.slice(1, 3), STOCKS = MENU.slice(3, 6), FORECAST = MENU.slice(6)
@@ -38,7 +39,7 @@ const read = () => {
   const [page = '', arg = '', sub = ''] = location.hash.replace(/^#\/?/, '').split('/')
   let hypo = null
   try { hypo = page === 'factors' && arg ? decodeURIComponent(arg).slice(0, 80) : null } catch { /* 잘린 주소 */ }
-  return { page, hypo, spot: page === 'surge' && arg === 'spot', arg: /^[0-9A-Z]{6}$/.test(arg) ? arg : null, us: arg === 'us' && /^(?:[0-9A-Z.-]|%2F){1,16}$/.test(sub) ? decodeURIComponent(sub) : null }
+  return { page, hypo, spot: page === 'surge' && arg === 'spot', lab: { run: /^\d{1,9}$/.test(arg) ? +arg : null, view: arg === 'new' ? arg : sub }, arg: /^[0-9A-Z]{6}$/.test(arg) ? arg : null, us: arg === 'us' && /^(?:[0-9A-Z.-]|%2F){1,16}$/.test(sub) ? decodeURIComponent(sub) : null }
 }
 
 function App() {
@@ -112,6 +113,7 @@ function App() {
       {page === 'screen' && <ScreenerPage />}
       {page === 'surge' && <SurgePageView spot={route.spot} notice={notify} setNotice={on => setNotice(on ? 'on' : 'off')} />}
       {page === 'surge-study' && <SurgeLabPage />}
+      {page === 'lab' && <LabPage {...route.lab} />}
       {s && page === 'signals' && <SignalsPage state={s} />}
       {page === 'scorecard' && card.data && <ScorecardPage data={card.data} model={model.data} pick={setVersion} />}
       {page === 'records' && card.data && <RecordsPage data={card.data} pick={setVersion} />}

@@ -134,6 +134,8 @@ def test_second_look_when_news_comes_after_nothing_was_found(conn, rang, ai, fak
     fake.feeds.news = fake.feeds.news[:1]
     nothing = Server(answer(verdict="못 찾음", unknown="맞는 소식이 없었어요"))
     assert look(conn, rang, ai, nothing, "11:26") == "못 찾음"
+    conn.execute("ALTER TABLE news_title DISABLE TRIGGER USER")
+    conn.execute("UPDATE news_title SET received_at = %s", (at("08:31"),))                          # DB의 진짜 시계로 적혀 있다
     assert why.pending(conn, at("11:30")) == []
     conn.execute("INSERT INTO news_title (srno, at, title, provider, source, symbols, received_at) VALUES ('9', %s, '가상전자, 공급계약', '가상통신', 'x', ARRAY[%s], %s)", (at("11:28"), A, at("11:31")))
     assert len(why.pending(conn, at("11:32"))) == 1 and why.pending(conn, at("11:55")) == []         # 30분까지만 기다린다

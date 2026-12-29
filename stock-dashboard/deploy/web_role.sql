@@ -12,3 +12,5 @@ GRANT INSERT ON screen_test, screen_saved TO stockdash_web;
 GRANT UPDATE (name, hidden) ON screen_saved TO stockdash_web;
 -- 모의투자는 요청 한 줄을 넣기만 한다. 주문 표에는 손댈 수 없고, 요청을 처리한 결과도 주문 프로그램만 적는다
 GRANT INSERT (kind, body, note) ON paper_ask TO stockdash_web;
+-- 시뮬레이션도 요청 한 줄만 넣는다. 실험의 등록과 결과는 실험 프로그램만 적는다
+GRANT INSERT (kind, body) ON sim_ask TO stockdash_web;

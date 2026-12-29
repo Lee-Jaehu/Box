@@ -2,7 +2,7 @@
 # Windows의 WSL(Ubuntu)에서 매일 자동 실행을 켠다. deploy/의 서버용 파일을 이 PC의 폴더와 계정에 맞게 바꿔 예약한다
 #   bash deploy/wsl.sh       켜기. 키를 바꾸거나 새 코드를 받은 뒤에도 다시 실행한다
 #   bash deploy/wsl.sh off   모두 끄기. 받은 자료와 키는 그대로 둔다
-# 키는 ~/.config/stockdash.env 에서 읽는다. WSL이 꺼지지 않게 하는 일은 Windows 작업 스케줄러가 맡는다(README 4절)
+# 키는 ~/.config/stockdash.env 에서 읽는다. WSL이 꺼지지 않게 하는 일은 Windows 작업 스케줄러가 맡는다(docs/11_설치와_설정.md 6절)
 set -euo pipefail
 
 HERE=$(cd "$(dirname "$0")/.." && pwd)
@@ -65,6 +65,7 @@ put() {
   local name=$1 keys="EnvironmentFile=$KEYS" home="ProtectHome=read-only\nReadWritePaths=$STATE" drop=""
   case $name in
     stockdash-web.service) keys="EnvironmentFile=$WEB"; home="ProtectHome=read-only" ;;       # 증권사 키를 주지 않고, 키와 토큰이 있는 곳을 가린다
+    stockdash-sim.service) drop="\nUnsetEnvironment=DATA_GO_KR_KEY DART_KEY KIS_APP_KEY KIS_APP_SECRET KIS_ACCOUNT KIS_US_ACCOUNT KIS_US_APP_KEY KIS_US_APP_SECRET KIS_PAPER_APP_KEY KIS_PAPER_APP_SECRET KIS_PAPER_ACCOUNT" ;;   # 계산만 한다
     stockdash-paper.service) drop="\nUnsetEnvironment=DATA_GO_KR_KEY DART_KEY KIS_APP_KEY KIS_APP_SECRET KIS_ACCOUNT KIS_US_ACCOUNT KIS_US_APP_KEY KIS_US_APP_SECRET" ;;
   esac
   { echo "$MARK. 고치지 말고 스크립트를 다시 실행한다"
@@ -85,6 +86,7 @@ if [ ! -f "$HERE/web/dist/index.html" ] || [ -n "$(find "$HERE/web/src" -newer "
 fi
 want web yes ""
 want spot yes ""
+want sim yes ""
 want watch "${KIS_ACCOUNT:-}" "KIS_ACCOUNT를 넣으면 장중 잔고와 현재가를 받습니다"
 want paper "${KIS_PAPER_APP_KEY:-}" "모의투자 키 세 개를 넣으면 켭니다"
 want why "${LLM_MODEL:-}" "AI 설정을 넣으면 움직인 이유를 찾습니다"

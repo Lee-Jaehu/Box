@@ -35,6 +35,21 @@ export function FoldChart({ folds, mean }: { folds: Shown['folds']; mean: number
   }}</Sized>
 }
 
+/** 시뮬레이션: 1년 뒤 수익률의 분포. 0% 왼쪽은 회색으로 두어 손실이 난 경우를 가른다 */
+export function SpreadChart({ hist, edges, name }: { hist: number[]; edges: number[]; name: string }) {
+  const H = 210, top = 12, bottom = 176, total = hist.reduce((a, b) => a + b, 0) || 1
+  return <Sized height={H} label={`${name}: 1년 뒤 수익률 분포`}>{W => {
+    const first = Math.max(0, hist.findIndex(v => v > 0) - 1), last = Math.min(hist.length - 1, hist.findLastIndex(v => v > 0) + 1), lo = edges[first]!, hi = edges[last + 1]!
+    const x = (v: number) => (v - lo) / (hi - lo) * W, most = Math.max(...hist), f = (v: number) => `${v < 0 ? '−' : v > 0 ? '+' : ''}${Math.abs(v * 100).toFixed(0)}%`
+    return <>
+      {hist.map((v, i) => i >= first && i <= last && <rect key={i} x={x(edges[i]!) + 1} width={Math.max(1, x(edges[i + 1]!) - x(edges[i]!) - 2)} y={bottom - v / most * (bottom - top)} height={v / most * (bottom - top)} fill={edges[i]! < -1e-9 ? REF : ME} />)}
+      <line x1={0} x2={W} y1={bottom} y2={bottom} stroke={AXIS} />
+      {ticks(lo, hi, W < 420 ? 4 : 8).filter(v => x(v) > 18 && x(v) < W - 18).map(v => <text key={v} x={x(v)} y={H - 14} textAnchor="middle">{f(v)}</text>)}
+      {hist.map((v, i) => i >= first && i <= last && <rect key={i} x={x(edges[i]!)} width={x(edges[i + 1]!) - x(edges[i]!)} y={0} height={bottom} fill="transparent" data-tip={`${f(edges[i]!)}~${f(edges[i + 1]!)}\n${(v / total * 100).toFixed(1)}%`} />)}
+    </>
+  }}</Sized>
+}
+
 /** S8 5번: 실험을 늘릴수록 올라가는 통과 기준 */
 export function NeedChart({ curve, n, sharpe, name }: { curve: Model['curve']; n: number; sharpe: number; name: string }) {
   const H = 214, top = 22, bottom = 176, left = 34, right = 62

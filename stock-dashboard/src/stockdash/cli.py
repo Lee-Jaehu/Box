@@ -1,6 +1,7 @@
 """명령줄. `stockdash --help`"""
 
 import argparse
+import os
 import re
 import sys
 from datetime import date
@@ -31,6 +32,8 @@ SPOT = {"past": "지난 거래일의 분봉을 받아 장중과 똑같이 돌려
 PAPER = {"check": "주문 없이 접속만 확인한다", "drill": "고장 훈련 여섯 가지. 모두 통과해야 시작할 수 있고, 주문 코드가 바뀌면 다시 한다", "start": "전략을 정해 시작한다. 전략을 빼면 고를 수 있는 것을 보인다",
          "end": "매수를 멈추고 다음 매도 시각에 모두 판 뒤 끝낸다. --now면 팔지 않고 바로 끝낸다", "halt": "긴급 정지. 새 주문을 막고 미체결 주문을 모두 취소한다",
          "release": "정지를 푼다. --why에 사유를 5자 이상 적는다", "show": "상태, 오늘의 계획, 심사 조건"}
+SIM = {"run": "실험을 하나 돌린다. 종류: 기준 실험, 모델 비교, 급등·급락 전조, 변수 제거, 매매 전략, 전체", "list": "실험 목록과 진행", "show": "결과 읽기 (번호)",
+       "cancel": "기다리거나 도는 실험을 멈춘다 (번호)", "confirm": "신호 후보를 그 실험이 보지 못한 새 자료로 한 번 확인한다 (번호)", "explain": "AI에게 실패 사례를 읽힌다 (번호)"}
 FLOWS = {"입금": "DEPOSIT", "출금": "WITHDRAW", "배당": "DIVIDEND", "이자": "INTEREST"}
 
 
@@ -74,6 +77,11 @@ def main(argv: list[str] | None = None) -> int:
     t.add_argument("--why", default="", help="release: 해제 사유")
     t.add_argument("--now", action="store_true", help="end: 보유 종목을 팔지 않고 바로 끝낸다. 남은 종목은 성적에서 뺀다")
     t.add_argument("--adopt", action="store_true", help="release: 다른 수량을 모의 계좌에 맞춘다 (무상증자와 분할)")
+    q = sub.add_parser("sim", help="시뮬레이션 실험실: 과거 시점으로 돌아가 예측하고 채점한다. 요청을 기다린다 (계속 켜 둔다)", formatter_class=argparse.RawDescriptionHelpFormatter,
+                       epilog="\n".join(f"{k:8} {v}" for k, v in SIM.items()))
+    q.add_argument("step", choices=[*SIM], nargs="?")
+    q.add_argument("what", nargs="?", help="run: 실험 종류, 나머지: 실험 번호")
+    q.add_argument("--set", action="append", metavar="이름=값", help="run: 설정을 바꾼다. 예: --set stocks=100 --set horizons=1,5,20 --set trading=on")
     y = sub.add_parser("why", help="크게 움직인 이유 찾기 (계속 켜 둔다)")
     y.add_argument("--once", action="store_true", help="남은 것만 하고 끝낸다")
     sub.add_parser("status", help="오늘 작업과 남은 문제")
@@ -109,6 +117,8 @@ def main(argv: list[str] | None = None) -> int:
     r = sub.add_parser("train", help="합격한 방법으로 쓸 모델 학습. 1월과 7월 첫 거래일 전에 한 번")
     r.add_argument("half", nargs="?", help="예: 2027H1 (기본: 이번 반기, 6월과 12월에는 다음 반기)")
     args = p.parse_args(argv)
+    if args.cmd == "sim":                # 학습 도구 여럿이 코어를 두고 다투면 몇십 배 느려진다. 도구를 불러오기 전에 정해야 한다
+        os.environ.setdefault("OMP_WAIT_POLICY", "PASSIVE")
 
     try:
         settings = load_settings()
@@ -196,6 +206,9 @@ def _run(args, settings, conn) -> bool:
         spotter.Spotter(c).run()
     if args.cmd == "paper":
         from .trade import report
+        return report.main(c, args)
+    if args.cmd == "sim":
+        from .simulation import report
         return report.main(c, args)
     if args.cmd == "why":
         from .brain import why

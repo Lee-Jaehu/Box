@@ -131,6 +131,7 @@ def fill(conn, settings: Settings) -> None:
         _surge(conn, days)
         _spot(conn, days)
         _paper(conn, days, master)
+        _lab(conn)
         for d in days[-60:]:
             db.save_breadth(conn, d, breadth_of(conn, d, days))
 
@@ -672,6 +673,26 @@ def _paper(conn, days: list[date], master: list[dict]) -> None:
             sim.depth = {s: 7 for s in picks[n % 3:n % 3 + 1]} if n % 4 == 1 or d == TODAY else {}         # 가끔 일부만 체결된다
             sim.faults = [("order-cash", "답 없음")] if n == 9 else []                                      # 한 번은 답을 못 받아 주문 내역에서 찾는다
             drill.play(t, clock, NOW if d == TODAY else datetime.combine(d, time(15, 42), KST), 60 if d == TODAY else 3600)
+
+
+def _lab(conn) -> None:
+    """시뮬레이션용. 묶음은 예시지만 등록, 학습, 채점, 매매, 재표본추출은 모두 진짜 코드가 한다. 빨리 끝나게 작게 줄인다."""
+    import tempfile
+
+    from .brain import example
+    from .simulation import config, execution, runner, store
+    from .surge.cases import load
+    small = {"stocks": 40, "models": ["M0", "M1", "M2", "M5", "M9"], "train_years": 2, "retrain": 240, "thin": 10, "resamples": 30, "paths": 1000}
+    c = load(conn)
+    macro = example.make(date.fromisoformat(c.day(c.T - 1)), T=c.T, n=12).x      # 시장 요소도 지어낸 값이라 주가와 관계가 없다
+    source = lambda _: (c, macro, lambda: execution.of_cube(c))
+    with tempfile.TemporaryDirectory() as folder:
+        for name, more in (("모델 비교", {"rounds": 60, "step": 10, "horizons": [1, 5, 20], "surge": False, "ablation": False, "trading": False}),
+                           ("전체", {"rounds": 80, "step": 6, "horizons": [1, 5, 20]})):
+            run = store.register(conn, config.clean(config.preset(name).body() | small | more))
+            runner.execute(conn, run, Path(folder), source)
+    waiting = store.register(conn, config.clean(config.preset("변수 제거").body() | small | {"rounds": 100}))
+    conn.execute("UPDATE sim_run SET status = 'RUNNING', started_at = now(), step = '변수 제거 C04', done = 17, total = 42 WHERE id = %s", (waiting,))
 
 
 def check(conn) -> None:

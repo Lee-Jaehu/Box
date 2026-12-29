@@ -1,6 +1,6 @@
 """화면이 부르는 API. 이 프로그램은 증권사 키를 읽지 않고 증권사에 접속하지 않는다.
 
-화면이 바꿀 수 있는 것은 관심종목(pin), 조건 검색의 기록, 모의투자 요청 줄(paper_ask)뿐이다. 주문은 요청을 읽은 주문 프로그램이 모의 계좌에만 낸다. DB 계정도 그만큼만 쓸 수 있게 나눈다(deploy/web_role.sql).
+화면이 바꿀 수 있는 것은 관심종목(pin), 조건 검색의 기록, 모의투자와 시뮬레이션의 요청 줄(paper_ask, sim_ask)뿐이다. 주문은 요청을 읽은 주문 프로그램이 모의 계좌에만 낸다. DB 계정도 그만큼만 쓸 수 있게 나눈다(deploy/web_role.sql).
 """
 
 import logging
@@ -24,6 +24,9 @@ from .config import KST, ROOT, Settings
 from .costs import load_costs
 from .screen import fields as screen_fields
 from .screen import store as screen
+from .simulation import store as lab
+from .simulation import view as lab_view
+from .simulation.config import BadPlan
 from .surge import spot_view
 from .surge import view as surge
 from .trade import view as paper
@@ -261,6 +264,36 @@ def create_app(settings: Settings, connect=None, dist=DIST) -> FastAPI:
             return {"id": paper.request(c, a.kind, a.body, a.note)}
         except paper.Refused as e:
             raise HTTPException(400, str(e)) from None
+
+    @app.get("/api/sim")
+    def sims(c: Conn):
+        return lab_view.overview(c)
+
+    @app.post("/api/sim/check", dependencies=[Depends(by_screen)])
+    def sim_check(c: Conn, body: dict):
+        try:
+            return lab_view.check(c, body)
+        except BadPlan as e:
+            raise HTTPException(400, str(e)) from None
+
+    @app.post("/api/sim/asks", dependencies=[Depends(by_screen)])
+    def sim_ask(c: Conn, a: Ask):
+        try:
+            return {"id": lab.ask(c, a.kind, a.body)}
+        except BadPlan as e:
+            raise HTTPException(400, str(e)) from None
+
+    @app.get("/api/sim/runs/{run}")
+    def sim_run(run: int, c: Conn):
+        if (out := lab_view.detail(c, run)) is None:
+            raise HTTPException(404, "실험 없음")
+        return out
+
+    @app.get("/api/sim/runs/{run}/symbols/{symbol}")
+    def sim_symbol(run: int, symbol: str, c: Conn):
+        if not re.fullmatch(SYMBOL, symbol) or (out := lab_view.history(c, run, symbol)) is None:
+            raise HTTPException(404, "예측 기록 없음")
+        return out
 
     @app.get("/api/surge")
     def surges(c: Conn):

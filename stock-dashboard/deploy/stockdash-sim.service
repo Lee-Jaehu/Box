@@ -1,0 +1,27 @@
+# 시뮬레이션 실험실. 화면이나 명령으로 요청한 실험을 하나씩 돌린다. 요청이 없으면 아무 일도 하지 않는다
+[Unit]
+Description=stockdash sim
+After=postgresql.service
+
+[Service]
+User=stockdash
+WorkingDirectory=/opt/stock-dashboard
+ExecStart=/opt/stock-dashboard/.venv/bin/stockdash sim
+Environment=DATABASE_URL=dbname=stockdash STOCKDASH_STATE_DIR=/var/lib/stockdash OMP_WAIT_POLICY=PASSIVE
+StateDirectory=stockdash
+StateDirectoryMode=0700
+Restart=on-failure
+RestartSec=60
+# 학습이 몇 시간 걸릴 수 있다. 수집과 화면이 먼저 CPU를 쓰게 한다. 메모리가 모자라면 이 프로그램이 먼저 꺼지고, 다시 켜지면 이어서 한다
+Nice=19
+CPUWeight=10
+OOMScoreAdjust=800
+# 증권사나 자료 기관에 접속하지 않으므로 키를 주지 않는다
+
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

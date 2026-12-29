@@ -4,15 +4,17 @@
 
 | 폴더 | 내용 |
 | --- | --- |
-| `docs/` | [기본설계서](docs/01_기본설계서.md), [상세설계서](docs/02_상세설계서.md), [화면 용어](docs/03_화면용어.md), [분석엔진 설계서](docs/04_분석엔진_설계서.md)(세컨브레인과 에이전트. 장중 움직임 나누기와 이유 찾기까지 만들었음), [영향 요소 검증 설계서](docs/05_영향요소_검증_설계서.md), [급등 관찰 설계서](docs/07_급등_관찰_설계서.md), [장중 감지 설계서](docs/08_장중_감지_설계서.md), [모의투자 설계서](docs/09_모의투자_설계서.md), [개선 방향](docs/06_개선_방향.md)(다음에 만들 것과 순서) |
-| `src/stockdash/` | 수집 프로그램과 화면용 API. `model/`에 특징, 학습, 백테스트, 판정, 매일 예측. `brain/`에 영향 요소의 시험과 점검, 장중 움직임 나누기, 이유 찾기, AI. `screen/`에 조건 검색의 정보와 과거 성적, `surge/`에 급등 관찰의 후보, 연구, 모델과 장중 감지, `trade/`에 모의투자의 주문 프로그램과 고장 훈련 |
-| `web/` | 화면 S1 내 자산, S2 5거래일 예측, S4 보유 종목, S5 예측 성과·예측 기록, S7 종목 검색, S8 모델 검증, S9 변동 원인, S10 영향 요인·요인 검증, S11 데이터 상태, S12 아침 요약, S13 조건 검색, S14 급등 관찰·급등 연구, 모의투자 (React) |
+| `docs/` | [기본설계서](docs/01_기본설계서.md), [상세설계서](docs/02_상세설계서.md), [화면 용어](docs/03_화면용어.md), [분석엔진 설계서](docs/04_분석엔진_설계서.md)(세컨브레인과 에이전트. 장중 움직임 나누기와 이유 찾기까지 만들었음), [영향 요소 검증 설계서](docs/05_영향요소_검증_설계서.md), [급등 관찰 설계서](docs/07_급등_관찰_설계서.md), [장중 감지 설계서](docs/08_장중_감지_설계서.md), [모의투자 설계서](docs/09_모의투자_설계서.md), [시뮬레이션 설계서](docs/10_시뮬레이션_설계서.md), [설치와 설정](docs/11_설치와_설정.md)(키 받기부터 매일 자동 실행까지 순서대로), [개선 방향](docs/06_개선_방향.md)(다음에 만들 것과 순서) |
+| `src/stockdash/` | 수집 프로그램과 화면용 API. `model/`에 특징, 학습, 백테스트, 판정, 매일 예측. `brain/`에 영향 요소의 시험과 점검, 장중 움직임 나누기, 이유 찾기, AI. `screen/`에 조건 검색의 정보와 과거 성적, `surge/`에 급등 관찰의 후보, 연구, 모델과 장중 감지, `trade/`에 모의투자의 주문 프로그램과 고장 훈련, `simulation/`에 시뮬레이션 실험 |
+| `web/` | 화면 S1 내 자산, S2 5거래일 예측, S4 보유 종목, S5 예측 성과·예측 기록, S7 종목 검색, S8 모델 검증, S9 변동 원인, S10 영향 요인·요인 검증, S11 데이터 상태, S12 아침 요약, S13 조건 검색, S14 급등 관찰·급등 연구, 모의투자, 시뮬레이션 (React) |
 | `db/` | PostgreSQL 스키마와 제약 시험. `draft/`는 분석엔진의 설계 초안이라 `init-db`가 읽지 않는다 |
 | `screens/` | 처음 설계 그림(색과 말투는 지금 화면과 다름): [화면 설계 그림](screens/대시보드_화면.html) S1·S4·S7·S8, [분석 화면 그림](screens/분석_화면.html) S9, 용어 원본(`terms.json`) |
 | `config/` | 개장·마감 시각(`market_hours.toml`), 수수료와 세금(`costs.toml`), 백테스트용 시기별 세율과 호가 단위(`market_rules.toml`). 코드에는 이 값이 없다. 분석엔진이 매일 받는 환율·지수·금리 목록(`macro.toml`), 설계의 영향 항목(`factors.csv`)과 첫 관계(`edges_seed.csv`), 영향 요소를 시험할 업종 묶음(`groups.toml`) |
 | `deploy/` | 서버에서 시각에 맞춰 돌리는 systemd 파일. `wsl.sh`는 Windows의 WSL에서 한 번에 켜는 스크립트 |
 
 ## 1. 설치
+
+**처음이면 [설치와 설정](docs/11_설치와_설정.md)을 순서대로 따라 하세요.** 키 받기, Windows와 Mac 설치, 과거 자료 받기, 매일 자동 실행이 한 문서에 있습니다. 1~3절은 그 요약입니다.
 
 Python 3.12 이상, PostgreSQL 16, Node.js 22가 필요합니다. 7년치 시세는 약 1.4GB이고, 모델 실험에는 메모리 8GB 이상을 권합니다. macOS에서는 LightGBM이 쓰는 `libomp`가 따로 필요합니다(`brew install libomp`).
 
@@ -97,50 +99,28 @@ stockdash backfill    # 2020년부터 받기
 | 늘 | `stockdash watch` | 장중 10초마다 잔고와 현재가, 1분마다 움직임 나누기와 새 공시. 미국 주식 잔고와 일봉은 국내 장이 닫힌 동안 10분마다 |
 | 늘 | `stockdash spot` | 장중 1분마다 대상 종목 전체를 보고 조건에 맞는 종목을 적기. 마감 뒤 채점(12절) |
 | 늘 | `stockdash paper` | 모의투자 자동매매. 정한 시각에 모의투자 계좌로만 주문(13절) |
+| 늘 | `stockdash sim` | 시뮬레이션. 화면이나 명령으로 요청한 실험을 하나씩 돌린다(14절) |
 | 늘 | `stockdash why` | 크게 움직인 종목의 이유 찾기. AI를 켤 때만(9절) |
 | 늘 | `stockdash web` | 화면 |
 
-여러 번 실행해도 같은 자료가 두 번 쌓이지 않습니다. 서버에서는 `deploy/`의 파일로 예약합니다. 화면은 다른 계정으로 돌립니다. 그 계정은 DB에서 관심종목과 '지금 보는 종목' 표시를 바꾸고, 조건 검색의 기록과 모의투자 요청을 더할 수만 있습니다.
+여러 번 실행해도 같은 자료가 두 번 쌓이지 않습니다. 서버에서는 `deploy/`의 파일로 예약합니다. 화면은 다른 계정으로 돌립니다. 그 계정은 DB에서 관심종목과 '지금 보는 종목' 표시를 바꾸고, 조건 검색의 기록과 모의투자·시뮬레이션 요청을 더할 수만 있습니다.
 
 ```bash
 sudo useradd --system stockdash_web
 sudo -u postgres createuser stockdash_web
-sudo -u stockdash psql stockdash -f deploy/web_role.sql     # init-db 다음에. 조건 검색과 모의투자를 더할 때 한 번씩 더
+sudo -u stockdash psql stockdash -f deploy/web_role.sql     # init-db 다음에. 새 기능을 더할 때 한 번씩 더
 ```
 
 ### Windows에서 매일 자동 실행
 
-위의 표를 WSL의 Ubuntu가 시각에 맞춰 돌리고, Windows는 WSL이 꺼지지 않게만 합니다. 2절의 키 네 개를 넣고 3절의 `backfill`을 한 번 끝낸 뒤에 켭니다.
-
-**① Ubuntu에서** `stock-dashboard` 폴더에 들어가 실행합니다.
+위의 표를 WSL의 Ubuntu가 시각에 맞춰 돌리고, Windows는 WSL이 꺼지지 않게만 합니다. 켜는 순서와 PowerShell 명령은 [설치와 설정 6절](docs/11_설치와_설정.md#6-매일-자동-실행-windows)에 있습니다.
 
 ```bash
-bash deploy/wsl.sh        # 켜기. 키를 바꾼 뒤에도 다시 실행한다
+bash deploy/wsl.sh        # 켜기. 키를 바꾸거나 새 코드를 받은 뒤에도 다시 실행한다
 bash deploy/wsl.sh off    # 모두 끄기. 받은 자료와 키는 그대로 둔다
 ```
 
-`deploy/`의 서버용 파일을 이 PC의 폴더와 계정에 맞게 바꿔 예약합니다. 화면과 장중 감지는 늘 켜 두고, 장중 잔고는 `KIS_ACCOUNT`, 모의투자는 `KIS_PAPER_*`, 이유 찾기는 `LLM_MODEL`이 있을 때만 켭니다. 화면은 관심종목과 요청만 쓸 수 있는 DB 계정으로 돌고 증권사 키를 받지 않습니다.
-
-**② Windows에서** 시작 메뉴의 PowerShell을 '관리자 권한으로 실행'하고 붙여넣습니다. WSL은 열린 창이 없으면 예약한 작업이 있어도 꺼지므로, 로그인할 때 WSL을 켜 두는 작업을 등록하고 PC의 절전을 끕니다.
-
-```powershell
-$run  = New-ScheduledTaskAction -Execute "powershell.exe" -Argument '-NoProfile -WindowStyle Hidden -Command "wsl.exe -d Ubuntu-24.04 --exec sleep infinity"'
-$when = @((New-ScheduledTaskTrigger -AtLogOn -User "$env:USERDOMAIN\$env:USERNAME"),
-          (New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Minutes 10) -RepetitionDuration (New-TimeSpan -Days 3650)))
-$how  = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([TimeSpan]::Zero)
-Register-ScheduledTask -TaskName "stockdash" -Action $run -Trigger $when -Settings $how -Force
-Start-ScheduledTask -TaskName "stockdash"
-powercfg /change standby-timeout-ac 0
-powercfg /change hibernate-timeout-ac 0
-```
-
-- 노트북이면 전원을 연결해 두고, 제어판의 전원 옵션에서 '덮개를 닫을 때'를 '아무 것도 안 함'으로 바꿉니다.
-- **PC가 다시 시작되면 한 번 로그인해야 이어집니다.** 화면 잠금은 괜찮습니다. 꺼져 있던 동안의 작업은 켜질 때 한 번씩 따라잡지만, 07:50의 예측 잠금과 장중에 보는 것은 되돌릴 수 없습니다.
-- 메모리는 16GB를 권합니다. WSL은 처음 설정으로 PC 메모리의 절반까지만 쓰고, 모델 실험에는 8GB가 필요합니다.
-- 확인: Ubuntu 창을 모두 닫고 1분 뒤 브라우저에서 `http://localhost:8000`이 열리면 됩니다. 다음 날 `stockdash status`로 결과를, `systemctl list-timers 'stockdash*'`로 다음 시각을 봅니다.
-- 새 코드를 받을 때: `git pull && pip install -e . && bash deploy/wsl.sh`
-- 그만둘 때: `bash deploy/wsl.sh off`, PowerShell에서 `Unregister-ScheduledTask -TaskName "stockdash"`.
-- ①은 Ubuntu 24.04의 systemd로 확인했습니다. **②와 실제 WSL에서는 돌려 보지 못했습니다.**
+`deploy/`의 서버용 파일을 이 PC의 폴더와 계정에 맞게 바꿔 예약합니다. 화면, 장중 감지, 시뮬레이션은 늘 켜 두고, 장중 잔고는 `KIS_ACCOUNT`, 모의투자는 `KIS_PAPER_*`, 이유 찾기는 `LLM_MODEL`이 있을 때만 켭니다. 화면은 관심종목과 요청만 쓸 수 있는 DB 계정으로 돌고 증권사 키를 받지 않습니다. Ubuntu 24.04의 systemd로 확인했고, **실제 Windows와 WSL에서는 돌려 보지 못했습니다.**
 
 ### 그 밖의 명령
 
@@ -385,7 +365,30 @@ stockdash verify paper                   # 20거래일 빠짐없이 돌았고 �
 - 화면에 로그인이 아직 없으므로, 화면을 열 수 있는 사람은 모의투자를 시작하고 멈출 수 있습니다.
 - 서버에서는 `deploy/stockdash-paper.service`를 켭니다. 모의투자 키 셋은 다른 키와 같은 방법으로 `/etc/stockdash/`에 두고, 전체 정지를 메일로 받으려면 `mail.conf`를 `stockdash-paper.service.d/`에도 넣습니다.
 
-## 14. 시험
+## 14. 시뮬레이션
+
+과거의 어느 저녁으로 돌아가 그때 알 수 있던 정보만으로 예측하고 실제와 견주는 일을 수백 번 되풀이합니다(분석 엔진의 '시뮬레이션', `#/lab`). 모델 비교, 변수 제거, 급등 사전 탐지, 매매 전략 여섯, 몬테카를로, 실패 사례를 봅니다. **연구용이라 예측과 모의투자에 쓰지 않습니다.** 방법과 판정 기준은 [시뮬레이션 설계서](docs/10_시뮬레이션_설계서.md)에 있습니다.
+
+```bash
+stockdash init-db                    # 새 표 더하기. 서버에서는 deploy/web_role.sql도 다시 실행한다
+pip install -e '.[sim]'              # 선택. Random Forest, XGBoost, CatBoost까지 견줄 때
+stockdash sim                        # 실험 프로그램. 늘 켜 둔다
+stockdash sim run "기준 실험"          # 다른 창에서. 화면의 '시뮬레이션 실행'과 같다
+stockdash sim run "모델 비교" --set stocks=200 --set horizons=1,5,20
+stockdash sim list                   # 목록과 진행, 거절된 요청
+stockdash sim show 1                 # 결과를 글로
+stockdash sim cancel 1               # 멈추기
+stockdash sim confirm 1              # 신호 후보를 새 자료로 한 번 확인
+stockdash sim explain 1              # AI에게 실패 사례를 읽히기. 8절의 네 줄이 필요하고 돈이 든다
+```
+
+- **6절의 `trials register` 다음에 열립니다.** 급등까지 보려면 11절의 `surge register`도 먼저입니다. 같은 기간의 성적을 먼저 보면 공식 실험을 고치게 되기 때문입니다.
+- 종류는 기준 실험, 모델 비교, 급등·급락 전조, 변수 제거, 매매 전략, 전체입니다. '기준 실험'의 학습은 1~2분, '전체'는 4시간쯤 걸립니다(가짜 자료로 잰 값으로 계산). 도중에 꺼지면 이어서 합니다.
+- 2020년부터의 자료에서 학습 3년을 빼면 5거래일 간격으로 160회쯤입니다. 200회를 채우려면 간격을 4거래일로 하거나 학습을 2년으로 줄입니다. 화면이 실행 전에 알려 줍니다.
+- **'후보'는 맞는 신호라는 뜻이 아닙니다.** 실험을 되풀이할수록 후보가 되기 어려워지고, 새 거래일이 120일 넘게 쌓인 뒤 한 번만 확인할 수 있습니다.
+- 서버에서는 `deploy/stockdash-sim.service`를 켭니다.
+
+## 15. 시험
 
 ```bash
 createdb stockdash_test
@@ -394,7 +397,7 @@ TEST_DATABASE_URL="dbname=stockdash_test" pytest
 
 `TEST_DATABASE_URL`이 없으면 DB 시험은 건너뜁니다. 시험은 가짜 서버로 돌고 외부에 접속하지 않습니다.
 
-## 15. 아직 확인하지 못한 것
+## 16. 아직 확인하지 못한 것
 
 **키가 필요한 API는 아직 한 번도 불러 보지 않았습니다.** 키 없이 받는 한국투자증권 종목 파일과 미국 재무부 금리만 실제로 확인했습니다. 나머지는 개발 환경에 키가 없어, 응답 모양은 [한국투자증권 공식 예제](https://github.com/koreainvestment/open-trading-api)와 공개 문서를 보고 맞췄습니다. `doctor`가 실패하면 그 줄부터 고쳐야 합니다. 특히 다음을 봐 주세요.
 
@@ -422,6 +425,7 @@ TEST_DATABASE_URL="dbname=stockdash_test" pytest
 | 급등 관찰과 모델 | 가짜 시장으로만 돌렸다 | 실제 자료에서는 확인된 특징이 없거나 모델이 모두 떨어질 수 있다. 그러면 확률 없이 기록만 쌓인다 |
 | 장중 감지 | 가짜 시세로만 돌렸다. 여러 종목 현재가의 `acml_tr_pbmn`은 개장부터 쌓인 거래대금이고(단위는 비율로만 쓰므로 상관없다), 지난 분봉의 `cntg_vol`은 그 1분의 거래량이다. 초당 한도는 공개 글로만 확인했다 | 뜻이 다르면 거래 배수가 엉뚱하게 나와 감지가 없거나 지나치게 많다. 되돌리기는 하루 거래대금과 맞지 않으면 저장하지 않는다. 한도를 넘으면 조회 실패가 `alert_log`에 남는다 |
 | 모의투자 자동매매 | 가짜 증권사로만 돌렸다. 주소, 거래 ID, 칸 이름은 공식 예제를 따랐고, 호출 한도와 취소 수량의 칸 이름은 공개 글의 검색 요약만 봤다 | `paper check`가 실패하거나, 첫 연습에서 전체 정지한다. 화면의 '기록'에 까닭이 남는다 |
+| 시뮬레이션 | 가짜 시장으로만 돌렸다. 걸리는 시간과 메모리도 가짜 자료로 쟀다 | 실제 자료에서는 신호 후보가 하나도 없을 수 있다. 그것도 결과다. 메모리가 모자라면 실험 프로그램이 먼저 꺼지고, 다시 켜지면 이어서 한다 |
 | 합병·분할 | 자동으로 확인하지 않는다 | `corp-action` 명령으로 사람이 확인한다 |
 
 알림은 아직 `alert_log` 표에만 쌓입니다. 휴대폰으로 보내는 기능은 소액 실전 전에 로그인과 함께 만듭니다. 지금 메일로 나가는 것은 예측 해시, '아침 요약이 준비됐어요', 급등 관찰 후보의 수, 기준을 통과한 장중 감지의 수, 모의투자의 전체 정지뿐이고, 실제 메일 서버로는 아직 보내 보지 않았습니다.
