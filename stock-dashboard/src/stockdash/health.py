@@ -66,7 +66,8 @@ def _live(conn, now: datetime) -> list[dict]:
                     "장중 1분마다 조회, 5분마다 저장", "stockdash spot"))
     if at := paper.last_beat(conn):
         run = conn.execute("SELECT 1 FROM paper_run WHERE ended_at IS NULL").fetchone()
-        out.append(_row("모의투자", "모의 계좌의 주문, 체결, 대조", at, "late" if run and session and now - at > paper.ALIVE else "ok", "" if run else "운용 중인 전략 없음", "stockdash paper"))
+        off = paper.silent(conn, now)
+        out.append(_row("모의투자", "모의 계좌의 주문, 체결, 대조", at, "late" if run and session and off else "ok", "" if run else "운용 중인 전략 없음", "stockdash paper guard" if off == ["감시"] else "stockdash paper"))
     if at := us.last_at(conn):
         out.append(_row("미국 주식 잔고", "미국 주식 평가액과 손익", at, "late" if now - at > us.STALE_AFTER else "ok",
                         "국내 정규장 중에는 수신 안 함", "stockdash doctor"))

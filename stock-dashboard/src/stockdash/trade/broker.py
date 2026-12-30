@@ -1,6 +1,7 @@
 """한국투자증권 모의투자 서버의 주문과 조회.
 
 실전 주문은 구조로 막는다. 주소는 모의투자 서버로 고정하고, 거래 ID는 모의투자용(V로 시작)만 적는다. 실전 주문의 거래 ID는 이 저장소 어디에도 없다.
+감시 프로그램은 조회만 되는 PaperReader를 쓴다. 주문과 취소는 주문 프로그램의 PaperBroker에만 있다.
 요청 칸과 거래 ID는 한국투자증권 공식 예제(open-trading-api)의 order_cash, order_rvsecncl, inquire_daily_ccld, inquire_psbl_order에서 가져왔다.
 """
 
@@ -20,7 +21,7 @@ TRADING = "/uapi/domestic-stock/v1/trading/"
 ORDER, CANCEL, ORDERS, CASH = (TRADING + p for p in ("order-cash", "order-rvsecncl", "inquire-daily-ccld", "inquire-psbl-order"))
 QUOTE = "/uapi/domestic-stock/v1/quotations/inquire-asking-price-exp-ccn"
 SIDES = {"BUY": "VTTC0012U", "SELL": "VTTC0011U"}
-SHARE = 0.45                   # 모의투자 서버는 초당 2건 가까이 부르면 거절한다. 1.1초에 한 번만 부른다
+SHARE = 0.45                   # 모의투자 서버는 초당 2건 가까이 부르면 거절한다. 두 프로그램이 차례를 나눠 합쳐서 1.1초에 한 번만 부른다
 ORDER_TIMEOUT = 10             # 초. 이때까지 답이 없으면 들어갔는지 모르는 주문이다
 # 주문 접수 전에 거르는 오류: 초당 건수 초과, 토큰 오류와 만료. 나머지 EGW 오류는 어디까지 갔는지 알 수 없다
 BEFORE = ("EGW00201", "EGW00121", "EGW00122", "EGW00123")
@@ -107,12 +108,13 @@ def _row(r: dict, day: date) -> Row:
                filled, n("tot_ccld_amt"), canceled, rejected, n("rmn_qty"), str(r.get("ord_gno_brno") or "").strip())
 
 
-class PaperBroker(Kis):
-    TRADE = (ORDERS, CASH)     # 조회 전용인 Kis에 더 허용하는 조회 주소
+class PaperReader(Kis):
+    """주문 내역과 잔고만 읽는다. 토큰도 받지 않고 주문 프로그램이 받아 둔 파일을 읽는다. 둘이 따로 받다가 앞의 토큰이 막히는 일을 피한다."""
+    TRADE = (ORDERS,)          # 조회 전용인 Kis에 더 허용하는 조회 주소
 
     def __init__(self, settings: Settings, **kw):
         s = settings.for_paper()
-        super().__init__(s, share=SHARE, **{"attempts": 2, **kw})
+        super().__init__(s, share=SHARE, **{"attempts": 2, "turns": s.state_dir / "kis_turn_paper", "wall": kw.get("now", lambda: datetime.now(KST)), **kw})     # 응답마다 증권사와 이 기계의 시계를 견준다
         self._account = s.need("kis_account").replace("-", "")
         if str(self.http.base) != KIS_BASE["demo"]:
             raise ApiError("FORBIDDEN", "모의투자 서버가 아닙니다")
@@ -121,22 +123,19 @@ class PaperBroker(Kis):
     def _who(self) -> dict:
         return {"CANO": self._account[:8], "ACNT_PRDT_CD": self._account[8:]}
 
-    # ───────────── 조회 ─────────────
-    def ask(self, symbol: str) -> Ask:
-        body, _ = self.call(QUOTE, "FHKST01010200", {"FID_COND_MRKT_DIV_CODE": "J", "FID_INPUT_ISCD": symbol})
-        r = body.get("output1") or {}
-        ask, bid = to_int(r.get("askp1")), to_int(r.get("bidp1"))
-        if ask is None or bid is None:
-            raise ApiError("QUOTE_FORMAT", "호가 응답에 값이 없습니다")
-        return Ask(ask, bid, _clock(self._now().date(), r.get("aspr_acpt_hour")), to_int((body.get("output2") or {}).get("stck_sdpr")))
+    @property
+    def skews(self) -> list[float]:
+        """증권사 시계 − 이 시계(초). 마지막 두 번"""
+        return list(self.http.skews)
 
-    def cash(self, symbol: str, price: int) -> int:
-        """미수 없이 살 수 있는 금액"""
-        body, _ = self.call(CASH, "VTTC8908R", {**self._who, "PDNO": symbol, "ORD_UNPR": str(price), "ORD_DVSN": "00",
-                                                "CMA_EVLU_AMT_ICLD_YN": "N", "OVRS_ICLD_YN": "N"})
-        if (v := to_int((body.get("output") or {}).get("nrcvb_buy_amt"))) is None:
-            raise ApiError("CASH_FORMAT", "매수 가능 금액 응답에 값이 없습니다")
-        return v
+    def token(self, renew: bool = False) -> str:
+        if renew:
+            raise ApiError("NEW_TOKEN", "증권사가 토큰을 받지 않음")
+        if self._token_file.is_file():
+            saved = json.loads(self._token_file.read_text())
+            if datetime.fromisoformat(saved["expires_at"]) > self._now():
+                return saved["token"]
+        raise ApiError("TOKEN", "접속 토큰이 아직 없음")
 
     def orders(self, day: date) -> list[Row]:
         """그날의 주문 전부. 모의투자는 한 번에 15건이라 끝까지 이어 읽는다. 끝을 보지 못하면 실패로 친다."""
@@ -163,7 +162,33 @@ class PaperBroker(Kis):
         a = account.parse(self.balance())
         return {"rows": a["holdings"], "cash": a["cash"]}
 
+
+class PaperBroker(PaperReader):
+    TRADE = (ORDERS, CASH)
+    token = Kis.token
+
+    def ask(self, symbol: str) -> Ask:
+        body, _ = self.call(QUOTE, "FHKST01010200", {"FID_COND_MRKT_DIV_CODE": "J", "FID_INPUT_ISCD": symbol})
+        r = body.get("output1") or {}
+        ask, bid = to_int(r.get("askp1")), to_int(r.get("bidp1"))
+        if ask is None or bid is None:
+            raise ApiError("QUOTE_FORMAT", "호가 응답에 값이 없습니다")
+        return Ask(ask, bid, _clock(self._now().date(), r.get("aspr_acpt_hour")), to_int((body.get("output2") or {}).get("stck_sdpr")))
+
+    def cash(self, symbol: str, price: int) -> int:
+        """미수 없이 살 수 있는 금액"""
+        body, _ = self.call(CASH, "VTTC8908R", {**self._who, "PDNO": symbol, "ORD_UNPR": str(price), "ORD_DVSN": "00",
+                                                "CMA_EVLU_AMT_ICLD_YN": "N", "OVRS_ICLD_YN": "N"})
+        if (v := to_int((body.get("output") or {}).get("nrcvb_buy_amt"))) is None:
+            raise ApiError("CASH_FORMAT", "매수 가능 금액 응답에 값이 없습니다")
+        return v
+
     # ───────────── 주문 ─────────────
+    def ready(self) -> None:
+        """토큰과 부를 차례를 미리 받아 둔다. DB가 마지막으로 확인한 뒤 전송까지의 틈을 줄인다."""
+        self.token()
+        self.http.take_turn()
+
     def _send(self, path: str, tr_id: str, body: dict) -> dict:
         """딱 한 번 보낸다. 어떤 오류에도 다시 보내지 않는다."""
         if not tr_id.startswith("VTTC"):

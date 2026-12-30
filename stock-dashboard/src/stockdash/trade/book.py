@@ -3,6 +3,7 @@
 import math
 from datetime import date, datetime, timedelta
 
+from psycopg.errors import RaiseException
 from psycopg.types.json import Jsonb
 
 from ..model.rules import FEE, STOP_ATR, MarketRules
@@ -15,6 +16,10 @@ LOST = ("UNKNOWN", "NEEDS_USER")                       # 들어갔는지 모르�
 
 class Mismatch(ValueError):
     """증권사의 주문 내용이 내 기록과 맞지 않는다. 고치지 않고 모두 멈춘다."""
+
+
+class Blocked(Exception):
+    """DB가 보내지 못하게 했다. 글은 그 까닭이다."""
 
 
 # ───────────── 운용 ─────────────
@@ -101,8 +106,11 @@ def create(conn, run: dict, day: date, plan_row: dict, attempt: int, qty: int, p
 
 
 def claim(conn, order: int, at: datetime) -> bool:
-    """전송 직전에 부른다. 한 행이 바뀌었을 때만 보내야 한다. 두 번째 부름은 거짓이다."""
-    return conn.execute("UPDATE paper_order SET status = 'SENT', sent_at = %s WHERE id = %s AND status = 'SAVED'", (at, order)).rowcount == 1
+    """전송 직전에 부른다. DB가 정지, 감시의 소식, 시각을 다시 본다. 한 행이 바뀌었을 때만 보내야 한다. 두 번째 부름은 거짓이다."""
+    try:
+        return conn.execute("UPDATE paper_order SET status = 'SENT', sent_at = %s WHERE id = %s AND status = 'SAVED'", (at, order)).rowcount == 1
+    except RaiseException as e:
+        raise Blocked(e.diag.message_primary) from None
 
 
 def event(conn, order: int | None, kind: str, body: dict, at: datetime) -> None:
@@ -199,13 +207,33 @@ def room(conn, run: dict, day: date) -> tuple[int, int]:
     return max(0, run["capital"] - r["used"] - wait["money"]), max(0, run["capital"] // run["per_symbol"] - r["n"] - wait["n"])
 
 
-def adopt(conn, run: dict, symbol: str, qty: int, at: datetime) -> None:
-    """무상증자나 분할로 수량이 바뀐 종목을 증권사 수량에 맞춘다. 산 금액은 그대로이므로 평균 매입가가 따라 바뀐다."""
-    p = next(p for p in held(conn, run) if p["symbol"] == symbol)
-    if qty < 1:
-        raise ValueError("증권사에 없는 종목은 수량을 맞출 수 없음")
-    conn.execute("UPDATE paper_position SET qty = %s, bought = greatest(%s, round(bought::numeric * %s / %s)::int), atr = atr * %s / %s WHERE id = %s", (qty, qty, qty, p["qty"], p["qty"], qty, p["id"]))
-    event(conn, None, "ADOPT", {"symbol": symbol, "from": p["qty"], "to": qty}, at)
+def adjust(conn, run: dict, symbol: str, qty: int, at: datetime) -> None:
+    """감시가 적는다: 무상증자나 분할로 바뀐 수량. 보유 기록은 주문 프로그램이 adopt()로 옮긴다."""
+    conn.execute("INSERT INTO paper_adjust (run_id, symbol, qty, at) VALUES (%s, %s, %s, %s)", (run["id"], symbol, qty, at))
+
+
+def adopt(conn, run: dict, at: datetime) -> None:
+    """맞추기로 한 수량을 보유 기록에 옮긴다. 산 금액은 그대로이므로 평균 매입가가 따라 바뀐다."""
+    for a in conn.execute("SELECT * FROM paper_adjust WHERE run_id = %s AND applied_at IS NULL ORDER BY id", (run["id"],)).fetchall():
+        p = next(p for p in held(conn, run) if p["symbol"] == a["symbol"])
+        qty = p["qty"] + a["qty"]
+        with conn.transaction():
+            conn.execute("UPDATE paper_position SET qty = %s, bought = greatest(%s, round(bought::numeric * %s / %s)::int), atr = atr * %s / %s WHERE id = %s", (qty, qty, qty, p["qty"], p["qty"], qty, p["id"]))
+            conn.execute("UPDATE paper_adjust SET applied_at = %s WHERE id = %s", (at, a["id"]))
+            event(conn, None, "ADOPT", {"symbol": a["symbol"], "from": p["qty"], "to": qty}, at)
+
+
+def compare(conn, run: dict, theirs: list[dict]) -> list[dict]:
+    """종목마다 셋을 나란히 놓는다: 체결만 더한 수(mine), 증권사(broker), 주문 프로그램의 보유 기록(kept). 셋이 모두 같아야 맞은 것이다."""
+    mine = {r["symbol"]: r["qty"] for r in conn.execute("SELECT symbol, qty FROM paper_holding WHERE run_id = %s", (run["id"],))}
+    wait = {r["symbol"]: r["qty"] for r in conn.execute("SELECT symbol, sum(qty)::int AS qty FROM paper_adjust WHERE run_id = %s AND applied_at IS NULL GROUP BY 1", (run["id"],))}
+    kept, have = {h["symbol"]: h for h in held(conn, run)}, {r["symbol"]: r for r in theirs}
+    return [{"symbol": s, "name": (kept.get(s) or have.get(s) or {"name": s})["name"], "mine": mine.get(s, 0), "broker": have[s]["qty"] if s in have else 0,
+             "kept": (kept[s]["qty"] if s in kept else 0) + wait.get(s, 0), "price": have[s]["price"] if s in have else None} for s in sorted({*mine, *kept, *have})]
+
+
+def differs(i: dict) -> bool:
+    return not i["mine"] == i["broker"] == i.get("kept", i["mine"])
 
 
 # ───────────── 상태, 요청, 신호 ─────────────
@@ -226,9 +254,22 @@ def answer(conn, ask: dict, ok: bool, text: str, at: datetime) -> None:
     conn.execute("UPDATE paper_ask SET done_at = %s, ok = %s, result = %s WHERE id = %s", (at, ok, text, ask["id"]))
 
 
-def beat(conn, at: datetime, contact: datetime | None, ready: bool, note: str | None) -> None:
-    conn.execute("INSERT INTO paper_beat (at, contact_at, ready, note) VALUES (%s, %s, %s, %s) ON CONFLICT (id) DO UPDATE SET at = EXCLUDED.at, contact_at = EXCLUDED.contact_at, "
-                 "ready = EXCLUDED.ready, note = EXCLUDED.note", (at, contact, ready, note))
+def halting(conn) -> list[str]:
+    """아직 감시가 처리하지 않은 정지 요청의 까닭. 하나라도 있으면 정지한 것과 같다."""
+    return [a["body"].get("reason", "") if a["source"] == "ORDER" else "" for a in asks(conn) if a["kind"] == "HALT"]
+
+
+def ask_halt(conn, reason: str, at: datetime) -> None:
+    conn.execute("INSERT INTO paper_ask (kind, source, body, at) VALUES ('HALT', 'ORDER', %s, %s)", (Jsonb({"reason": reason}), at))
+
+
+def beat(conn, program: str, at: datetime, contact: datetime | None, ready: bool, code: str, note: str | None, needs: str | None) -> None:
+    conn.execute("INSERT INTO paper_beat (program, at, contact_at, ready, code, note, needs) VALUES (%s, %s, %s, %s, %s, %s, %s) ON CONFLICT (program) DO UPDATE SET at = EXCLUDED.at, "
+                 "contact_at = EXCLUDED.contact_at, ready = EXCLUDED.ready, code = EXCLUDED.code, note = EXCLUDED.note, needs = EXCLUDED.needs", (program, at, contact, ready, code, note, needs))
+
+
+def beats(conn) -> dict[str, dict]:
+    return {r["program"]: r for r in conn.execute("SELECT * FROM paper_beat")}
 
 
 def known(conn, day: date) -> set[str]:
@@ -237,8 +278,14 @@ def known(conn, day: date) -> set[str]:
                                                  "SELECT body->>'no' FROM paper_event WHERE kind = 'STRANGER' AND body->>'day' = %s", (day, str(day)))}
 
 
+def strangers(conn, day: date, rows: list[Row]) -> list[Row]:
+    """내가 보내지 않은 주문"""
+    mine = known(conn, day)
+    return [r for r in rows if not r.origin and plain(r.no) not in mine]
+
+
 def recon(conn, run: dict, day: date, why: str, items: list[dict], strangers: int, at: datetime) -> bool:
-    wrong = sum(i["mine"] != i["broker"] for i in items)
+    wrong = sum(map(differs, items))
     conn.execute("INSERT INTO paper_recon (run_id, day, why, items, wrong, strangers, at) VALUES (%s, %s, %s, %s, %s, %s, %s)", (run["id"], day, why, Jsonb(items), wrong, strangers, at))
     return not wrong and not strangers
 

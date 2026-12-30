@@ -13,6 +13,7 @@ const LIMIT: { [id: string]: string } = { symbol: '종목 한도', total: '전�
 const ASK: Record<PaperKind, string> = { START: '시작', END: '종료', HALT: '긴급 정지', RELEASE: '정지 해제', SKIP: '오늘 제외', NOT_SENT: '미접수 처리' }
 const EVENT: { [kind: string]: string } = { CANCEL_FAILED: '취소 실패', EXPIRED: '장 마감으로 소멸' }
 const FIRST = 8
+const PROGRAM = { ORDER: ['주문', '새 주문과 취소 없음 · 미체결 주문은 증권사 앱에서 취소'], GUARD: ['감시', '새 주문 없음 · 이미 낸 주문의 체결 확인과 취소는 계속 · 정지 해제 처리 없음'] } as const
 
 export function PaperPageView() {
   const got = usePoll<PaperPage>('/api/paper', 5), d = got.data
@@ -37,25 +38,28 @@ function Control({ d, send, busy, said }: { d: PaperPage; send: Send; busy: bool
   return <Card className="bare" title={r ? <>{r.name} <Tag kind={r.kind === 'PAPER' ? 'ok' : ''}>{KIND[r.kind]}</Tag></> : '운용 중인 전략 없음'} sub={r && `${mdk(r.started_on)} 시작 · 모의 계좌`}
     right={<div className="tools">{r && !r.closing && <button className="lk" aria-expanded={ending} onClick={() => setEnding(!ending)}>운용 종료</button>}
       {!halted && r && <button className="lk stop" disabled={busy} onClick={() => void send('HALT')}>긴급 정지</button>}</div>}>
-    {!d.beat?.alive && (r || d.beat) && <p className="warnbar" role="alert"><b>주문 프로그램 꺼짐</b> {d.beat ? `마지막 신호 ${mdk(d.beat.at)} ${hm(d.beat.at)}` : '실행 기록 없음'} · 켜질 때까지 주문·취소·정지 처리 없음 · 미체결 주문은 증권사 앱에서 취소</p>}
-    {d.beat?.alive && d.beat.note && <p className="warnbar" role="alert"><b>증권사 조회 실패</b> {d.beat.note}</p>}
+    {(['ORDER', 'GUARD'] as const).map(k => { const b = d.beats[k], [name, off] = PROGRAM[k]
+      return !b?.alive ? (r || b) && <p key={k} className="warnbar" role="alert"><b>{name} 프로그램 꺼짐</b> {b ? `마지막 신호 ${mdk(b.at)} ${hm(b.at)}` : '실행 기록 없음'} · {off}</p>
+        : b.note && <p key={k} className="warnbar" role="alert"><b>{name} 프로그램의 증권사 조회 실패</b> {b.note}</p> })}
+    {!d.same && <p className="warnbar" role="alert"><b>주문과 감시 프로그램의 버전이 다름</b> 새 주문 없음 · 두 프로그램을 다시 켜면 재개</p>}
     {d.state.state !== 'OK' && <Halted d={d} send={send} busy={busy} />}
     {lost.map(({ p, o }) => <p key={o.id} className="warnbar" role="alert"><b>접수 여부 확인 필요</b> {p.name} {SIDE[p.side]} {won(o.qty)}주 · {won(o.price)}원 · 증권사 앱의 모의투자 주문 내역 확인
       <button className="lk" disabled={busy} onClick={() => void send('NOT_SENT', { order: o.id })}>내역에 없음</button></p>)}
     {ending && <div className="keep"><b>운용 종료 방법</b><p className="note">매도 후 종료: 새 매수 중단, 다음 매도 시각에 보유 종목 전량 매도. 즉시 종료: 매도 없이 종료, 남은 종목은 성적에서 제외.</p>
       <div className="tools"><button className="lk main" disabled={busy} onClick={() => void end(false)}>매도 후 종료</button><button className="lk" disabled={busy} onClick={() => void end(true)}>즉시 종료</button><button className="lk" onClick={() => setEnding(false)}>취소</button></div></div>}
-    <div className="stack tight"><div className="chips">{d.beat?.alive && <span><i className="pulse" /> 주문 프로그램 켜짐</span>}{r && d.state.state === 'OK' && <span>주문 정상</span>}{r?.closing && <span>종료 예약 · 다음 매도 시각에 전량 매도</span>}
+    <div className="stack tight"><div className="chips">{(['ORDER', 'GUARD'] as const).map(k => d.beats[k]?.alive && <span key={k}><i className="pulse" /> {PROGRAM[k][0]} 프로그램 켜짐</span>)}{r && d.state.state === 'OK' && d.same && d.beats.ORDER?.alive && d.beats.GUARD?.alive && <span>주문 정상</span>}{r?.closing && <span>종료 예약 · 다음 매도 시각에 전량 매도</span>}
       {r && (t ? <span className="faint">주문 {hm(t.first)}~{hm(t.last)} · 마감 전 매도 {hm(t.sell[0]!)}~{hm(t.sell.at(-1)!)}</span> : <span className="faint">오늘 휴장</span>)}</div>
     <div role="status" className="stack tight">{said && <p className="warnbar">{said}</p>}{d.asks.slice(0, 2).map(a => <p key={a.id} className="note">{hm(a.at)} {ASK[a.kind]} 요청 · {a.done_at ? `${a.ok ? '' : '거부: '}${a.result}` : '처리 중'}</p>)}</div></div>
   </Card>
 }
 
 function Halted({ d, send, busy }: { d: PaperPage; send: Send; busy: boolean }) {
-  const [note, setNote] = useState(''), [adopt, setAdopt] = useState(false), full = d.state.state === 'FULL_HALT', wrong = d.run ? (d as On).recon.last?.items ?? [] : []
+  const [note, setNote] = useState(''), [adopt, setAdopt] = useState(false), full = d.state.state === 'FULL_HALT', wrong = d.run ? (d as On).recon.last?.items ?? [] : [], can = wrong.every(i => i.mine && i.broker && (i.kept ?? i.mine) === i.mine)
   return <div className="keep halt" role="alert"><p><b>{full ? '전체 정지' : '매수 정지'}</b> {d.state.reasons.join(' · ')}{d.state.at && ` · ${mdk(d.state.at)} ${hm(d.state.at)}`}</p>
-    {!full ? <p className="note">매도는 계속 · 하루 손실로 멈춘 매수는 다음 거래일에 재개</p> : <form className="stack tight" onSubmit={e => { e.preventDefault(); void send('RELEASE', { adopt }, note).then(ok => { if (ok) setNote('') }) }}>
+    {!full ? <p className="note">매도는 계속 · 시계 차이는 맞으면 바로, 나머지는 다음 거래일에 재개</p> : <form className="stack tight" onSubmit={e => { e.preventDefault(); void send('RELEASE', { adopt }, note).then(ok => { if (ok) setNote('') }) }}>
       <p className="note">해제 전 매수·매도 없음 · 해제 시 계좌와 주문 내역을 다시 대조</p>
-      {wrong.length > 0 && <label className="check"><input type="checkbox" checked={adopt} onChange={e => setAdopt(e.target.checked)} />보유 수량을 모의 계좌에 맞춤 ({wrong.map(i => `${i.name} ${won(i.mine)}→${won(i.broker)}주`).join(', ')})</label>}
+      {wrong.length > 0 && !can && <p className="note">수량 맞춤 불가 · 즉시 종료 후 모의 계좌를 정리하고 새로 시작</p>}
+      {wrong.length > 0 && can && <label className="check"><input type="checkbox" checked={adopt} onChange={e => setAdopt(e.target.checked)} />보유 수량을 모의 계좌에 맞춤 ({wrong.map(i => `${i.name} ${won(i.mine)}→${won(i.broker)}주`).join(', ')})</label>}
       <div className="tools"><input type="text" aria-label="해제 사유" placeholder="해제 사유 (5자 이상)" minLength={5} maxLength={200} required value={note} onChange={e => setNote(e.target.value)} /><button className="lk main" disabled={busy || note.trim().length < 5}>정지 해제</button></div></form>}
   </div>
 }
@@ -120,7 +124,7 @@ function Recon({ d }: { d: On }) {
       <dl className="vals"><div><dt>마지막 대조</dt><dd>{md(l.at)} {hm(l.at)}</dd></div><div><dt>보유 수량</dt><dd><Result ok={!l.items.length} words={[`${l.count}종목 일치`, `${l.items.length}종목 불일치`, '']} /></dd></div>
         <div><dt data-tip="프로그램이 내지 않은 주문">기록에 없는 주문</dt><dd><Result ok={!l.strangers} words={['없음', `${l.strangers}건`, '']} /></dd></div><div><dt>누적 불일치</dt><dd>{won(r.n)}회 중 {won(r.bad)}회</dd></div>
         {r.cash && <><div><dt data-tip="운용 금액에서 체결 금액과 예상 비용을 뺀 값">운용 현금 ({md(r.cash.day)})</dt><dd>{won(r.cash.cash)}원</dd></div><div><dt data-tip="운용에 쓰지 않는 금액 포함">모의 계좌 현금</dt><dd>{r.cash.broker_cash === null ? '−' : `${won(r.cash.broker_cash)}원`}</dd></div></>}</dl>
-      {l.items.length > 0 && <div className="scroll"><table className="list"><thead><tr><th>불일치 종목</th><th>기록</th><th>계좌</th></tr></thead><tbody>{l.items.map(i => <tr key={i.symbol}><th>{i.name}</th><td>{won(i.mine)}주</td><td>{won(i.broker)}주</td></tr>)}</tbody></table></div>}</>}
+      {l.items.length > 0 && <div className="scroll"><table className="list"><thead><tr><th>불일치 종목</th><th data-tip="체결만 더한 수량">체결 합계</th><th data-tip="주문 프로그램이 적은 수량">보유 기록</th><th>계좌</th></tr></thead><tbody>{l.items.map(i => <tr key={i.symbol}><th>{i.name}</th><td>{won(i.mine)}주</td><td>{won(i.kept ?? i.mine)}주</td><td>{won(i.broker)}주</td></tr>)}</tbody></table></div>}</>}
   </Card>
 }
 
@@ -157,14 +161,15 @@ function Log({ d }: { d: On }) {
 /** 운용을 시작하기 전. 무엇이 준비됐고, 어떤 전략을 어떤 증거로 고르는지 */
 function Start({ d, send, busy }: { d: PaperPage; send: Send; busy: boolean }) {
   const [picked, pick] = useState<string | null>(null), c = d.choices.find(x => x.id === picked) ?? d.choices[0], left = d.drills.filter(x => !x.ok).length
-  const ready = [{ name: '주문 프로그램', ok: !!d.beat?.alive, words: ['켜짐', '꺼짐'] }, { name: '모의투자 계좌 연결', ok: !!d.beat?.alive && d.beat.ready, words: ['확인', '미확인'] }, { name: '고장 훈련', ok: !left, words: ['통과', `${d.drills.length}종 중 ${left}종 미통과`] }]
+  const ready = [...(['ORDER', 'GUARD'] as const).map(k => ({ name: `${PROGRAM[k][0]} 프로그램`, ok: !!d.beats[k]?.alive, words: ['켜짐', '꺼짐'] })), { name: '두 프로그램의 버전', ok: d.beats.ORDER?.alive && d.beats.GUARD?.alive ? d.same : null, words: ['같음', '다름'] },
+    { name: '모의투자 계좌 연결', ok: (['ORDER', 'GUARD'] as const).every(k => d.beats[k]?.alive && d.beats[k].ready), words: ['확인', '미확인'] }, { name: '고장 훈련', ok: !left, words: ['통과', `${d.drills.length}종 중 ${left}종 미통과`] }]
   return <><div className="pair">
     <Card title="전략 선택" sub="한 번에 하나">{!c ? <p className="empty">고를 수 있는 전략 없음 · 예측이나 급등 관찰 기록이 쌓이면 표시</p> : <>
       <div className="stack tight" role="radiogroup" aria-label="전략">{d.choices.map(x => <label key={x.id} className="check"><input type="radio" name="strategy" checked={x === c} onChange={() => pick(x.id)} />{x.name} <Tag kind={x.ready ? 'ok' : ''}>{x.ready ? '모의투자 가능' : '연습만 가능'}</Tag></label>)}</div>
       <h3>관찰 기록</h3><Goals checks={c.checks} />
       <p className="note">{c.ready ? '관찰 조건 충족 · 모의투자 기록은 소액 실전 심사에 사용' : '관찰 조건 미달 · 연습 기록은 소액 실전 심사에서 제외'}</p>
       <button className="lk main" disabled={busy || ready.some(r => !r.ok)} onClick={() => void send('START', { strategy: c.id })}>{c.ready ? '모의투자' : '연습'} 시작</button></>}</Card>
-    <Card title="시작 준비"><ul className="steps">{ready.map(r => <li key={r.name}><span>{r.name}</span><Result ok={r.ok} words={[r.words[0]!, r.words[1]!, '']} /></li>)}</ul>
+    <Card title="시작 준비"><ul className="steps">{ready.map(r => <li key={r.name}><span>{r.name}</span><Result ok={r.ok} words={[r.words[0]!, r.words[1]!, '미확인']} /></li>)}</ul>
       <p className="note">운용 금액 최대 {won(d.limit.total)}원 · 종목당 최대 {won(d.limit.symbol)}원 · 시작할 때 모의 계좌의 보유 종목이 없어야 함</p></Card></div>
     <Fold title="고장 훈련 결과" id="paper.drills"><Drills d={d} /></Fold>
     {d.past.length > 0 && <Card title="지난 운용"><div className="scroll"><table className="list"><thead><tr><th>전략</th><th>기간</th><th className="w1">거래일</th><th className="w1">끝난 매매</th><th>누적 수익률</th></tr></thead>
@@ -176,7 +181,8 @@ const Rules = ({ d }: { d: PaperPage }) => <Help title="주문 규칙과 정지 
   <p>시각: 개장 10분 뒤 첫 주문, 15분 뒤 남은 매도 재주문, 20분 뒤 미체결 취소. 마지막 보유일의 매도는 마감 20분 전부터 11분 전까지.</p>
   <p>비용: 평가금액은 이미 낸 수수료와 세금만 차감. 보유 종목의 평가손익은 지금 팔 때 낼 비용까지 차감하므로 합계가 서로 다름.</p>
   <p>수량: 종목 한도 {won(d.limit.symbol)}원, 전체 한도 {won(d.limit.total)}원, 주문 가능 현금, 20일 평균 거래대금의 0.1% 가운데 가장 작은 금액. 매수 상한을 넘거나 호가가 60초 넘게 멈춘 종목은 주문하지 않음.</p>
-  <p>전체 정지: 보유 수량 불일치, 프로그램 밖의 주문, 같은 주문 두 건, 접수 미확인 10분, 증권사 연결 끊김 30초, 긴급 정지. 미체결 주문을 취소하고 직접 해제할 때까지 중단.</p>
-  <p>매수 정지: 하루 손실 {d.limit.loss * 100}%. 다음 거래일에 재개.</p>
+  <p>전체 정지: 보유 수량 불일치, 프로그램 밖의 주문, 같은 주문 두 건, 접수 미확인 10분, 증권사 연결 끊김 30초, 주문 시간 중 주문 프로그램 신호 없음 30초, 긴급 정지. 미체결 주문을 취소하고 직접 해제할 때까지 중단.</p>
+  <p>매수 정지: 하루 손실 {d.limit.loss * 100}%, 같은 이유의 주문 거절 3번은 다음 거래일에 재개. 증권사와 시계가 2초 넘게 차이 나면 맞을 때까지.</p>
+  <p>프로그램: 주문과 감시를 따로 실행. 감시는 계좌 대조와 정지·해제만 담당하고 주문 기능 없음. 감시의 신호가 30초 끊기면 새 주문 중단.</p>
   <p>손익: 수수료와 세금은 추정값. 모의투자는 체결 물량이 실제 시장과 달라 수익률을 실제 성과로 보지 않음.</p>
 </Help>

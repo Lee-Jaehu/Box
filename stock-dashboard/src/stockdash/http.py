@@ -1,7 +1,12 @@
 """조회 전용 HTTP. 호출 간격, 제한 시간, 재시도를 한곳에서 지킨다."""
 
+import os
 import time
+from collections import deque
 from collections.abc import Callable
+from datetime import datetime
+from email.utils import parsedate_to_datetime
+from pathlib import Path
 
 import httpx
 
@@ -25,21 +30,60 @@ class LimitReached(ApiError):
 class Http:
     def __init__(self, base_url: str = "", *, per_second: float, timeout: float, secrets: list[str],
                  transport: httpx.BaseTransport | None = None, sleep: Callable[[float], None] = time.sleep,
-                 clock: Callable[[], float] = time.monotonic, attempts: int = 4):
+                 clock: Callable[[], float] = time.monotonic, attempts: int = 4,
+                 turns: Path | None = None, wall: Callable[[], datetime] | None = None):
+        """turns: 같은 앱키를 쓰는 프로그램들이 차례를 나누는 파일. wall: 주면 응답에 적힌 시각과 이 시계의 차이를 잰다."""
         self.base = base_url
         self._client = httpx.Client(base_url=base_url, timeout=timeout, transport=transport)
         self._interval = 1 / per_second
         self._secrets, self._sleep, self._clock = secrets, sleep, clock
         self._attempts = attempts
         self._next_at = 0.0
+        self._turns, self._wall, self._mine = turns, wall, False
         self.calls = 0
+        self.skews: deque[float] = deque(maxlen=2)      # 증권사 시계 − 이 시계(초). 마지막 두 번
+
+    def take_turn(self) -> None:
+        """차례를 미리 받아 둔다. 다음 요청은 기다리지 않고 바로 나간다."""
+        self._wait_turn()
+        self._mine = True
 
     def _wait_turn(self) -> None:
+        if self._mine:
+            self._mine = False
+            return
+        if self._turns:
+            self._share_turn(self._turns)
+            return
         now = self._clock()
         if now < self._next_at:
             self._sleep(self._next_at - now)
             now = self._next_at
         self._next_at = now + self._interval
+
+    def _share_turn(self, path: Path) -> None:
+        """마지막으로 부른 시각을 파일에 두고 프로그램끼리 간격을 지킨다. 기다리는 동안에도 파일을 잠가 순서가 섞이지 않는다."""
+        import fcntl
+        path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        with os.fdopen(os.open(path, os.O_RDWR | os.O_CREAT, 0o600), "r+") as f:
+            fcntl.flock(f, fcntl.LOCK_EX)
+            text = f.read()
+            wait = float(text or 0) + self._interval - self._clock()
+            if 0 < wait <= self._interval:               # 기계를 다시 켜면 시계가 처음부터 센다. 간격보다 길면 옛 기록이다
+                self._sleep(wait)
+            f.seek(0)
+            f.truncate()
+            f.write(repr(self._clock()))
+
+    def _measure(self, res: httpx.Response, sent: datetime) -> None:
+        """응답의 Date는 1초 단위라 0.5초를 더해 가운데로 본다. 2초 넘게 걸린 응답으로는 재지 않는다."""
+        got = self._wall()
+        try:
+            theirs = parsedate_to_datetime(res.headers["date"])
+        except (KeyError, ValueError):
+            return
+        if theirs.tzinfo and (took := (got - sent).total_seconds()) <= 2:
+            self.skews.append((theirs - sent).total_seconds() + 0.5 - took / 2)
 
     def request(self, method: str, url: str, check: Callable[[httpx.Response], None], attempts: int | None = None, **kw) -> httpx.Response:
         """check는 응답이 틀렸을 때 ApiError를 던진다. retry가 참일 때만 다시 부른다. 두 번 보내면 안 되는 요청은 attempts=1로 부른다."""
@@ -47,8 +91,11 @@ class Http:
         for attempt in range(1, most + 1):
             self._wait_turn()
             self.calls += 1
+            sent = self._wall() if self._wall else None
             try:
                 res = self._client.request(method, url, **kw)
+                if sent:
+                    self._measure(res, sent)
                 check(res)
                 return res
             except httpx.TransportError as e:

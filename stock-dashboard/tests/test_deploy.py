@@ -33,14 +33,14 @@ def test_units_are_converted_for_wsl(name):
     else:
         assert keys == ["EnvironmentFile=/home/me/keys.env"] and "ReadWritePaths=/home/me/state" in settings
     hidden = {k for line in settings if line.startswith("UnsetEnvironment=") for k in line.split("=", 1)[1].split()}
-    assert (name in ("stockdash-paper.service", "stockdash-sim.service", "stockdash-push.service")) == bool(hidden) and (not hidden or {"KIS_APP_KEY", "KIS_APP_SECRET", "KIS_ACCOUNT"} <= hidden)
+    assert (name in ("stockdash-paper.service", "stockdash-paper-guard.service", "stockdash-sim.service", "stockdash-push.service")) == bool(hidden) and (not hidden or {"KIS_APP_KEY", "KIS_APP_SECRET", "KIS_ACCOUNT"} <= hidden)
     assert name not in ("stockdash-sim.service", "stockdash-push.service") or {"KIS_PAPER_APP_KEY", "KIS_PAPER_APP_SECRET", "KIS_PAPER_ACCOUNT"} <= hidden      # 시뮬레이션과 알림은 증권사에 접속하지 않는다
     assert name != "stockdash-push.service" or {"ANTHROPIC_API_KEY", "MAIL_PASSWORD"} <= hidden
 
 
 def test_script_turns_on_every_program():
     """늘 켜 두는 프로그램을 더하면 스크립트에도 더해야 한다. 시각에 맞춰 도는 것은 폴더에서 모두 읽는다."""
-    wanted = set(re.findall(r"^want (\w+) ", SCRIPT, re.MULTILINE))
+    wanted = set(re.findall(r"^want ([\w-]+) ", SCRIPT, re.MULTILINE))
     assert {f"stockdash-{w}.service" for w in wanted} | {"stockdash@.service"} == set(UNITS)
     known = re.search(r"%i는 (.+) 중 하나", (DEPLOY / "stockdash@.service").read_text(encoding="utf-8")).group(1).split(", ")
     assert set(known) == {p.stem.removeprefix("stockdash-") for p in DEPLOY.glob("*.timer")}

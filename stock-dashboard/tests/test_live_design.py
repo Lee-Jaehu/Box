@@ -1,4 +1,4 @@
-"""실계좌 주문의 설계 초안(db/draft/020_live.sql)이 설계서대로 막는지 본다. 주문을 보내는 코드는 없고 표의 규칙만 시험한다."""
+"""실계좌 주문의 설계 초안(db/draft/021_live.sql)이 설계서대로 막는지 본다. 주문을 보내는 코드는 없고 표의 규칙만 시험한다."""
 
 import re
 from datetime import date, datetime, time, timedelta
@@ -25,7 +25,7 @@ NOW, END = at("09:10"), at("09:20")
 @pytest.fixture
 def live(conn, settings):
     """소액 실전 단계의 모델, 열린 허가, 정상 상태, 살아 있는 감시"""
-    conn.execute((DRAFT / "020_live.sql").read_text(encoding="utf-8"))
+    conn.execute((DRAFT / "021_live.sql").read_text(encoding="utf-8"))
     cal.save_days(conn, {D + timedelta(i): (D + timedelta(i)).weekday() < 5 for i in range(-10, 40)}, load_hours(settings.hours_file), "시험")
     for v in (V, "TRIAL"):
         conn.execute("INSERT INTO strategy_version (version, recipe, recipe_hash) VALUES (%s, '{}', %s)", (v, v))
@@ -238,7 +238,7 @@ def test_nothing_is_sent_when_something_is_wrong(live, spoil, text):
 
 
 def test_no_state_means_stopped(conn, settings):
-    conn.execute((DRAFT / "020_live.sql").read_text(encoding="utf-8"))
+    conn.execute((DRAFT / "021_live.sql").read_text(encoding="utf-8"))
     cal.save_days(conn, {D: True}, load_hours(settings.hours_file), "시험")
     conn.execute("INSERT INTO strategy_version (version, recipe, recipe_hash) VALUES (%s, '{}', 'x')", (V,))
     stage(conn, "SMALL")
@@ -319,7 +319,7 @@ def test_holding_is_counted_from_fills(live):
 def test_each_program_writes_only_its_own_part(live):
     schema = live.execute("SELECT current_schema() AS s").fetchone()["s"]
     roles = {n: f"{schema}_{n}" for n in ("order", "guard", "web")}
-    text = (ROOT / "deploy" / "web_role.sql").read_text(encoding="utf-8") + (DRAFT / "020_live_roles.sql").read_text(encoding="utf-8")
+    text = (ROOT / "deploy" / "web_role.sql").read_text(encoding="utf-8") + (DRAFT / "021_live_roles.sql").read_text(encoding="utf-8")
     text = text.replace("SCHEMA public", f"SCHEMA {schema}")
     for n, r in roles.items():
         live.execute(sql.SQL("CREATE ROLE {}").format(sql.Identifier(r)))
@@ -363,7 +363,7 @@ def test_the_draft_is_not_installed(conn):
 
 
 def test_the_document_and_the_draft_agree():
-    doc, draft = (ROOT / "docs" / "16_실계좌_주문_설계서.md").read_text(encoding="utf-8"), (DRAFT / "020_live.sql").read_text(encoding="utf-8")
+    doc, draft = (ROOT / "docs" / "16_실계좌_주문_설계서.md").read_text(encoding="utf-8"), (DRAFT / "021_live.sql").read_text(encoding="utf-8")
     for name in re.findall(r"CREATE (?:TABLE|VIEW) (\w+)", draft):
         assert f"`{name}`" in doc, name
     assert not re.search(r"\bTTTC\d{4}U", doc + draft)                            # 실계좌 주문의 거래 ID는 문서에도 적지 않는다

@@ -10,10 +10,12 @@ from ..model.rules import MarketRules
 from ..surge import watch
 from ..views import num
 from . import book, drill, plan
-from .trader import CLOSE, FIRST, LAST, LOSS, SECOND
+from .base import CLOSE, FIRST, LAST, SECOND
+from .guard import LOSS
 
 ALIVE = timedelta(minutes=1)
 NEED_DAYS, NEED_TRIPS = 20, 20     # 소액 실전으로 가는 조건: 대조가 모두 맞은 거래일, 사서 판 건수
+PROGRAMS = {"ORDER": "주문", "GUARD": "감시"}
 KINDS = ("START", "END", "HALT", "RELEASE", "SKIP", "NOT_SENT")
 
 
@@ -38,10 +40,11 @@ def request(conn, kind: str, body: dict, note: str | None) -> int:
 
 # ───────────── 화면 ─────────────
 def page(conn, now: datetime) -> dict:
-    beat, run = conn.execute("SELECT * FROM paper_beat").fetchone(), book.run_now(conn)
-    out = {"at": now, "beat": beat and {"at": beat["at"], "alive": now - beat["at"] <= ALIVE, "ready": beat["ready"], "note": beat["note"]},
+    beats, run = book.beats(conn), book.run_now(conn)
+    out = {"at": now, "beats": {k: k in beats and {"at": beats[k]["at"], "alive": now - beats[k]["at"] <= ALIVE, "ready": beats[k]["ready"], "note": beats[k]["note"]} or None for k in PROGRAMS},
+           "same": len({b["code"] for b in beats.values()}) < 2,
            "state": book.state(conn), "drills": drill.results(conn), "limit": {"total": plan.LIMIT.total, "symbol": plan.LIMIT.per_symbol, "slots": plan.LIMIT.slots, "loss": LOSS},
-           "asks": conn.execute("SELECT id, kind, body, note, at, done_at, ok, result FROM paper_ask WHERE done_at IS NULL OR done_at > %s ORDER BY id DESC LIMIT 5", (now - timedelta(minutes=10),)).fetchall(),
+           "asks": conn.execute("SELECT id, kind, body, note, at, done_at, ok, result FROM paper_ask WHERE source = 'USER' AND (done_at IS NULL OR done_at > %s) ORDER BY id DESC LIMIT 5", (now - timedelta(minutes=10),)).fetchall(),
            "run": None, "choices": [] if run else plan.choices(conn, now), "past": _past(conn)}
     if run:
         out |= {"run": _run(conn, run)} | _day(conn, run, now) | {"held": _held(conn, run, now), "recon": _recon(conn, run), "trades": _trades(conn, run), "curve": _curve(conn, run),
@@ -105,7 +108,7 @@ def _recon(conn, run: dict) -> dict:
     last = conn.execute("SELECT why, items, wrong, strangers, ok, at FROM paper_recon WHERE run_id = %s ORDER BY id DESC LIMIT 1", (run["id"],)).fetchone()
     n = conn.execute("SELECT count(*) AS n, count(*) FILTER (WHERE NOT ok) AS bad FROM paper_recon WHERE run_id = %s", (run["id"],)).fetchone()
     cash = conn.execute("SELECT day, cash, broker_cash FROM paper_day WHERE run_id = %s AND done_at IS NOT NULL ORDER BY day DESC LIMIT 1", (run["id"],)).fetchone()
-    return {"last": last and last | {"items": [i for i in last["items"] if i["mine"] != i["broker"]], "count": len(last["items"])}, "n": n["n"], "bad": n["bad"], "cash": cash}
+    return {"last": last and last | {"items": [i for i in last["items"] if book.differs(i)], "count": len(last["items"])}, "n": n["n"], "bad": n["bad"], "cash": cash}
 
 
 def _trades(conn, run: dict) -> dict:
@@ -144,7 +147,7 @@ def _log(conn, run: dict, most: int = 40) -> list[dict]:
     rows = conn.execute("SELECT e.at, 'ORDER' AS what, e.kind, p.name, o.side, e.body, NULL AS note FROM paper_event e JOIN paper_order o ON o.id = e.order_id JOIN paper_plan p USING (run_id, day, symbol, side) "
                         "WHERE o.run_id = %s AND e.kind <> ALL(%s) ORDER BY e.id DESC LIMIT %s", (run["id"], skip, most)).fetchall()
     rows += conn.execute("SELECT at, 'STATE' AS what, state AS kind, NULL AS name, NULL AS side, jsonb_build_object('reasons', reasons) AS body, note FROM paper_state WHERE at >= %s ORDER BY id DESC LIMIT %s", (run["started_at"], most)).fetchall()
-    rows += conn.execute("SELECT done_at AS at, 'ASK' AS what, kind, NULL AS name, NULL AS side, jsonb_build_object('ok', ok, 'result', result) AS body, note FROM paper_ask WHERE done_at >= %s ORDER BY id DESC LIMIT %s", (run["started_at"], most)).fetchall()
+    rows += conn.execute("SELECT done_at AS at, 'ASK' AS what, kind, NULL AS name, NULL AS side, jsonb_build_object('ok', ok, 'result', result) AS body, note FROM paper_ask WHERE source = 'USER' AND done_at >= %s ORDER BY id DESC LIMIT %s", (run["started_at"], most)).fetchall()
     return sorted(rows, key=lambda r: r["at"], reverse=True)[:most]
 
 
@@ -168,12 +171,18 @@ def trouble(conn, now: datetime) -> tuple[str, str] | None:
     if conn.execute("SELECT 1 FROM paper_order WHERE status = 'NEEDS_USER'").fetchone():
         return "모의투자 주문 확인 필요", "접수 여부를 모르는 주문이 있음"
     day = conn.execute("SELECT * FROM trading_calendar WHERE trade_date = %s AND is_open", (now.date(),)).fetchone()
-    at = last_beat(conn)
-    if day and day["open_at"] - timedelta(minutes=20) <= now <= day["close_at"] and (at is None or now - at > ALIVE):
-        return "모의투자 프로그램 꺼짐", "켜질 때까지 매수·매도 없음"
+    if day and day["open_at"] - timedelta(minutes=20) <= now <= day["close_at"] and (off := silent(conn, now)):
+        return f"모의투자 {'·'.join(off)} 프로그램 꺼짐", "켜질 때까지 매수·매도 없음"
     return None
 
 
+def silent(conn, now: datetime) -> list[str]:
+    """꺼진 프로그램의 이름"""
+    beats = book.beats(conn)
+    return [name for k, name in PROGRAMS.items() if k not in beats or now - beats[k]["at"] > ALIVE]
+
+
 def last_beat(conn) -> datetime | None:
-    r = conn.execute("SELECT at FROM paper_beat").fetchone()
-    return r and r["at"]
+    """두 프로그램 가운데 더 오래된 소식"""
+    r = conn.execute("SELECT min(at) AS at FROM paper_beat").fetchone()
+    return r["at"]

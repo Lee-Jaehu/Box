@@ -677,17 +677,20 @@ class _Quotes(dict):
 
 
 def _paper(conn, days: list[date], master: list[dict]) -> None:
-    """모의투자용. 가짜 증권사에 진짜 주문 프로그램을 물려 28거래일을 돌린다. 값은 모두 지어낸 것이다."""
+    """모의투자용. 가짜 증권사에 진짜 주문 프로그램과 감시 프로그램을 물려 28거래일을 돌린다. 값은 모두 지어낸 것이다."""
     import tempfile
 
     from .trade import drill, plan
-    from .trade.broker import PaperBroker
+    from .trade.broker import PaperBroker, PaperReader
+    from .trade.guard import Guard
     from .trade.sim import Clock, Sim
     from .trade.trader import Trader
     first = days[-28]
     db.save_master(conn, first, master)
     told = ("끊긴 뒤 전체 정지, 다시 이어진 뒤 해제", "답 없는 주문은 내역에서 찾아 연결, 닿지 않은 주문은 확인 뒤 정리", "24주 가운데 18주 체결, 6주 취소. 보유 18주 일치",
-            "거절된 주문은 다시 보내지 않고 토큰만 갱신", "거절된 주문은 다시 보내지 않고 다음 차례에 처리", "두 번 꺼졌다 켜짐. 다시 보낸 주문 없음")
+            "거절된 주문은 다시 보내지 않고 토큰만 갱신", "거절된 주문은 다시 보내지 않고 다음 차례에 처리", "두 번 꺼졌다 켜짐. 다시 보낸 주문 없음",
+            "꺼진 뒤 30초 안에 1건, 그 뒤로는 다시 켤 때까지 0건", "직전에 누르면 보내지 않음, 직후에 누르면 바로 취소", "첫 주문 전에 전체 정지, 되팔아 수량을 맞춘 뒤 해제", "취소 직전에 체결된 8주와 83주 모두 보유로 기록",
+            "보낸 주문을 내역에서 찾아 연결, 다시 보낸 주문 없음", "끝까지 읽지 못한 11번은 대조 기록 없음, 이어진 뒤 일치", "매도는 체결, 매수 2종목은 보내지 않음, 마감 뒤 종료", "어긋난 동안 매수 정지, 매도는 계속. 맞으면 저절로 해제")
     for name, text in zip(drill.DRILLS, told, strict=True):
         conn.execute("INSERT INTO paper_drill (name, code, ok, detail, at) VALUES (%s, %s, true, %s, %s)", (name, drill.code(), text, datetime.combine(first, time(8, 2), KST)))
     rows = {(r["symbol"], r["trade_date"]): r for r in conn.execute(
@@ -695,15 +698,18 @@ def _paper(conn, days: list[date], master: list[dict]) -> None:
     clock = Clock(datetime.combine(first, time(8, 5), KST))
     sim = Sim(clock, price=_Quotes(clock, rows), names={s: r["name"] for (s, _), r in rows.items()})
     with tempfile.TemporaryDirectory() as folder:
-        t = Trader(conn, PaperBroker(Settings(dsn="", state_dir=Path(folder), **drill.KEYS), now=clock.now, **sim.http_kw()), now=clock.now, sleep=clock.sleep,
-                   planner=lambda *a: plan.make(*a, check=lambda *_: None))
+        keys = Settings(dsn="", state_dir=Path(folder), **drill.KEYS)
+        both = [Trader(conn, PaperBroker(keys, now=clock.now, **sim.http_kw()), now=clock.now, sleep=clock.sleep, planner=lambda *a: plan.make(*a, check=lambda *_: None)),
+                Guard(conn, PaperReader(keys, now=clock.now, **sim.http_kw()), now=clock.now, sleep=clock.sleep)]
+        for p in both:
+            p.start()
         conn.execute("INSERT INTO paper_ask (kind, body, at) VALUES ('START', '{\"strategy\": \"surge:volume\"}', %s)", (clock.now(),))
         for n, d in enumerate([*days[-28:], TODAY]):
             clock.at = datetime.combine(d, time(8, 5), KST)
             picks = [r["symbol"] for r in conn.execute("SELECT symbol FROM surge_watch w JOIN surge_scan s USING (rule, as_of) WHERE rule = 'volume' AND target = %s ORDER BY rank", (d,))]
             sim.depth = {s: 7 for s in picks[n % 3:n % 3 + 1]} if n % 4 == 1 or d == TODAY else {}         # 가끔 일부만 체결된다
             sim.faults = [("order-cash", "답 없음")] if n == 9 else []                                      # 한 번은 답을 못 받아 주문 내역에서 찾는다
-            drill.play(t, clock, NOW if d == TODAY else datetime.combine(d, time(15, 42), KST), 60 if d == TODAY else 3600)
+            drill.play(lambda: both, clock, NOW if d == TODAY else datetime.combine(d, time(15, 42), KST), 60 if d == TODAY else 3600)
 
 
 def _approvals(conn, days: list[date]) -> None:

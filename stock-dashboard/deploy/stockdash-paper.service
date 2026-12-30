@@ -1,5 +1,5 @@
-# 모의투자 자동매매. 정한 시각에 한국투자증권 모의투자 계좌로만 주문한다. 실전 앱키와 계좌는 주지 않는다. 늘 켜 둔다
-# 전체 정지를 메일로 받으려면 /etc/systemd/system/stockdash-paper.service.d/ 에 mail.conf 를 복사한다
+# 모의투자 주문. 정한 시각에 한국투자증권 모의투자 계좌로만 주문한다. 실전 앱키와 계좌는 주지 않는다. 늘 켜 둔다
+# 감시 프로그램(stockdash-paper-guard)이 함께 켜져 있어야 주문이 나간다. 새 코드를 받으면 둘 다 다시 켠다
 [Unit]
 Description=stockdash paper
 After=network-online.target postgresql.service

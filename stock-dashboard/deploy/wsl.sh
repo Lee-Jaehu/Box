@@ -68,7 +68,7 @@ put() {
     stockdash-web.service) keys="EnvironmentFile=$WEB"; home="ProtectHome=read-only" ;;       # 증권사 키를 주지 않고, 키와 토큰이 있는 곳을 가린다
     stockdash-sim.service) drop="\nUnsetEnvironment=DATA_GO_KR_KEY DART_KEY KIS_APP_KEY KIS_APP_SECRET KIS_ACCOUNT KIS_US_ACCOUNT KIS_US_APP_KEY KIS_US_APP_SECRET KIS_PAPER_APP_KEY KIS_PAPER_APP_SECRET KIS_PAPER_ACCOUNT" ;;   # 계산만 한다
     stockdash-push.service) drop="\nUnsetEnvironment=DATA_GO_KR_KEY DART_KEY KIS_APP_KEY KIS_APP_SECRET KIS_ACCOUNT KIS_US_ACCOUNT KIS_US_APP_KEY KIS_US_APP_SECRET KIS_PAPER_APP_KEY KIS_PAPER_APP_SECRET KIS_PAPER_ACCOUNT ANTHROPIC_API_KEY MAIL_PASSWORD" ;;      # 건수만 센다
-    stockdash-paper.service) drop="\nUnsetEnvironment=DATA_GO_KR_KEY DART_KEY KIS_APP_KEY KIS_APP_SECRET KIS_ACCOUNT KIS_US_ACCOUNT KIS_US_APP_KEY KIS_US_APP_SECRET" ;;
+    stockdash-paper.service | stockdash-paper-guard.service) drop="\nUnsetEnvironment=DATA_GO_KR_KEY DART_KEY KIS_APP_KEY KIS_APP_SECRET KIS_ACCOUNT KIS_US_ACCOUNT KIS_US_APP_KEY KIS_US_APP_SECRET" ;;
   esac
   { echo "$MARK. 고치지 말고 스크립트를 다시 실행한다"
     sed -E -e '/^(LoadCredential|StateDirectory|StateDirectoryMode)=/d' -e 's/^#.*(etc|root|useradd).*$//' \
@@ -92,6 +92,7 @@ want sim yes ""
 want push yes ""
 want watch "${KIS_ACCOUNT:-}" "KIS_ACCOUNT를 넣으면 장중 잔고와 현재가를 받습니다"
 want paper "${KIS_PAPER_APP_KEY:-}" "모의투자 키 세 개를 넣으면 켭니다"
+want paper-guard "${KIS_PAPER_APP_KEY:-}" "모의투자와 함께 켭니다"
 want why "${LLM_MODEL:-}" "AI 설정을 넣으면 움직인 이유를 찾습니다"
 
 sudo systemctl daemon-reload

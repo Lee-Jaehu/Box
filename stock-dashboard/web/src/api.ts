@@ -204,14 +204,15 @@ export type Given = { id: number; day: string; symbol: string; side: 'BUY' | 'SE
 export type ApprovalPage = { at: string; demo: boolean; day: string | null; confirmed: string | null; passkey: boolean; past: Given[]; gate: { id: 'observe' | 'paper' | 'practice' | 'sender'; value: number; need: number | null }[]
   phase: 'WAIT' | 'RESERVED' | 'NOW' | 'CLOSED'; opens: string; first: string; until: string; saved_at: string; halt: { state: 'BUY_HALT' | 'FULL_HALT'; reasons: string[] } | null; no_buy: string | null
   room: { total: number; symbol: number; slots: number; left: number; slots_left: number }; buys: Offer[]; sells: Offer[]; given: Given[] }
-export type PaperPage = { at: string; beat: { at: string; alive: boolean; ready: boolean; note: string | null } | null; state: { state: 'OK' | 'BUY_HALT' | 'FULL_HALT'; reasons: string[]; note: string | null; at: string | null }
+export type PaperBeat = { at: string; alive: boolean; ready: boolean; note: string | null }
+export type PaperPage = { at: string; beats: { ORDER: PaperBeat | null; GUARD: PaperBeat | null }; same: boolean; state: { state: 'OK' | 'BUY_HALT' | 'FULL_HALT'; reasons: string[]; note: string | null; at: string | null }
   drills: { name: string; ok: boolean | null; detail: string; at: string | null }[]; limit: { total: number; symbol: number; slots: number; loss: number }; asks: PaperAsk[]
   choices: { id: string; name: string; checks: Goal[]; ready: boolean }[]; past: { id: number; name: string; kind: PaperRun['kind']; from: string; to: string; days: number; trips: number; cum: number | null }[] }
   & ({ run: null } | PaperOn)
 export type PaperOn = { run: PaperRun; times: { open: string; close: string; first: string; second: string; last: string; sell: string[] } | null
   day: { day: string; planned_at: string; no_buy: string | null; checked_at: string | null; done_at: string | null; today: boolean } | null; plan: PaperPlan[]; held: PaperHeld[]
   kpi: { worth: number | null; cash: number; stock: number | null; cum: number | null; today: number | null; today_won: number | null; slots: number; priced_at: string | null }
-  recon: { last: { why: string; items: { symbol: string; name: string; mine: number; broker: number }[]; count: number; strangers: number; ok: boolean; at: string } | null; n: number; bad: number; cash: { day: string; cash: number; broker_cash: number | null } | null }
+  recon: { last: { why: string; items: { symbol: string; name: string; mine: number; broker: number; kept?: number }[]; count: number; strangers: number; ok: boolean; at: string } | null; n: number; bad: number; cash: { day: string; cash: number; broker_cash: number | null } | null }
   trades: { n: number; wins: number; mean: number | null; net: number; rows: PaperTrip[] }; curve: { d: string; v: number }[]
   checks: { rows: { id: 'days' | 'trips' | 'wrong' | 'twice' | 'drills'; value: number; need: number; ok: boolean }[]; counts: boolean; ready: boolean }; log: PaperLog[] }
 

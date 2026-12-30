@@ -7,7 +7,8 @@ from .. import cal, mail
 from ..http import ApiError
 from ..jobs import Collector
 from . import book, drill, view
-from .broker import PaperBroker
+from .broker import PaperBroker, PaperReader
+from .guard import SKEW, Guard
 from .plan import choices
 from .trader import Trader
 
@@ -18,7 +19,10 @@ KIND = {"PRACTICE": "연습", "PAPER": "모의투자"}
 def main(c: Collector, args) -> bool:
     if args.step is None:
         s = c.settings.for_paper()
-        Trader(c.conn, PaperBroker(c.settings, now=c.now), now=c.now, tell=lambda title, body: mail.send(c.settings, title, body), secrets=s.secrets).run()
+        Trader(c.conn, PaperBroker(c.settings, now=c.now), now=c.now, secrets=s.secrets).run()
+    if args.step == "guard":
+        s = c.settings.for_paper()
+        Guard(c.conn, PaperReader(c.settings, now=c.now), now=c.now, tell=lambda title, body: mail.send(c.settings, title, body), secrets=s.secrets).run()
     if args.step == "check":
         return check(c)
     if args.step == "drill":
@@ -47,7 +51,7 @@ def ask(conn, kind: str, body: dict, note: str, wait: float = 40) -> bool:
             print(f"{'✓' if r['ok'] else '✗'} {r['result']}")
             return r["ok"]
         time.sleep(1)
-    print("요청을 남겼지만 주문 프로그램이 답하지 않습니다. `stockdash paper`가 켜져 있는지 확인하세요. 10분이 지나면 정지 말고는 처리하지 않습니다")
+    print(f"요청을 남겼지만 {'감시' if kind in Guard.ASKS else '주문'} 프로그램이 답하지 않습니다. `stockdash paper{' guard' if kind in Guard.ASKS else ''}`가 켜져 있는지 확인하세요. 10분이 지나면 정지 말고는 처리하지 않습니다")
     return False
 
 
@@ -56,7 +60,8 @@ def check(c: Collector) -> bool:
     b, ok = PaperBroker(c.settings, now=c.now), True
     day = c.today if cal.get(c.conn, c.today)["is_open"] else cal.prev_open(c.conn, c.today)
     for name, look in (("토큰", lambda: b.token() and "발급됨"), ("잔고", lambda: f"보유 {len(b.holdings()['rows'])}종목"), ("주문 내역", lambda: f"{day} {len(b.orders(day))}건"),
-                       ("호가", lambda: "수신" if b.ask("005930") else ""), ("매수 가능 금액", lambda: "수신" if b.cash("005930", 50_000) >= 0 else "")):
+                       ("호가", lambda: "수신" if b.ask("005930") else ""), ("매수 가능 금액", lambda: "수신" if b.cash("005930", 50_000) >= 0 else ""),
+                       ("시계", lambda: skew(b.skews))):
         try:
             print(f"✓ {name}: {look()}")
         except ApiError as e:
@@ -64,6 +69,14 @@ def check(c: Collector) -> bool:
             print(f"✗ {name}: {e}")
     print("\n모의투자 서버에 접속됩니다. 주문은 보내지 않았습니다" if ok else "\n✗ 표시한 것을 먼저 해결하세요. 모의투자 앱키와 계좌는 실전과 따로 신청해야 합니다")
     return ok
+
+
+def skew(seen: list[float]) -> str:
+    if not seen:
+        return "응답에 시각이 없어 견줄 수 없음"
+    if abs(seen[-1]) > SKEW:
+        raise ApiError("CLOCK", f"증권사와 {abs(seen[-1]):.1f}초 다름. 이 기계의 시각 맞추기를 켜세요")
+    return f"차이 {abs(seen[-1]):.1f}초"
 
 
 def run_drills(c: Collector) -> bool:
@@ -78,8 +91,8 @@ def run_drills(c: Collector) -> bool:
 def show(conn, now: datetime) -> bool:
     s, run = book.state(conn), book.run_now(conn)
     print(f"[상태] {STATE[s['state']]}" + (f" ({', '.join(s['reasons'])})" if s["reasons"] else ""))
-    at = view.last_beat(conn)
-    print(f"[프로그램] {'켜짐' if at and now - at <= view.ALIVE else '꺼짐'}")
+    off = view.silent(conn, now)
+    print("[프로그램] " + ", ".join(f"{name} {'꺼짐' if name in off else '켜짐'}" for name in view.PROGRAMS.values()))
     print("[훈련] " + ", ".join(f"{d['name']} {'통과' if d['ok'] else '실패' if d['ok'] is False else '안 함'}" for d in drill.results(conn)))
     if run is None:
         print("[운용] 없음")

@@ -1,10 +1,11 @@
-"""5단계 모의투자: 가짜 증권사 서버에 고장을 내며 진짜 주문 프로그램을 처음부터 끝까지 돌린다."""
+"""5단계 모의투자: 가짜 증권사 서버에 고장을 내며 진짜 주문 프로그램과 감시 프로그램을 처음부터 끝까지 돌린다."""
 
 import json
 import os
 import re
 from contextlib import nullcontext
 from datetime import date, datetime, time, timedelta
+from itertools import pairwise
 from pathlib import Path
 
 import httpx
@@ -14,11 +15,21 @@ from psycopg.types.json import Jsonb
 
 from stockdash import cal, db
 from stockdash.config import KIS_BASE, KST, ROOT, ConfigError, Settings
-from stockdash.http import ApiError
+from stockdash.http import ApiError, Http
 from stockdash.jobs import NotReady
 from stockdash.model.rules import FEE, STAGES, Forecast, MarketRules, decide, entry_cap
-from stockdash.trade import book, drill, plan, report, trader, view
-from stockdash.trade.broker import BEFORE, CASH, ORDER, PaperBroker, Refused, Unclear, plain
+from stockdash.trade import base, book, drill, guard, plan, report, trader, view
+from stockdash.trade.broker import (
+    BEFORE,
+    CANCEL,
+    CASH,
+    ORDER,
+    PaperBroker,
+    PaperReader,
+    Refused,
+    Unclear,
+    plain,
+)
 from stockdash.trade.sim import Clock, Killed, Sim
 
 A, B, C = "0A0010", "0A0020", "0A0030"
@@ -62,9 +73,9 @@ def test_a_drill_can_fail_and_counts_only_for_the_same_code(conn, monkeypatch):
         m.setattr(trader.Trader, "_lost", lambda self, o, why: book.refused(self.conn, o, "X", why, self.now()))
         assert not drill.run(conn, dsn, now, ["응답 없음"])[0]["ok"]
     assert drill.run(conn, dsn, now, ["응답 없음"])[0]["ok"]
-    assert "응답 없음" not in drill.missing(conn) and len(drill.missing(conn)) == 5
+    assert "응답 없음" not in drill.missing(conn) and len(drill.missing(conn)) == 13
     monkeypatch.setattr(drill, "code", lambda: "다른 코드")
-    assert len(drill.missing(conn)) == 6
+    assert len(drill.missing(conn)) == 14
     assert conn.execute("SELECT count(*) AS n FROM pg_namespace WHERE nspname LIKE 'paper_drill_%%'").fetchone()["n"] == 0      # 훈련장은 지운다
 
 
@@ -184,7 +195,8 @@ def test_database_refuses_broken_orders(room):
     c, run = room.conn, room.start()
     room.stock(A, 40_050, 40_000)
     room.buy(A, 40_500)
-    now = room.clock.now()
+    room.clock.at = now = datetime.combine(room.day, time(9, 10), KST)
+    room.guard.beat()
     book.save_plan(c, run, room.day, room.rows, None, now)
     p = book.plan(c, run, room.day)[0]
     make = lambda attempt=1, **kw: book.create(c, run, room.day, p | kw, attempt, 24, 40_050, {}, "symbol", now)
@@ -389,7 +401,7 @@ def test_a_split_is_adopted_only_when_a_person_says_so(room):
     room.until("08:46")
     assert state(room)[0] == "FULL_HALT"
     room.ask("RELEASE", "분할로 수량이 바뀜", adopt=True)
-    room.until("08:47")
+    room.until("08:48")
     h = book.held(room.conn, run)[0]
     assert state(room)[0] == "OK" and (h["qty"], h["bought"], h["avg"], h["cost"]) == (50, 50, 8_000, 400_000)
 
@@ -490,6 +502,7 @@ def test_two_percent_loss_stops_buying_until_tomorrow(room):
     n = room.conn.execute("INSERT INTO paper_order (run_id, day, symbol, side, attempt, qty, price, reserved, limits, binding, status, filled, broker_no, created_at, sent_at) VALUES "
                           "(%s, %s, %s, 'BUY', 1, 100, 40000, 1, '{}', 'x', 'FILLED', 100, 'z', now(), now()) RETURNING id", (run["id"], room.day - timedelta(days=1), A)).fetchone()["id"]
     room.conn.execute("INSERT INTO paper_fill (order_id, cum, qty, amount, at) VALUES (%s, 100, 100, 4000000, now())", (n,))
+    room.conn.execute("INSERT INTO paper_adjust (run_id, symbol, qty, at, applied_at) VALUES (%s, %s, -100, now(), now())", (run["id"], A))            # 체결로 넣었으므로 시작 수량은 뺀다
     room.until("09:21")
     assert state(room) == ("BUY_HALT", ["하루 손실 2% 초과"]) and room.orders()[1:] == [] and results(room)[B, "BUY"] == "매수 정지"
     room.until("15:45")
@@ -691,7 +704,7 @@ def web(conn, settings, tmp_path):
 def test_page_and_requests(room, monkeypatch):
     c = room.conn
     empty = view.page(c, room.clock.now())
-    assert empty["run"] is None and empty["choices"] == [] and [d["ok"] for d in empty["drills"]] == [None] * 6
+    assert empty["run"] is None and empty["choices"] == [] and [d["ok"] for d in empty["drills"]] == [None] * 14
     room.start()
     for s in (A, B, C):
         room.stock(s, 40_050, 40_000)
@@ -702,7 +715,7 @@ def test_page_and_requests(room, monkeypatch):
     room.sim.depth[A] = 10
     room.until("09:25")
     p = view.page(c, room.clock.now())
-    assert p["beat"]["alive"] and p["times"]["first"].astimezone(KST).time() == time(9, 10) and p["recon"]["last"]["ok"] and p["recon"]["last"]["items"] == []
+    assert all(b["alive"] for b in p["beats"].values()) and p["same"] and p["times"]["first"].astimezone(KST).time() == time(9, 10) and p["recon"]["last"]["ok"] and p["recon"]["last"]["items"] == []
     rows = {r["symbol"]: r for r in p["plan"]}
     assert (rows[A]["orders"][0]["filled"], rows[A]["orders"][0]["paid"], rows[B]["result"]) == (10, 40_050, "매도 1호가가 매수 상한 초과")
     (h,) = p["held"]
@@ -714,7 +727,7 @@ def test_page_and_requests(room, monkeypatch):
     assert p["kpi"]["worth"] == p["kpi"]["cash"] + now and p["checks"]["counts"] is False and not p["checks"]["ready"]
     assert {(e["what"], e["kind"]) for e in p["log"]} >= {("ORDER", "FILLED"), ("ORDER", "CANCELED")}
     later = room.clock.now() + timedelta(minutes=2)
-    assert not view.page(c, later)["beat"]["alive"] and view.trouble(c, later)[0] == "모의투자 프로그램 꺼짐" and view.trouble(c, room.clock.now()) is None
+    assert not view.page(c, later)["beats"]["GUARD"]["alive"] and view.trouble(c, later)[0] == "모의투자 주문·감시 프로그램 꺼짐" and view.trouble(c, room.clock.now()) is None
     json.dumps(p, default=str)
 
 
@@ -783,7 +796,7 @@ def test_no_account_number_or_name_leaves_the_program(room, caplog):
     room.start()
     room.stock(A, 40_050, 40_000)
     room.buy(A, 40_500)
-    room.trader.tell = lambda title, body: told.append(title + body)
+    room.guard.tell = lambda title, body: told.append(title + body)
     room.sim.held[A] = [9, 360_000]
     room.until("09:21")
     dump = str(room.conn.execute("SELECT * FROM paper_event").fetchall()) + str(room.conn.execute("SELECT * FROM paper_recon").fetchall()) + caplog.text
@@ -810,3 +823,206 @@ def test_sim_refuses_what_a_broker_would(tmp_path):
     b.cancel(org, no)
     rows = b.orders(clock.now().date())
     assert (rows[0].canceled, rows[1].origin, plain(no)) == (3, rows[0].no.lstrip("0"), rows[0].no.lstrip("0")) and CASH and Jsonb
+
+
+# ───────────── 10. 주문과 감시의 역할 ─────────────
+def test_only_the_guard_writes_the_state_and_it_cannot_order(tmp_path):
+    """상태는 감시만 적고, 감시의 연결에는 주문도 취소도 토큰 발급도 없다."""
+    folder = ROOT / "src" / "stockdash"
+    writers = {p.name for p in folder.rglob("*.py") if re.search(r"set_state\(|INTO paper_state", p.read_text(encoding="utf-8"))}
+    assert writers == {"book.py", "guard.py"}
+    text = (folder / "trade" / "guard.py").read_text(encoding="utf-8")
+    assert "PaperBroker" not in text and "Trader" not in text and "from .trader" not in text
+    assert not {"order", "cancel", "_send", "ready"} & set(dir(PaperReader)) and CASH not in PaperReader.TRADE
+    calls = []
+    b = PaperReader(Settings(dsn="", state_dir=tmp_path, **drill.KEYS), transport=httpx.MockTransport(lambda req: calls.append(req)), sleep=lambda s: None)
+    for path in (ORDER, CANCEL, CASH):
+        with pytest.raises(ApiError, match="조회 주소가 아닙니다"):
+            b.call(path, "VTTC0012U", {})
+    with pytest.raises(ApiError) as e:
+        b.holdings()
+    assert e.value.code == "TOKEN" and calls == []                                                                        # 토큰이 없어도 스스로 받지 않는다
+    assert {f"src/stockdash/trade/{p.name}" for p in (folder / "trade").glob("*.py")} - set(base.FILES) == {f"src/stockdash/trade/{n}.py" for n in ("__init__", "drill", "plan", "report", "sim", "view")}
+
+
+def test_database_checks_everything_right_before_sending(room):
+    c, run = room.conn, room.start()
+    room.stock(A, 40_050, 40_000)
+    room.stock(B, 40_050, 40_000)
+    room.hold(B, 5, 40_000)
+    room.buy(A, 40_500)
+    room.sell(B)
+    now = datetime.combine(room.day, time(9, 10), KST)
+    book.save_plan(c, run, room.day, room.rows, None, now)
+    buy, sell = (book.create(c, run, room.day, next(p for p in book.plan(c, run, room.day) if p["side"] == side), 1, 5, 40_000, {}, "x", now) for side in ("BUY", "SELL"))
+
+    def why(order, at=now):
+        """보내 보고 되돌린다."""
+        try:
+            with c.transaction(force_rollback=True):
+                return None if book.claim(c, order, at) else "없음"
+        except book.Blocked as e:
+            return str(e)
+    beat = lambda at=now, ready=True: book.beat(c, "GUARD", at, None, ready, "x", None, None)
+    beat()
+    assert why(buy) is None is why(sell)
+    for old in (now - timedelta(seconds=31), now + timedelta(seconds=6)):
+        beat(old)
+        assert why(buy) == why(sell) == "감시 프로그램 신호 없음"
+    beat(ready=False)
+    assert why(sell) == "감시 프로그램 신호 없음"
+    for at in (datetime.combine(room.day, time(8, 59, 59), KST), datetime.combine(room.day, time(15, 30), KST)):
+        beat(at)
+        assert why(sell, at) == "정규장 시간 아님"
+    beat()
+    book.set_state(c, "BUY_HALT", ["x"], now)
+    assert why(buy) == "매수 정지" and why(sell) is None
+    book.set_state(c, "FULL_HALT", ["x"], now)
+    assert why(sell) == "전체 정지"
+    book.set_state(c, "OK", [], now)
+    room.ask("HALT")
+    assert why(buy) == why(sell) == "정지 요청"                                                                            # 감시가 처리하기 전이라도 누른 순간부터 막힌다
+    a = book.asks(c)[0]
+    with pytest.raises(psycopg.Error, match="전체 정지를 먼저"):
+        book.answer(c, a, True, "처리함", now)
+    with pytest.raises(psycopg.errors.CheckViolation):
+        c.execute("INSERT INTO paper_ask (kind, source) VALUES ('RELEASE', 'ORDER')")
+    with pytest.raises(psycopg.Error, match="추가만"):
+        c.execute("DELETE FROM paper_ask")
+    c.execute("ALTER TABLE paper_state DISABLE TRIGGER USER")
+    c.execute("DELETE FROM paper_state")
+    c.execute("ALTER TABLE paper_ask DISABLE TRIGGER USER")
+    c.execute("DELETE FROM paper_ask")
+    assert why(sell) == "전체 정지"                                                                                        # 상태를 적은 적이 없으면 정지로 본다
+
+
+def test_a_stop_works_even_when_the_guard_is_dead(room):
+    room.start()
+    for s in (A, B):
+        room.stock(s, 40_050, 40_000)
+        room.buy(s, 40_500)
+    room.sim.depth = {A: 0}
+    room.until("09:10:01")
+    room.guard = None
+    room.ask("HALT")
+    room.until("09:12")
+    assert one(room, A)["status"] == "CANCELED" and len(room.sim.sent) == 2 and state(room)[0] == "OK"          # 취소까지 했지만 상태는 아직 적히지 않았다
+    room.boot_guard()
+    room.until("09:13")
+    assert state(room) == ("FULL_HALT", ["직접 정지"]) and book.asks(room.conn) == []
+
+
+def test_a_silent_order_program_stops_everything(room):
+    room.start()
+    room.stock(A, 40_050, 40_000)
+    room.buy(A, 40_500)
+    room.until("08:50")
+    room.trader = None
+    room.until("08:59:59")
+    assert state(room)[0] == "OK"                                                                                          # 주문이 나가지 않는 때에는 꺼져 있어도 멈추지 않는다
+    room.until("09:02")
+    assert state(room) == ("FULL_HALT", ["주문 프로그램 신호 없음"])
+    room.ask("RELEASE", "다시 켤 예정임")
+    room.until("09:04")
+    assert "주문 프로그램이 꺼져 있음" in said(room)["result"]
+    room.boot()
+    room.ask("RELEASE", "다시 켰음")
+    room.until("15:45")
+    assert state(room)[0] == "OK" and one(room, A)["status"] == "FILLED" and room.fair() == []
+
+
+def test_three_refusals_for_the_same_reason_stop_buying(room):
+    room.start()
+    for s in (A, B, C, "0A0040"):
+        room.stock(s, 40_050, 40_000)
+        room.buy(s, 40_500)
+    free, room.sim._free = room.sim._free, lambda: 50_000_000                                                              # 살 수 있다고 답하고는 주문을 거절한다
+    order = room.sim._order
+    room.sim._order = lambda tr, b: room.sim._no("APBK0952", "주문가능금액을 초과했습니다.")
+    room.until("09:21")
+    assert [o["status"] for o in room.orders()] == ["REJECTED"] * 3 and state(room) == ("BUY_HALT", ["같은 이유의 주문 거절 3번"]) and results(room)["0A0040", "BUY"] == "매수 정지"
+    room.until("15:45")
+    room.sim._free, room.sim._order, room.day = free, order, room.day + timedelta(days=1)
+    room.clock.at = datetime.combine(room.day, time(8, 5), KST)
+    room.until("08:12")
+    assert state(room)[0] == "OK"
+
+
+def test_the_guard_does_not_trust_what_the_order_program_wrote(room):
+    """체결과 계좌는 맞는데 주문 프로그램의 보유 기록만 틀린 때. 그대로 두면 다음 날 틀린 수량을 판다."""
+    room.start()
+    room.stock(A, 40_050, 40_000)
+    room.buy(A, 40_500)
+    room.until("09:12")
+    room.conn.execute("UPDATE paper_position SET qty = qty - 1")
+    room.until("09:40")
+    assert state(room) == ("FULL_HALT", ["보유 수량 불일치"])
+    (i,) = view.page(room.conn, room.clock.now())["recon"]["last"]["items"]
+    assert (i["mine"], i["broker"], i["kept"]) == (24, 24, 23)
+    room.ask("RELEASE", "계좌에 맞추기", adopt=True)
+    room.until("09:42")
+    assert "체결 합계와 보유 기록이 서로 다름" in said(room)["result"] and state(room)[0] == "FULL_HALT"
+
+
+def test_two_versions_do_not_trade_together(room):
+    room.start()
+    room.stock(A, 40_050, 40_000)
+    room.buy(A, 40_500)
+    room.guard.code = "옛 코드"
+    room.until("09:21")
+    assert room.orders() == [] and results(room)[A, "BUY"] == "주문과 감시 프로그램의 버전이 다름" and not view.page(room.conn, room.clock.now())["same"]
+    room.ask("END", now=True)
+    room.until("09:22")
+    room.ask("START", strategy="surge:volume")
+    room.until("09:24")
+    assert "감시 프로그램이 꺼져 있거나 버전이 다름" in said(room)["result"]
+
+
+def test_the_order_program_renews_a_token_the_guard_was_refused(room):
+    room.start()
+    room.stock(A, 40_050, 40_000)
+    room.until("09:05")
+    assert room.sim.tokens == 1 and book.beats(room.conn)["GUARD"]["needs"] is None
+    room.sim.faults = [("inquire-daily-ccld", "EGW00123")] * 3
+    room.until("09:08")
+    assert room.sim.tokens == 2 and room.sim.faults == [] and book.beats(room.conn)["GUARD"]["ready"] and state(room)[0] == "OK"
+
+
+def test_programs_with_one_key_share_the_turns(tmp_path):
+    clock, sent = Clock(datetime(2027, 3, 3, 9, tzinfo=KST)), []
+
+    def server(req):
+        sent.append(clock.now())
+        return httpx.Response(200, headers={"date": "Wed, 03 Mar 2027 00:00:05 GMT"})
+    a, b = (Http(per_second=0.5, timeout=1, secrets=[], transport=httpx.MockTransport(server), sleep=clock.sleep, clock=clock.monotonic, turns=tmp_path / "turn", wall=clock.now) for _ in range(2))
+    for h in (a, b, a, a, b):
+        h.request("GET", "https://x/", lambda res: None)
+    assert [(y - x).total_seconds() for x, y in pairwise(sent)] == [2, 2, 2, 2]
+    assert (list(a.skews), list(b.skews)) == ([1.5, -0.5], [3.5, -2.5])                                                    # 서버는 늘 5초라고 답한다. 초 아래는 모르므로 가운데로 본다
+    b.take_turn()
+    ready = clock.now()
+    b.request("GET", "https://x/", lambda res: None)
+    assert clock.now() == ready                                                                                            # 미리 받은 차례는 기다리지 않는다
+    (tmp_path / "turn").write_text("9e12")                                                                                 # 기계를 다시 켜 시계가 처음부터 센 것과 같다
+    a.request("GET", "https://x/", lambda res: None)
+    assert clock.now() == ready
+
+
+def test_an_existing_ledger_is_carried_over(conn):
+    """한 프로그램이던 때의 DB에 새 표를 더한다. 사람이 맞춘 수량은 체결 합계와 달라 그 차이를 옮긴다."""
+    c = conn
+    with c.transaction(force_rollback=True):
+        c.execute("DROP VIEW paper_holding")
+        c.execute("DROP TABLE paper_adjust, paper_beat")
+        c.execute("DROP TRIGGER guard ON paper_ask; DROP TRIGGER no_delete ON paper_ask; DROP TRIGGER send ON paper_order")
+        c.execute("DROP FUNCTION paper_ask_guard(), paper_order_send(), paper_adjust_guard()")
+        c.execute("ALTER TABLE paper_ask DROP COLUMN source")
+        c.execute("CREATE TABLE paper_beat (id boolean PRIMARY KEY DEFAULT true CHECK (id), at timestamptz NOT NULL, contact_at timestamptz, ready boolean NOT NULL, note text)")
+        c.execute("INSERT INTO paper_beat (at, ready) VALUES (now(), true)")
+        day = date(2027, 3, 3)
+        book.start(c, "x", "x", "PRACTICE", 20_000_000, 1_000_000, {}, day, datetime.now(KST))
+        run = book.run_now(c)
+        c.execute("INSERT INTO paper_position (run_id, symbol, name, opened_on, qty, bought, buy_amount) VALUES (%s, %s, 'x', %s, 50, 50, 400000)", (run["id"], A, day))
+        assert "020_paper_guard.sql" in db.init_schema(c)
+        assert book.compare(c, run, [{"symbol": A, "name": "x", "qty": 50, "price": 8000}])[0] == {"symbol": A, "name": "x", "mine": 50, "broker": 50, "kept": 50, "price": 8000}
+        assert book.beats(c) == {} and guard.LOSS == 0.02

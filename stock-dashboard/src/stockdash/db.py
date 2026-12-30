@@ -30,7 +30,8 @@ SCHEMAS = [("schema.sql", "price_raw"), ("002_screens.sql", "account_now"),
            ("007_collect.sql", "collect_state"), ("008_factors.sql", "factor_hypo"), ("009_brief.sql", "brief"), ("010_moves.sql", "move"),
            ("011_screen.sql", "screen_test"), ("012_surge.sql", "surge_scan"), ("013_spot.sql", "spot_day"), ("014_paper.sql", "paper_run"),
            ("015_simulation.sql", "sim_run"), ("016_sim_ai.sql", "sim_idea"), ("017_ai_saving.sql", "agent_gate"),
-           ("018_login.sql", "passkey"), ("019_approval.sql", "approval_check")]
+           ("018_login.sql", "passkey"), ("019_approval.sql", "approval_check"),
+           ("020_paper_guard.sql", "paper_holding")]
 
 
 def init_schema(conn) -> list[str]:

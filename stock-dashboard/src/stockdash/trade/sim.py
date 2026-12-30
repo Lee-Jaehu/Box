@@ -6,15 +6,14 @@
 import json
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
+from email.utils import format_datetime
 
 import httpx
 
 from ..config import KST
 from ..model.rules import FEE, MarketRules
 from .broker import CANCEL, CASH, ORDER, ORDERS, QUOTE
-
-PAGE = 15                      # 모의투자 주문 내역은 한 번에 15건
 
 
 class Clock:
@@ -72,6 +71,11 @@ class Sim:
     held: dict[str, list[int]] = field(default_factory=dict)             # 종목 → [수량, 산 금액]
     sent: list[str] = field(default_factory=list)                        # 도착한 주문의 거래 ID
     tokens: int = 0
+    skew: float = 0                                                      # 이 서버의 시계가 빠른 만큼(초)
+    page: int = 15                                                       # 모의투자 주문 내역은 한 번에 15건
+    torn: Callable[[datetime], bool] = lambda at: False                  # 이 시각에 이어지는 쪽을 주지 못하는가
+    tore: int = 0                                                        # 그래서 끊긴 횟수
+    on: list[tuple[str, str, Callable[[], object]]] = field(default_factory=list)          # (주소의 끝, "전" 또는 "뒤", 할 일). 처리 직전이나 직후에 한 번 일어나는 일
 
     def transport(self) -> httpx.MockTransport:
         return httpx.MockTransport(self._handle)
@@ -95,15 +99,31 @@ class Sim:
             raise Killed
         if kind in ("EGW00201", "EGW00123"):
             return self._no(kind, "초당 거래건수를 초과하였습니다." if kind == "EGW00201" else "기간이 만료된 token 입니다.", 500)
+        self._happen(path, "전")
         self._match()
         res = self._route(path, req)
         self._match()
+        self._happen(path, "뒤")
+        res.headers["date"] = format_datetime(self._time().astimezone(UTC), usegmt=True)
         if kind == "꺼짐 뒤":
             raise Killed
         if kind == "답 없음":                        # 서버는 처리했는데 답이 오지 않는다
             self.clock.sleep(10)
             raise httpx.ReadTimeout("late", request=req)
         return res
+
+    def _happen(self, path: str, when: str) -> None:
+        for x in [x for x in self.on if path.endswith(x[0]) and x[1] == when][:1]:
+            self.on.remove(x)
+            x[2]()
+
+    def _time(self) -> datetime:
+        return self.clock.now() + timedelta(seconds=self.skew)
+
+    def by_hand(self, symbol: str, side: str, qty: int, price: int) -> None:
+        """사람이 증권사 앱에서 낸 주문"""
+        self._add(symbol, side, qty, price)
+        self._match()
 
     def _route(self, path: str, req: httpx.Request) -> httpx.Response:
         if path == "/oauth2/tokenP":
@@ -118,6 +138,9 @@ class Sim:
         if path == CASH:
             return self._ok(output={"nrcvb_buy_amt": str(self._free()), "nrcvb_buy_qty": "0", "ord_psbl_cash": str(self._free())})
         if path == ORDERS:
+            if q["CTX_AREA_NK100"] and self.torn(self.clock.now()):
+                self.tore += 1
+                raise httpx.ConnectError("torn", request=req)
             return self._list(q)
         if path.endswith("/inquire-balance"):
             return self._balance()
@@ -136,14 +159,14 @@ class Sim:
     # ───────────── 조회 ─────────────
     def _quote(self, symbol: str) -> httpx.Response:
         ask, bid = self.price[symbol]
-        at = self.clock.now() - timedelta(minutes=5 if symbol in self.stale else 0)
+        at = self._time() - timedelta(minutes=5 if symbol in self.stale else 0)
         return self._ok(output1={"aspr_acpt_hour": f"{at.astimezone(KST):%H%M%S}", "askp1": str(ask), "bidp1": str(bid)},
                         output2={"stck_prpr": str(bid), "stck_sdpr": str(self.base.get(symbol, bid))})
 
     def _list(self, q: dict) -> httpx.Response:
         rows, start = [o for o in self.orders if f"{o.day:%Y%m%d}" == q["INQR_STRT_DT"]], int(q["CTX_AREA_NK100"] or 0)
-        page, more = rows[start:start + PAGE], len(rows) > start + PAGE
-        return self._ok({"tr_cont": "M" if more else "D"}, ctx_area_fk100="F" if more else "", ctx_area_nk100=str(start + PAGE) if more else "", output1=[{
+        page, more = rows[start:start + self.page], len(rows) > start + self.page
+        return self._ok({"tr_cont": "M" if more else "D"}, ctx_area_fk100="F" if more else "", ctx_area_nk100=str(start + self.page) if more else "", output1=[{
             "ord_dt": f"{o.day:%Y%m%d}", "ord_gno_brno": "00950", "odno": o.no, "orgn_odno": o.origin or " ", "sll_buy_dvsn_cd": "02" if o.side == "BUY" else "01", "pdno": o.symbol,
             "prdt_name": self.names.get(o.symbol, o.symbol), "ord_qty": str(o.qty), "ord_unpr": str(o.price), "ord_tmd": f"{o.at.astimezone(KST):%H%M%S}", "tot_ccld_qty": str(o.filled),
             "tot_ccld_amt": str(o.amount), "cncl_yn": "Y" if o.canceled else "N", "cncl_cfrm_qty": str(o.canceled), "rmn_qty": str(0 if o.origin else o.left), "rjct_qty": "0"} for o in page])
@@ -163,7 +186,7 @@ class Sim:
         return o.day == self.clock.now().date() and o.left > 0
 
     def _add(self, symbol: str, side: str, qty: int, price: int, origin: str = "") -> _Order:
-        at = self.clock.now()
+        at = self._time()
         self.orders.append(_Order(f"{len(self.orders) + 1001:010}", at.date(), at, symbol, side, qty, price, origin=origin))
         return self.orders[-1]
 
