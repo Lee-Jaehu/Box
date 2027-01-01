@@ -1,5 +1,6 @@
 """실제 PostgreSQL에서 도는 시험."""
 
+import os
 import threading
 from datetime import date, datetime, timedelta
 
@@ -192,7 +193,7 @@ def test_job_log_hides_keys_and_marks_crashes(conn, collector):
 
 
 def test_same_job_cannot_run_twice_at_once(conn, collector):
-    other = db.connect(conn.info.dsn)
+    other = db.connect(os.environ["TEST_DATABASE_URL"])
     entered, leave = threading.Event(), threading.Event()
 
     def hold():

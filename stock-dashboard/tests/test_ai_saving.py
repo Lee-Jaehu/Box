@@ -1,6 +1,7 @@
 """AI를 덜 부르고, 부른 것은 다시 쓰고, 한도를 넘지 않는지. 진짜 SDK를 가짜 서버에 붙인다. 실제 AI는 부르지 않는다."""
 
 import json
+import os
 import re
 import threading
 from concurrent.futures import ThreadPoolExecutor
@@ -101,7 +102,7 @@ def test_asking_together_buys_one_answer(conn, ai):
     path, s = conn.execute("SHOW search_path").fetchone()["search_path"], Server(GOOD, hold=threading.Event())
 
     def one(_):
-        with psycopg.connect(conn.info.dsn, autocommit=True, row_factory=psycopg.rows.dict_row) as c:
+        with psycopg.connect(os.environ["TEST_DATABASE_URL"], autocommit=True, row_factory=psycopg.rows.dict_row) as c:
             c.execute(f"SET search_path = {path}")
             return ask(c, ai, s)[0]
     with ThreadPoolExecutor(4) as pool:

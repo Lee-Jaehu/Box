@@ -1,6 +1,7 @@
 """크게 움직인 이유 찾기. 진짜 SDK를 가짜 서버에 붙여, 무엇을 보내고 어떤 답을 버리는지 본다. 실제 AI는 부르지 않는다."""
 
 import json
+import os
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from datetime import datetime, timedelta
@@ -258,7 +259,7 @@ def test_two_runs_at_once_stay_under_the_daily_limit(conn, ai):
     path = conn.execute("SHOW search_path").fetchone()["search_path"]
 
     def reserve(_):
-        with psycopg.connect(conn.info.dsn, autocommit=True, row_factory=psycopg.rows.dict_row) as c:
+        with psycopg.connect(os.environ["TEST_DATABASE_URL"], autocommit=True, row_factory=psycopg.rows.dict_row) as c:
             c.execute(f"SET search_path = {path}")
             try:
                 return llm._open(c, llm.models(ai, False)[0], "이유", "x", 0.5, None)
