@@ -10,7 +10,7 @@ const STATE: Record<SpotState, { name: string; kind: '' | 'ok' | 'warn' }> = { n
 const FIRST = 15
 
 export function SpotPageView() {
-  const got = usePoll<SpotPage>('/api/surge/spot', 30), d = got.data
+  const got = usePoll<SpotPage>('/api/surge/spot', 30, 300), d = got.data
   if (!d) return <Wait got={got} what="장중 감지 자료" />
   return <><Fail got={got} what="장중 감지 자료" /><Today d={d} />{d.day && <Record d={d} />}<Basics d={d} /></>
 }

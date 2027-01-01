@@ -51,6 +51,13 @@ def market(n=300, start="2020-01-02", end="2027-01-29", last="2027-01-07", edge=
                  np.array([f"{i:05}0" for i in range(n)]), f, index, d)
 
 
+def vanish(q, i, start, stop=None):
+    """전 종목 시세에서 빠진 날들"""
+    for k in ("open", "high", "low", "close", "base", "factor", "cum", "value", "volume"):
+        q.f[k][start:stop, i] = np.nan
+    q.f["present"][start:stop, i] = 0
+
+
 def price_rows(p, days=None, source="DATA_GO_KR"):
     """가짜 시장의 시세. 증권사 값에는 이름, 시장, 상장주식수가 없다."""
     f, rows, kis = p.f, [], source == "KIS"

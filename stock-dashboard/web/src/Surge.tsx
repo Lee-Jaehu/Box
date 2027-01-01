@@ -17,7 +17,7 @@ export function SurgePageView({ spot }: { spot: boolean }) {
 }
 
 function Daily() {
-  const got = usePoll<SurgePage>('/api/surge', 60), d = got.data
+  const got = usePoll<SurgePage>('/api/surge', 60, 300), d = got.data
   if (!d) return <Wait got={got} what="급등 관찰 자료" />
   return <><Fail got={got} what="급등 관찰 자료" /><Candidates d={d} />{d.as_of && <Paper d={d} />}<Rules d={d} /></>
 }

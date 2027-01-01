@@ -9,7 +9,7 @@ import numpy as np
 import pandas as pd
 
 from ..model.features import _roll
-from ..model.panel import Panel, _ffill
+from ..model.panel import Panel, _ffill, gone
 from ..model.rules import MarketRules
 from ..screen.exam import Cube
 
@@ -61,7 +61,7 @@ class Prices:
     kosdaq: np.ndarray
     kospi: np.ndarray
     kospi_open: np.ndarray
-    last_seen: np.ndarray
+    gone: np.ndarray           # 그날 저녁에 상장폐지로 알 수 있었는지
     dividends: dict[int, list[tuple[int, float, int]]] = field(default_factory=dict)   # 배당락일 → (종목, 한 주에 주는 돈, 받는 날)
     ma20: np.ndarray = None
     high20: np.ndarray = None
@@ -69,29 +69,26 @@ class Prices:
     atr: np.ndarray = None
 
 
-def _finish(days, symbols, f: dict, kospi, kospi_open, dividends) -> Prices:
+def _finish(days, symbols, f: dict, kospi, kospi_open, dividends, away=None) -> Prices:
     """추세를 볼 때는 권리락을 고친 값으로 평균을 낸 뒤 그날의 원가격으로 되돌린다."""
-    cum = f["cum"]
+    cum = _ffill(f["cum"])             # 시세가 끊긴 날에도 마지막 종가를 원가격으로 읽을 수 있게 잇는다
     close = f["close"] / cum
     prev = _ffill(close)
     before = np.vstack([np.full((1, close.shape[1]), np.nan), prev[:-1]])
     high, low = f["high"] / cum, f["low"] / cum
     with np.errstate(invalid="ignore"):
         true = np.fmax(high - low, np.fmax(np.abs(high - before), np.abs(low - before)))
-    seen = np.isfinite(f["close"])
-    T = len(days)
-    last = np.where(seen.any(axis=0), T - 1 - np.argmax(seen[::-1], axis=0), -1)
     top = np.vstack([np.full((1, close.shape[1]), np.nan), _roll(high, 20, "max", 10)[:-1]])
     vol = np.vstack([np.full((1, close.shape[1]), np.nan), _roll(f["volume"] * cum, 20, "mean", 10)[:-1]])
     return Prices(days, symbols, f["open"], f["high"], f["low"], f["close"], prev * cum, f["base"], f["factor"], f["volume"],
-                  _roll(np.nan_to_num(f["value"]), 20, "mean", 1), f["kosdaq"], kospi, kospi_open, last, dividends or {},
+                  _roll(np.nan_to_num(f["value"]), 20, "mean", 1), f["kosdaq"], kospi, kospi_open, gone(np.isfinite(f["close"])) if away is None else away, dividends or {},
                   _roll(close, 20, "mean", 10) * cum, top * cum, vol / cum, _roll(true, 20, "mean", 5) * cum)
 
 
 def of_panel(p: Panel, kospi_open: np.ndarray, dividends=None) -> Prices:
     f = {k: p.f[k] for k in ("open", "high", "low", "close", "base", "factor", "cum", "volume", "value", "kosdaq")}
     f = f | {k: np.where(p.f["open"] > 0, p.f[k], np.nan) for k in ("open", "high", "low")}
-    return _finish([d.date() for d in p.days], list(map(str, p.symbols)), f, p.index["KOSPI"], kospi_open, dividends)
+    return _finish([d.date() for d in p.days], list(map(str, p.symbols)), f, p.index["KOSPI"], kospi_open, dividends, p.gone)
 
 
 def of_cube(c: Cube) -> Prices:

@@ -38,6 +38,8 @@ class Result:
     trades: list[tuple[int, int, int, float, str]]     # (산 날, 판 날, 종목, 비용을 뺀 수익률, 까닭)
     missed: dict[str, int]
     left: int
+    unsettled: int = 0         # 들고 있는 것 가운데 시세가 끊겼지만 상장폐지로 확인하지 못한 것
+    doubt: float = 0.0         # 마지막 종가로 셈한 돈: 상장폐지로 끝낸 것과 위의 것. 실제로 그 값에 팔 수 있었는지 모른다
 
     @property
     def returns(self) -> np.ndarray:
@@ -51,7 +53,7 @@ def run(m: Market, s: Strategy, signals: dict[int, list[int]], span: tuple[int, 
     lots: dict[int, Lot] = {}
     cash, watch = float(capital), {}
     pay: dict[int, float] = {}
-    equity, turnover, exposure, trades, missed = [float(capital)], [], [], [], {}
+    equity, turnover, exposure, trades, missed, doubt = [float(capital)], [], [], [], {}, 0.0
     room = min(SLOTS, max(1, round(SLOTS * step / s.hold))) if s.at_close else SLOTS     # 보유 기간에 나누어 사서 늘 비슷한 수를 들고 있는다
 
     def note(why: str) -> None:
@@ -84,13 +86,17 @@ def run(m: Market, s: Strategy, signals: dict[int, list[int]], span: tuple[int, 
 
     for D in range(span[0], span[1] + 1):
         y, worth, moved, income = D - 1, equity[-1], 0.0, pay.pop(D, 0.0)
-        # ① 권리락과 배당. 권리는 그 값에 정리해 같은 종목을 더 산 것으로 치고, 한 주가 안 되는 몫은 돈으로 받는다
-        for i, lot in lots.items():
+        # ① 권리락과 배당. 권리는 그 값에 정리해 같은 종목을 더 산 것으로 치고, 한 주가 안 되는 몫은 그날 기준가로 셈해 돈으로 받는다
+        for i, lot in list(lots.items()):
             k = p.factor[D, i]
             if np.isfinite(k) and abs(k - 1) > 1e-6:
                 exact = lot.qty / k
-                lot.qty, lot.price, lot.peak = max(1, int(exact)), lot.price * k, lot.peak * k
-                income += max(0.0, exact - lot.qty) * p.base[D, i]
+                lot.qty, lot.price, lot.peak = int(exact + 1e-9), lot.price * k, lot.peak * k
+                odd = max(0.0, exact - lot.qty) * p.base[D, i]
+                income, lot.got = income + odd, lot.got + odd
+                if not lot.qty:                         # 병합으로 한 주도 남지 않았다
+                    del lots[i]
+                    trades.append((lot.day, D, i, lot.got / lot.cost - 1, "단주 정산"))
         for i, amount, day in p.dividends.get(D, ()):
             if i in lots:
                 cut = lots[i].qty * amount * (1 - DIVIDEND_TAX)
@@ -102,21 +108,13 @@ def run(m: Market, s: Strategy, signals: dict[int, list[int]], span: tuple[int, 
             keep = set(picks[:s.rebalance])
             for i in [i for i in lots if i not in keep]:
                 lots[i].why = lots[i].why or "순위 밖"
+        sold = set()
         for i in [i for i, lot in lots.items() if lot.why]:
             if m.can_sell(D, i, p.open[D, i]):
+                sold.add(i)
                 moved += lots[i].qty * p.open[D, i]
                 income += sell(i, p.open[D, i], D, lots[i].why)
-        # ③ 목표가와 손절가. 산 날은 다음 날부터 본다
-        if s.bracket:
-            for i in [i for i, lot in lots.items() if lot.day < D]:
-                o, low, high, stop, goal = p.open[D, i], p.low[D, i], p.high[D, i], lots[i].price * (1 - STOP), lots[i].price * (1 + TARGET)
-                if not np.isfinite(o) or not np.isfinite(low):
-                    continue
-                at, why = (min(o, stop), "손절") if low <= stop else (max(o, goal), "목표가") if high >= goal else (None, "")
-                if at is not None and m.can_sell(D, i, at):
-                    moved += lots[i].qty * at
-                    income += sell(i, at, D, why)
-        # ④ 매수
+        # ③ 매수. 장중의 매도보다 먼저다. 시가가 지난 뒤에 판 자리와 종목을 그 시가로 다시 살 수는 없다
         wanted: list[tuple[int, float | None]] = []
         if picks is not None:
             if s.entry in ("open", "limit"):
@@ -134,6 +132,9 @@ def run(m: Market, s: Strategy, signals: dict[int, list[int]], span: tuple[int, 
             held = lots.get(i)
             if held and not s.rebalance:
                 continue                                # 이미 산 종목은 더 사지 않는다
+            if i in sold:
+                note("당일 매도 종목")                  # 시가에 판 종목을 같은 시가에 다시 사지 않는다. 다음 거래일부터 산다
+                continue
             if not held and len(lots) >= (s.rebalance or SLOTS):
                 note("자리 없음")
                 continue
@@ -163,12 +164,22 @@ def run(m: Market, s: Strategy, signals: dict[int, list[int]], span: tuple[int, 
             spent = buy(i, price, D, budget)
             cash -= spent
             moved += spent
+        # ④ 목표가와 손절가. 산 날에도 저가가 손절가에 닿았으면 판다. 그날의 고가는 사기 전이었을 수 있어 목표가는 다음 날부터 본다
+        if s.bracket:
+            for i in list(lots):
+                o, low, high, stop, goal, new = p.open[D, i], p.low[D, i], p.high[D, i], lots[i].price * (1 - STOP), lots[i].price * (1 + TARGET), lots[i].day == D
+                if not np.isfinite(o) or not np.isfinite(low):
+                    continue
+                at, why = (stop if new else min(o, stop), "손절") if low <= stop else (max(o, goal), "목표가") if high >= goal and not new else (None, "")
+                if at is not None and m.can_sell(D, i, at):
+                    moved += lots[i].qty * at
+                    income += sell(i, at, D, why)
         # ⑤ 종가의 판정과 매도
         for i, lot in list(lots.items()):
             c = p.close[D, i]
             if not np.isfinite(c):
-                if D > p.last_seen[i]:                  # 상장폐지. 정리매매의 마지막 종가로 끝낸다
-                    income += lot.qty * p.held[D, i]
+                if p.gone[D, i]:                        # 상장폐지로 확인한 날 마지막 종가로 끝낸다. 그 전에는 들고 있는 것으로 둔다
+                    income, doubt = income + lot.qty * p.held[D, i], doubt + lot.qty * p.held[D, i]
                     del lots[i]
                     trades.append((lot.day, D, i, (lot.qty * p.held[D, i] + lot.got) / lot.cost - 1, "상장폐지"))
                 continue
@@ -190,7 +201,8 @@ def run(m: Market, s: Strategy, signals: dict[int, list[int]], span: tuple[int, 
         equity.append(cash + stock)
         turnover.append(moved / worth)
         exposure.append(stock / equity[-1])
-    return Result(np.array(equity), np.array(turnover), np.array(exposure), trades, missed, len(lots))
+    off = [i for i in lots if not np.isfinite(p.close[span[1], i])]
+    return Result(np.array(equity), np.array(turnover), np.array(exposure), trades, missed, len(lots), len(off), doubt + sum(lots[i].qty * p.held[span[1], i] for i in off))
 
 
 def _confirmed(p: Prices, entry: str, y: int, i: int) -> bool:
@@ -220,9 +232,10 @@ def summary(r: Result, kospi: np.ndarray, days: np.ndarray) -> dict:
     e = stats.mean(x - kospi, stats.block_of(days))
     return {"final": round(float(r.equity[-1])), "ret": num(r.equity[-1] / r.equity[0] - 1), "year": num((r.equity[-1] / r.equity[0]) ** (judge.YEAR / len(x)) - 1),
             "mdd": num(drawdown(r.equity).min()), "sharpe": num(judge.sharpe(x) * np.sqrt(judge.YEAR)), "trades": len(won), "won": num((won > 0).mean() if len(won) else None),
+            "left": r.left, "unsettled": r.unsettled, "ret_zero": num((r.equity[-1] - r.doubt) / r.equity[0] - 1),
             "each": num(won.mean() if len(won) else None), "hold": num(np.mean([b - a + 1 for a, b, *_ in r.trades]) if r.trades else None),
             "exposure": num(r.exposure.mean()), "turnover": num(r.turnover.mean() * judge.YEAR), "excess": num(e.b * judge.YEAR), "p": num(e.p), "missed": r.missed,
-            "why": {k: int(sum(t[4] == k for t in r.trades)) for k in sorted({t[4] for t in r.trades})}, "left": r.left}
+            "why": {k: int(sum(t[4] == k for t in r.trades)) for k in sorted({t[4] for t in r.trades})}}
 
 
 def compare(p: Prices, rules: MarketRules, t: np.ndarray, col: np.ndarray, score: np.ndarray, plan, before: int, tell=lambda _: None) -> tuple[list[dict], dict, dict[str, Result]]:

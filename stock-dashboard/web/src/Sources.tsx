@@ -7,7 +7,7 @@ const when = (t: string | null) => (t ? mdk(t) + (t.length > 10 ? ` ${hm(t)}` : 
 
 /** 자료마다 언제 것인지. 문제가 있는 것만 표시하고, 고치는 명령은 이 화면에만 둔다 */
 export function SourcesPage() {
-  const got = usePoll<Sources>('/api/sources', 30), d = got.data
+  const got = usePoll<Sources>('/api/sources', 60), d = got.data
   if (!d) return <Wait got={got} what="데이터 상태" />
   const empty = d.groups.flatMap(g => g.rows).filter(r => r.state === 'none').length
   return <>

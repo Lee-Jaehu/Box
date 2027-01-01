@@ -1,5 +1,5 @@
 import type { Check, Model, Shown } from './api'
-import { factorLink, MarkTag } from './Factors'
+import { factorLink, MarkTag } from './marks'
 import { Lean } from './forecast'
 import { CalibrationChart, FoldChart, NeedChart } from './modelCharts'
 import { mdk, pct as signed } from './format'

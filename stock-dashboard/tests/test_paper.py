@@ -73,9 +73,9 @@ def test_a_drill_can_fail_and_counts_only_for_the_same_code(conn, monkeypatch):
         m.setattr(trader.Trader, "_lost", lambda self, o, why: book.refused(self.conn, o, "X", why, self.now()))
         assert not drill.run(conn, dsn, now, ["응답 없음"])[0]["ok"]
     assert drill.run(conn, dsn, now, ["응답 없음"])[0]["ok"]
-    assert "응답 없음" not in drill.missing(conn) and len(drill.missing(conn)) == 13
+    assert "응답 없음" not in drill.missing(conn) and len(drill.missing(conn)) == len(drill.DRILLS) - 1
     monkeypatch.setattr(drill, "code", lambda: "다른 코드")
-    assert len(drill.missing(conn)) == 14
+    assert len(drill.missing(conn)) == len(drill.DRILLS)
     assert conn.execute("SELECT count(*) AS n FROM pg_namespace WHERE nspname LIKE 'paper_drill_%%'").fetchone()["n"] == 0      # 훈련장은 지운다
 
 
@@ -704,7 +704,7 @@ def web(conn, settings, tmp_path):
 def test_page_and_requests(room, monkeypatch):
     c = room.conn
     empty = view.page(c, room.clock.now())
-    assert empty["run"] is None and empty["choices"] == [] and [d["ok"] for d in empty["drills"]] == [None] * 14
+    assert empty["run"] is None and empty["choices"] == [] and [d["ok"] for d in empty["drills"]] == [None] * len(drill.DRILLS)
     room.start()
     for s in (A, B, C):
         room.stock(s, 40_050, 40_000)

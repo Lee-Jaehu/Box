@@ -6,6 +6,7 @@ import numpy as np
 from psycopg.types.json import Jsonb
 
 from ..brain import stats
+from ..model import panel
 from ..parse import payload_hash
 from ..screen import store as screen_store
 from . import cases, config, dataset, evaluation, execution, montecarlo, portfolio, predictor, timeline
@@ -27,7 +28,7 @@ def recipe(plan: Plan) -> dict:
     """설정 말고 코드에 정해 둔 것. 나중에 코드가 바뀌면 다른 실험이라는 것을 알 수 있다."""
     return {"models": {k: v for k, v in predictor.RECIPE.items() if k in plan.models}, "trees": predictor.TREES, "patience": predictor.PATIENCE,
             "stop": timeline.STOP, "calib": timeline.CALIB, "levels": {k: list(v) for k, v in dataset.LEVELS.items()}, "steps": [[a, b, c if c is None or isinstance(c, str) else list(c)] for a, b, c in dataset.STEPS],
-            "strategies": [[s.code, s.how] for s in execution.STRATEGIES], "account": {"slots": portfolio.SLOTS, "weight": portfolio.WEIGHT, "stop": execution.STOP, "target": execution.TARGET},
+            "strategies": [[s.code, s.how] for s in execution.STRATEGIES], "account": {"slots": portfolio.SLOTS, "weight": portfolio.WEIGHT, "stop": execution.STOP, "target": execution.TARGET, "gone": panel.GONE, "order": ["시가 매도", "매수", "장중 손절과 목표가", "종가"]},
             "failed": {"big": cases.BIG, "least": [cases.LEAST, cases.EXPECT], "recent": cases.RECENT, "top": evaluation.TOP},
             "montecarlo": {"block": montecarlo.BLOCK, "scenes": [s[0] for s in montecarlo.SCENES]}}
 
@@ -60,6 +61,8 @@ def register_confirm(conn, run_id: int) -> int:
     r = conn.execute("SELECT * FROM sim_run WHERE id = %s AND kind = 'RESEARCH' AND status = 'DONE'", (run_id,)).fetchone()
     if r is None:
         raise BadPlan("끝난 연구 실험이 아님")
+    if r["plan"].get("mode") != "verify":
+        raise BadPlan("탐색 실험은 참고용. 검증 실험의 신호 후보만 확인 가능")
     claim = r["summary"].get("claim")
     if not claim:
         raise BadPlan("신호 후보가 없어 확인할 것이 없음")
@@ -74,7 +77,7 @@ def register_confirm(conn, run_id: int) -> int:
 
 def _again(conn, r: dict, kind: str, word: str, claim: dict, models: list[str], h: int, **more) -> int:
     """앞의 실험과 같은 모델을 새 자료로 돌리는 실험을 등록한다."""
-    plan = Plan(**{**r["plan"], "name": f"{r['name']} {word}"[:40], "horizons": (h,), "models": tuple(models), "step": min(r["plan"]["step"], CLOSE), "returns": False, "surge": False,
+    plan = Plan(**{**r["plan"], "name": f"{r['name']} {word}"[:40], "mode": "explore", "horizons": (h,), "models": tuple(models), "step": min(r["plan"]["step"], CLOSE), "returns": False, "surge": False,
                    "ablation": False, "trading": False, "resamples": 0, "paths": 0, **more})
     rec = recipe(plan)
     if kind == "RETEST" and rec["failed"] != r["recipe"].get("failed"):

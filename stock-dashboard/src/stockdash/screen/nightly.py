@@ -53,7 +53,8 @@ def put(conn, day: date, made: dict) -> dict:
         conn.execute("INSERT INTO screen_set (as_of, info) VALUES (%s, %s)", (day, Jsonb(info)))
         for k, v in parts.items():
             conn.execute("INSERT INTO screen_part (as_of, part, body) VALUES (%s, %s, %b)", (day, k, v.tobytes()))
-        conn.execute("DELETE FROM screen_set WHERE as_of < (SELECT min(as_of) FROM (SELECT as_of FROM screen_set ORDER BY as_of DESC LIMIT %s) x)", (KEEP,))
+        conn.execute("DELETE FROM screen_set WHERE as_of < (SELECT min(as_of) FROM (SELECT as_of FROM screen_set ORDER BY as_of DESC LIMIT %s) x) "
+                     "AND as_of IS DISTINCT FROM (SELECT as_of FROM sim_run WHERE status = 'DONE' AND plan->>'mode' = 'verify' ORDER BY id DESC LIMIT 1)", (KEEP,))      # 마지막 검증 실험은 다시 돌려 볼 수 있게
         kept = track(conn, Cube(info, parts))
     return {"rows": len(parts["t"]), "fields": len(info["cover"]), "hits": kept}
 

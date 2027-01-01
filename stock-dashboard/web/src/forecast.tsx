@@ -1,7 +1,7 @@
 import { Fragment } from 'react'
 import type { Forecast, Goal, Leaning } from './api'
 import { BAND, BG, DOWN, GRID, INK, ME, REF, ticks, UP } from './charts'
-import { factorLink, MarkTag } from './Factors'
+import { factorLink, MarkTag } from './marks'
 import { md, mdk, pp, won } from './format'
 import { Basis, Card, Help, Result, Row, Sized, Table } from './ui'
 

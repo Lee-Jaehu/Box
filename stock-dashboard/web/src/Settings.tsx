@@ -46,6 +46,6 @@ export function Settings({ theme, setTheme, voice, setVoice, items, setItems, se
     </div></Card>
     <NoticeCard />
     <DevicesCard who={who} />
-    <Card title="분석 엔진" sub="예측 모델과 데이터 관리"><ul className="links">{engine.map(([to, name]) => <li key={to}><a href={`#/${to}`}>{name}<Icon name="next" /></a></li>)}</ul></Card>
+    <Card title="연구실과 관리" sub="시뮬레이션, 모델 검증, 데이터 상태"><ul className="links">{engine.map(([to, name]) => <li key={to}><a href={`#/${to}`}>{name}<Icon name="next" /></a></li>)}</ul></Card>
   </>
 }

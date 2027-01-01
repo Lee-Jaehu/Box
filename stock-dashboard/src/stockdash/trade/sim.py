@@ -76,6 +76,9 @@ class Sim:
     torn: Callable[[datetime], bool] = lambda at: False                  # 이 시각에 이어지는 쪽을 주지 못하는가
     tore: int = 0                                                        # 그래서 끊긴 횟수
     on: list[tuple[str, str, Callable[[], object]]] = field(default_factory=list)          # (주소의 끝, "전" 또는 "뒤", 할 일). 처리 직전이나 직후에 한 번 일어나는 일
+    lag: float = 0                                                       # 잔고에 체결이 늦게 나타나는 만큼(초)
+    past: list[tuple[datetime, dict[str, list[int]]]] = field(default_factory=list)        # 체결된 시각과 그 직전의 보유
+    later: list[tuple[datetime, httpx.Request]] = field(default_factory=list)              # 아직 처리하지 않은 주문
 
     def transport(self) -> httpx.MockTransport:
         return httpx.MockTransport(self._handle)
@@ -89,6 +92,7 @@ class Sim:
         self.clock.sleep(0.05)
         if self.down(self.clock.now()):
             raise httpx.ConnectError("down", request=req)
+        self._catch_up()
         fault = next((f for f in self.faults if path.endswith(f[0])), None)
         if fault:
             self.faults.remove(fault)
@@ -99,6 +103,10 @@ class Sim:
             raise Killed
         if kind in ("EGW00201", "EGW00123"):
             return self._no(kind, "초당 거래건수를 초과하였습니다." if kind == "EGW00201" else "기간이 만료된 token 입니다.", 500)
+        if kind == "늦은 접수":                      # 답이 없다가 30초 뒤에야 주문 내역에 나타난다
+            self.later.append((self.clock.now() + timedelta(seconds=30), req))
+            self.clock.sleep(10)
+            raise httpx.ReadTimeout("late", request=req)
         self._happen(path, "전")
         self._match()
         res = self._route(path, req)
@@ -111,6 +119,12 @@ class Sim:
             self.clock.sleep(10)
             raise httpx.ReadTimeout("late", request=req)
         return res
+
+    def _catch_up(self) -> None:
+        for x in [x for x in self.later if x[0] <= self.clock.now()]:
+            self.later.remove(x)
+            self._route(x[1].url.path, x[1])
+            self._match()
 
     def _happen(self, path: str, when: str) -> None:
         for x in [x for x in self.on if path.endswith(x[0]) and x[1] == when][:1]:
@@ -172,8 +186,9 @@ class Sim:
             "tot_ccld_amt": str(o.amount), "cncl_yn": "Y" if o.canceled else "N", "cncl_cfrm_qty": str(o.canceled), "rmn_qty": str(0 if o.origin else o.left), "rjct_qty": "0"} for o in page])
 
     def _balance(self) -> httpx.Response:
+        held = next((was for at, was in self.past if at > self.clock.now() - timedelta(seconds=self.lag)), self.held)
         rows = [{"pdno": s, "prdt_name": self.names.get(s, s), "hldg_qty": str(n), "pchs_avg_pric": str(cost / n), "pchs_amt": str(cost), "prpr": str(self.price[s][1]),
-                 "evlu_amt": str(n * self.price[s][1]), "evlu_pfls_amt": str(n * self.price[s][1] - cost), "thdt_buyqty": "0"} for s, (n, cost) in self.held.items() if n]
+                 "evlu_amt": str(n * self.price[s][1]), "evlu_pfls_amt": str(n * self.price[s][1] - cost), "thdt_buyqty": "0"} for s, (n, cost) in held.items() if n]
         stock, cost = sum(int(r["evlu_amt"]) for r in rows), sum(int(r["pchs_amt"]) for r in rows)
         return self._ok({"tr_cont": "D"}, output1=rows, output2=[{"tot_evlu_amt": str(stock + self.cash), "scts_evlu_amt": str(stock), "prvs_rcdl_excc_amt": str(self.cash),
                                                                  "pchs_amt_smtl_amt": str(cost), "thdt_buy_amt": "0", "thdt_sll_amt": "0", "thdt_tlex_amt": "0"}])
@@ -219,6 +234,7 @@ class Sim:
             n = min(o.left, self.depth.get(o.symbol, o.qty) - o.filled)
             if price is None or n <= 0:
                 continue
+            self.past.append((self.clock.now(), {s: list(h) for s, h in self.held.items()}))
             o.filled, o.amount = o.filled + n, o.amount + n * price
             have = self.held.setdefault(o.symbol, [0, 0])
             if o.side == "BUY":

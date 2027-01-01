@@ -144,6 +144,7 @@ def holdings(conn, costs: Costs) -> dict | None:
     limits = restrictions(conn, symbols)
     stops = {r["symbol"]: r for r in conn.execute("SELECT symbol, stop_price, opened_on FROM position "
                                                   "WHERE closed_on IS NULL")}
+    opened = cal.open_days(conn, min(x["opened_on"] for x in stops.values()), at.date()) if stops else []
     rows = []
     for h in a["holdings"]:
         s, group = h["symbol"], groups.get(h["symbol"])
@@ -167,7 +168,7 @@ def holdings(conn, costs: Costs) -> dict | None:
             "net": round(net), "net_pct": num(net / h["cost"], 6) if h["cost"] else None,
             "even_pct": num(costs.even_price(h["qty"], h["cost"], group) / h["price"] - 1, 6) if h["price"] else None,
             "stop": num(stop["stop_price"]) if stop else None,
-            "days": _open_count(conn, stop["opened_on"], at.date()) if stop else None,
+            "days": sum(d >= stop["opened_on"] for d in opened) if stop else None,
             "labels": labels, "floor": floor_text(h["avg"]) if net < 0 else None,
             "limits": limits.get(s, []), "bars": bars(own.tail(21)) if len(own) else [],
         })
@@ -189,10 +190,6 @@ def _base(own: pd.DataFrame, q: dict | None, day: date) -> float | None:
         return None
     last = own.iloc[-1]
     return float(last["base"] if last["trade_date"].date() == day else last["close"])
-
-
-def _open_count(conn, a: date, b: date) -> int:
-    return len(cal.open_days(conn, a, b))
 
 
 def restrictions(conn, symbols: list[str]) -> dict[str, list[str]]:

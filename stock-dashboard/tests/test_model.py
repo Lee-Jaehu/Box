@@ -6,9 +6,9 @@ from datetime import date
 import numpy as np
 import pandas as pd
 import pytest
-from synth import market
+from synth import market, vanish
 
-from stockdash.model import backtest, features, judge, learn, trials
+from stockdash.model import backtest, features, judge, learn, panel, trials
 from stockdash.model.dataset import day_weights, fold, half, halves, labels
 from stockdash.model.features import NAMES
 from stockdash.model.rules import (
@@ -329,12 +329,35 @@ def test_split_while_holding_changes_nothing():
 
 def test_delisting_both_ways():
     q = flat()
-    for k in ("open", "high", "low", "close", "base", "factor", "cum", "value"):
-        q.f[k][35:, 0] = np.nan
-    q.f["present"][35:, 0] = 0
-    keep, zero = (trade(q, {(30, 0): 0.01}, delisted_to_zero=z) for z in (False, True))
+    vanish(q, 0, 35)
+    keep, zero = (trade(q, {(30, 0): 0.01}, (31, 59), delisted_to_zero=z) for z in (False, True))
     assert keep.trips[0] == pytest.approx(1 / 1.001 / (1 + FEE) - 1) and zero.trips[0] == -1
-    assert keep.reasons == {"상장폐지": 1}
+    assert keep.reasons == {"상장폐지": 1} and list(keep.holds) == [35 + panel.GONE - 31] and keep.unsettled == 0 and type(keep.unsettled) is int
+    early = trade(q, {(30, 0): 0.01}, (31, 40), delisted_to_zero=True)                    # 아직 상장폐지로 확인하지 못했다
+    assert not len(early.trips) and early.open_at_end == early.unsettled == 1 and early.returns.sum() > -0.001
+    q = replace(q, leaving=np.zeros((60, 3), dtype=bool))                                 # 정리매매로 적혀 있었으면 빠진 날 바로 안다
+    q.leaving[33:, 0] = True
+    got = trade(q, {(30, 0): 0.01}, (31, 40))
+    assert list(got.holds) == [5] and got.reasons == {"상장폐지": 1}
+
+
+def test_what_happens_after_the_end_changes_nothing():
+    """검증을 끝낸 날 뒤에 거래가 다시 열리든 아니든 그날까지의 결과는 같다."""
+    a, b = flat(), flat()
+    vanish(a, 0, 33)
+    vanish(b, 0, 33, 38)
+    for zero in (False, True):
+        x, y = (trade(q, {(30, 0): 0.01, (30, 1): 0.01}, (31, 35), delisted_to_zero=zero) for q in (a, b))
+        assert np.array_equal(x.returns, y.returns) and x.reasons == y.reasons == {} and x.open_at_end == y.open_at_end == 2 and x.unsettled == y.unsettled == 1
+
+
+def test_gone_is_known_only_afterwards():
+    on = np.ones((60, 3), dtype=bool)
+    on[10:15, 0], on[10:, 1], on[:20, 2] = False, False, False                           # 잠깐 빠짐, 계속 빠짐, 아직 상장 전
+    g = panel.gone(on)
+    assert not g[:, [0, 2]].any() and g[:, 1].argmax() == 9 + panel.GONE and g[9 + panel.GONE:, 1].all()
+    for t in (12, 20, 40):
+        assert np.array_equal(panel.gone(on[:t]), g[:t])
 
 
 def test_backtest_asks_the_same_decide(d, monkeypatch):

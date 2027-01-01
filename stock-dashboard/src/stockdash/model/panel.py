@@ -15,6 +15,7 @@ from ..prices import load_prices
 
 INDEXES = ("KOSPI", "KOSDAQ")
 MASTER_DAYS = 7                # 종목 파일이 이보다 오래됐으면 쓰지 않는다
+GONE = 20                      # 전 종목 시세에서 이만큼 이어서 빠지면 상장폐지로 본다. 거래정지인 종목은 시세가 0인 행으로 남아 있어 여기에 걸리지 않는다
 
 
 @dataclass(frozen=True)
@@ -26,13 +27,31 @@ class Panel:
     index: dict[str, np.ndarray]   # 지수 종가
     disclosures: pd.DataFrame      # day: 쓸 수 있게 되는 거래일의 번호, col, kind
     warnings: tuple[str, ...] = ()
+    leaving: np.ndarray | None = None   # 그날까지 받은 마지막 종목 파일에 정리매매로 적혀 있는지 (거래일 × 종목)
 
     def upto(self, t: int) -> "Panel":
         """t번째 날 뒤를 지운 것. 미래 정보 검사에 쓴다."""
         after = self.days[t + 1].date() if t + 1 < len(self.days) else self.next_day
         d = self.disclosures
         return replace(self, days=self.days[:t + 1], next_day=after, f={k: v[:t + 1] for k, v in self.f.items()},
-                       index={k: v[:t + 1] for k, v in self.index.items()}, disclosures=d[d["day"] <= t + 1])
+                       index={k: v[:t + 1] for k, v in self.index.items()}, disclosures=d[d["day"] <= t + 1],
+                       leaving=None if self.leaving is None else self.leaving[:t + 1])
+
+    @property
+    def gone(self) -> np.ndarray:
+        """그날 저녁에 상장폐지로 알 수 있었는지"""
+        return gone(self.f["present"] > 0, self.leaving)
+
+
+def gone(listed: np.ndarray, leaving: np.ndarray | None = None) -> np.ndarray:
+    """그날까지의 자료로만 정한다. 정리매매였던 종목은 시세에서 빠진 날, 나머지는 GONE거래일째 빠진 날부터다.
+
+    마지막으로 시세가 있던 날을 전체 자료에서 찾으면, 뒤에 거래가 다시 열리는지에 따라 과거의 결과가 달라진다.
+    """
+    t = np.arange(len(listed))[:, None]
+    last = np.maximum.accumulate(np.where(listed, t, -1), axis=0)
+    away = np.where(last >= 0, t - last, 0)
+    return (away >= GONE) | ((away > 0) & leaving if leaving is not None else False)
 
 
 def load(conn, last: date, since: date = date(2020, 1, 1), known_at: datetime | None = None,
@@ -79,7 +98,7 @@ def load(conn, last: date, since: date = date(2020, 1, 1), known_at: datetime | 
     f["pending"] = _pending(conn, days, symbols, known_at)
     after = cal.next_open(conn, last)
     return Panel(days, after, symbols, f, _indexes(conn, days, known_at),
-                 _disclosures(conn, days, after, symbols, known_at), notes)
+                 _disclosures(conn, days, after, symbols, known_at), notes, _leaving(conn, days, symbols, known_at))
 
 
 def _factors(f, days, symbols) -> None:
@@ -124,6 +143,19 @@ def _kinds(conn, by_name, days, symbols, known_at):
     notes = () if covered == len(days) else (
         f"{len(days)}거래일 중 {len(days) - covered}일은 종목 파일이 없어 거래정지·관리종목 조건을 뺐습니다",)
     return common, restricted, notes
+
+
+def _leaving(conn, days, symbols, known_at) -> np.ndarray:
+    """종목마다 마지막으로 실린 종목 파일의 정리매매 표시. 폐지되면 파일에서 빠지므로 그 뒤에도 앞의 표시를 잇는다. 파일은 받은 날부터 쓴다."""
+    out = np.zeros((len(days), len(symbols)), dtype=bool)
+    where = {s: i for i, s in enumerate(symbols)}
+    for r in conn.execute(
+            "SELECT symbol, known, flag FROM (SELECT symbol, as_of, greatest(as_of, received_at::date) AS known, is_delisting AS flag, "
+            "lag(is_delisting, 1, false) OVER (PARTITION BY symbol ORDER BY as_of) AS before FROM security_master "
+            "WHERE %(k)s::timestamptz IS NULL OR received_at <= %(k)s) x WHERE flag <> before ORDER BY as_of", {"k": known_at}):
+        if r["symbol"] in where:
+            out[days.searchsorted(pd.Timestamp(r["known"])):, where[r["symbol"]]] = r["flag"]
+    return out
 
 
 def _pending(conn, days, symbols, known_at) -> np.ndarray:

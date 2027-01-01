@@ -15,6 +15,7 @@ import pytest
 from fastapi.testclient import TestClient
 from synth import market as priced
 from synth import store as put_prices
+from synth import vanish
 from test_collect import calendar
 from test_screen import LAST, cube, made
 from test_surge import one
@@ -23,6 +24,7 @@ from stockdash import db
 from stockdash.api import create_app
 from stockdash.brain import example
 from stockdash.config import ROOT
+from stockdash.model.panel import GONE
 from stockdash.model.rules import COST, FEE, MarketRules
 from stockdash.screen import fields
 from stockdash.screen import nightly as screen_nightly
@@ -337,7 +339,93 @@ def test_suspended_and_delisted():
     close[1] = 3000.0
     p = shop(close, opens=np.full((12, 1), 3000.0))
     _, r = trade(replace(p, base=np.full((12, 1), 3000.0)), "A", {0: [0]})
-    assert r.trades[0][4] == "상장폐지" and r.left == 0
+    assert not r.trades and r.left == r.unsettled == 1 and r.doubt > 0                      # 끊긴 지 10거래일. 아직 들고 있는 것으로 둔다
+    long = np.vstack([close, np.full((20, 1), np.nan)])
+    p = shop(long, opens=np.full((32, 1), 3000.0))
+    _, r = trade(replace(p, base=np.full((32, 1), 3000.0)), "A", {0: [0]})
+    assert [(t[1], t[4]) for t in r.trades] == [(1 + GONE, "상장폐지")] and r.left == r.unsettled == 0
+    got = portfolio.summary(r, np.zeros(31), np.arange(31))
+    assert got["ret"] > -0.01 and got["ret_zero"] == pytest.approx(got["ret"] - 0.1, abs=0.002)          # 0원으로 보면 종목당 비중만큼 더 잃는다
+
+
+@pytest.mark.parametrize("code", "ABCDEF")
+def test_days_after_the_end_change_nothing(code):
+    """끝낸 날 뒤의 시세를 모두 바꿔도 그날까지의 계좌는 같다. 거래가 다시 열렸는지도 알 수 없다."""
+    q = priced(30, start="2025-01-02", end="2026-03-31", last="2026-02-27")
+    rng = np.random.default_rng(3)
+    for i in range(0, 30, 3):                                                                   # 셋에 하나는 중간에 빠졌다가 일부만 돌아온다
+        a = int(rng.integers(60, 175))
+        vanish(q, i, a, a + int(rng.integers(2, 90)))
+    end, signals = 180, {t: rng.permutation(30).tolist() for t in range(40, 180, 5)}
+    flat = np.full(len(q.days), 100.0)
+    full, cut = execution.of_panel(q, flat), execution.of_panel(q.upto(end), flat[:end + 1])
+    back = replace(q, f={k: v.copy() for k, v in q.f.items()})
+    for i in range(30):
+        vanish(back, i, end + 1, None)
+    got = [portfolio.run(execution.Market(p, MarketRules(), 1), execution.CODE[code], signals, (41, end), 10_000_000, 5) for p in (full, cut, execution.of_panel(back, flat))]
+    assert got[0].trades and np.isfinite(got[0].equity).all()
+    for r in got[1:]:
+        assert np.array_equal(r.equity, got[0].equity) and r.trades == got[0].trades and (r.left, r.unsettled, r.doubt) == (got[0].left, got[0].unsettled, got[0].doubt)
+
+
+def test_merged_shares_do_not_make_money():
+    """10주를 1주로 합치면 1주는 0.1주가 된다. 남는 주식이 없고 그만큼의 돈을 받는다."""
+    close = np.full((10, 1), 10000.0)
+    close[3:] = 100_000.0
+    factor = np.ones((10, 1))
+    factor[3] = 10
+    _, r = trade(shop(close, factor=factor), "B", {0: [0]}, capital=110_000)
+    fee = 110_000 - r.equity[1]
+    assert 0 < fee < 50 and r.equity[-1] == pytest.approx(r.equity[1]) and r.left == 0
+    assert [(t[1], t[4]) for t in r.trades] == [(3, "단주 정산")] and -0.01 < r.trades[0][3] < 0
+
+
+@pytest.mark.parametrize("k", [0.1, 0.2, 0.5, 2 / 3, 0.93, 1.0, 1.5, 3.0, 7.0, 10.0, 50.0])
+def test_rights_keep_the_value(k):
+    """분할, 병합, 무상증자 앞뒤로 계좌의 값이 같다. 수량은 정수다."""
+    close = np.full((12, 1), 10000.0)
+    close[4:] = 10000.0 * k
+    factor = np.ones((12, 1))
+    factor[4] = k
+    for capital in (110_000, 1_000_000, 10_000_000):
+        _, r = trade(shop(close, factor=factor), "B", {0: [0]}, capital=capital)
+        assert r.equity[4] == pytest.approx(r.equity[3], rel=1e-9)
+        _, plain = trade(shop(np.full((12, 1), 10000.0)), "B", {0: [0]}, capital=capital)
+        assert r.trades[0][3] == pytest.approx(plain.trades[0][3], abs=0.006)
+
+
+def test_sold_today_is_not_bought_at_the_morning_price():
+    """장중에 손절한 종목을 이미 지나간 시가로 다시 살 수 없다."""
+    flat = np.full((10, 1), 10000.0)
+    opens, low = flat.copy(), flat - 10
+    low[4], opens[1:] = 9300, 9990
+    _, r = trade(shop(flat, opens=opens, low=low), "C", {0: [0], 3: [0], 4: [0]})
+    assert [(t[0], t[1], t[4]) for t in r.trades] == [(1, 4, "손절")] and r.left == 1
+    _, again = trade(shop(flat, opens=opens, low=low), "C", {0: [0], 3: [0]})               # 손절한 날 아침의 신호는 이미 들고 있어 쓰지 않았다
+    assert len(again.trades) == 1 and again.left == 0
+    # 자리도 마찬가지다. 열 종목을 들고 있던 아침에는 새 종목을 살 수 없었다
+    flat = np.full((10, 11), 10000.0)
+    opens, low = np.full((10, 11), 9990.0), flat - 10
+    low[4, 0] = 9300
+    _, r = trade(shop(flat, opens=opens, low=low), "C", {0: list(range(10)), 3: [10]})
+    assert r.missed == {"자리 없음": 1} and len(r.trades) == 1 and r.left == 9
+
+
+def test_sold_at_the_open_is_bought_from_the_next_day():
+    flat = np.full((30, 1), 10000.0)
+    _, r = trade(shop(flat, opens=flat - 10, low=flat - 20), "C", {0: [0], 20: [0], 22: [0]})
+    assert [(t[0], t[1], t[4]) for t in r.trades] == [(1, 21, "기간")] and r.missed == {"당일 매도 종목": 1} and r.left == 1
+
+
+def test_stop_on_the_day_it_was_bought():
+    flat = np.full((8, 1), 10000.0)
+    opens, high, low = flat - 10, flat.copy(), flat - 20
+    high[1], low[1] = 11500, 9300                                                               # 산 날 손절가까지 내려왔다. 목표가는 사기 전이었을 수 있다
+    _, r = trade(shop(flat, opens=opens, high=high, low=low), "C", {0: [0]})
+    assert [(t[0], t[1], t[4]) for t in r.trades] == [(1, 1, "손절")] and -0.06 < r.trades[0][3] < -0.05
+    low[1] = 9900
+    _, r = trade(shop(flat, opens=opens, high=high, low=low), "C", {0: [0]})
+    assert not r.trades and r.left == 1
 
 
 def test_dividends_and_rights():
@@ -408,6 +496,49 @@ def test_plans_are_checked():
     assert config.clean(config.preset("전체").body()).expected(200) == 200 * 300 * len(config.preset("전체").models) * 6
 
 
+@pytest.mark.parametrize(("have", "count", "want"), [((33, 33, 34), 100, 100), ((100, 200, 100), 100, 100), ((100, 200, 200), 500, 500), ((100, 200, 900), 1000, 1000), ((10, 20, 15), 100, 45),
+                                                     ((0, 0, 400), 100, 100), ((1, 500, 1), 100, 100), ((50, 0, 51), 100, 100)])
+def test_short_tiers_are_filled_from_the_others(have, count, want):
+    """검토에서 드러난 것: 규모 하나가 모자라면 요청한 수를 채우지 못했다. 400종목에서 100, 500에서 500, 1,200에서 1,000을 뽑는다."""
+    tier = np.repeat([0, 1, 2], have)
+    t = np.repeat(np.arange(4), len(tier))
+    s = universe.sample(t, np.tile(tier, 4), np.full(len(t), "x"), count, np.random.default_rng(0))
+    assert [int(s[t == d].sum()) for d in range(4)] == [want] * 4
+    got = universe.shares(np.array([have]), count)[0]
+    spare = [g for g, h in zip(got, have, strict=True) if g < h]
+    assert got.sum() == want and (not spare or max(spare) - min(spare) <= 1)                     # 남은 규모끼리는 고르게
+
+
+def test_verify_stops_when_anything_is_short(market, full):
+    with pytest.raises(BadPlan, match="100종목, 100회 이상"):
+        config.clean(SMALL | {"mode": "verify"})
+    with pytest.raises(BadPlan, match="실험 구분"):
+        config.clean(SMALL | {"mode": "official"})
+    assert config.preset("기준 실험").mode == "verify" and {config.preset(k).mode for k in config.PRESETS if k != "기준 실험"} == {"explore"}
+    v = replace(plan(rounds=40), mode="verify")
+    got = runner.compute(full, market.x, v)[2]
+    assert got["mode"] == "verify" and got["points"] == 40 and got["stocks"] == {"wanted": 60, "low": 60, "high": 60}
+    assert got["scored"] + got["dropped"] == got["predictions"] == 40 * 60 * 5 and got["apart"] == {"5": len({p // 20 for p in dataset.plan_time(full, v).points.tolist()})}
+    for bad, why in ((replace(v, rounds=900), r"요청 900회, 자료로 가능한 시점 \d+회"), (replace(v, stocks=900), "적격 종목이 900종목보다 적은 시점 40회"), (replace(v, pick="all", stocks=900), "적격 종목이 100종목보다 적은")):
+        if bad.pick == "all" and len(full.info["symbols"]) >= 100:
+            continue
+        with pytest.raises(universe.Short, match=why):
+            runner.compute(full, market.x, bad)
+    got = runner.compute(full, market.x, replace(v, mode="explore", rounds=900, stocks=900, models=("M0", "M1", "M2")))[2]
+    assert got["points"] < got["wanted"] == 900 and got["stocks"]["high"] < 900                    # 탐색 실험은 할 수 있는 만큼 하고 모자란 것을 적는다
+
+
+def test_unknown_answers_are_counted(market, full):
+    """거래정지로 사지 못한 예측은 채점에서 빠지고, 빠진 수가 결과에 남는다."""
+    parts = {k: v.copy() for k, v in full.parts.items()}
+    q = plan(rounds=30, models=["M2"])
+    at = dataset.plan_time(full, q).points[10]
+    for k in ("open", "high", "low"):
+        parts[k][at + 1, :] = np.nan
+    got = runner.compute(type(full)(full.info, parts), market.x, q)[2]
+    assert got["dropped"] >= 60 * 3 and got["scored"] + got["dropped"] == got["predictions"]
+
+
 # ───────────── 등록과 실행 ─────────────
 @pytest.fixture
 def ready(conn, settings, market):
@@ -431,7 +562,7 @@ def quick(monkeypatch):
         fake.seen.append((before, after, plan))
         tell("학습", 1, 2)
         cells = [{"model": "M2", "h": 5, "ic": 0.05, "p": 0.04, "gain": 0.01, "points": 30}]
-        return {"models": cells}, {}, {"first": c.day(500), "last": c.day(700), "points": 30, "candidates": 1, "tested": 3, "claim": {"model": "M2", "h": 5, "q": 0.01}, "main": "M9"}
+        return {"models": cells}, {}, {"first": c.day(500), "last": c.day(700), "points": 30, "mode": plan.mode, "candidates": 1, "tested": 3, "claim": {"model": "M2", "h": 5, "q": 0.01}, "main": "M9"}
     fake.seen = []
     monkeypatch.setattr(runner, "compute", fake)
     return fake
@@ -535,6 +666,48 @@ def test_stopped_run_continues_where_it_was(ready, market, full, tmp_path, monke
         store.cancel(ready, going)
 
 
+def test_a_finished_run_can_be_repeated(ready, market, full, tmp_path, monkeypatch, capsys, collector):
+    """같은 자료와 설정이면 결과의 지문까지 같다. 자료나 코드의 설정이 달라지면 무엇이 다른지 말한다."""
+    load = source(market, full)
+    run = store.register(ready, plan(models=["M2", "M5", "M9"], rounds=30, trading=True, paths=100))
+    assert runner.execute(ready, run, tmp_path, load)
+    s = ready.execute("SELECT summary FROM sim_run").fetchone()["summary"]["stamp"]
+    assert set(s) == {"code", "inputs", "as_of", "made_at", "seed", "costs", "tools", "result"} and set(s["inputs"]) == {"cube", "macro", "prices"}
+    assert s["as_of"] == full.info["days"][-1] and s["seed"] == 7 and s["costs"]["fee"] == FEE and s["costs"]["round_trip"] == COST and {"python", "numpy", "lightgbm"} <= set(s["tools"])
+    assert len(s["code"]["source"]) == len(s["result"]) == 64 and s["code"]["changed"] in (True, False, None)
+    assert runner.repeat(ready, run, load) == (True, "결과가 모두 같음")
+    one = {k: v.copy() for k, v in full.parts.items()}
+    one["close"][-1, 0] += 1                                                                    # 값 하나만 고쳐도 안다
+    ok, why = runner.repeat(ready, run, lambda _: (type(full)(full.info, one), market.x, lambda: execution.of_cube(full)))
+    assert not ok and why == "입력 자료가 그때와 다름: 조건 자료"
+    assert "조건 자료" in runner.repeat(ready, run, lambda _: (type(full)(full.info, one), market.x, None))[1]
+    with monkeypatch.context() as m:
+        m.setattr(runner.cases, "load", lambda conn, as_of=None: None)
+        assert runner.repeat(ready, run) == (False, f"{s['as_of']}의 조건 자료가 남아 있지 않음")
+    with monkeypatch.context() as m:
+        m.setattr(predictor, "fit", lambda *a, real=predictor.fit: (lambda x: real(*a)(x) * 1.0001))
+        ok, why = runner.repeat(ready, run, load)
+        assert not ok and why.startswith("결과가 다름")
+    with monkeypatch.context() as m:
+        m.setattr(timeline, "STOP", 80)
+        assert "코드에 정해 둔 설정이 그때와 다름" in runner.repeat(ready, run, load)[1]
+    with pytest.raises(ValueError, match="끝난 9번 실험이 없습니다"):
+        runner.repeat(ready, 9, load)
+    c = collector(datetime(2027, 2, 24, 23, 0))
+    with db.lock(ready, "sim"), pytest.raises(ValueError, match="실험 프로그램이 켜져"):
+        report.main(c, SimpleNamespace(step="repeat", what="1", set=None))
+    monkeypatch.setattr(runner, "_load", lambda conn, as_of=None: load(conn))
+    assert report.main(c, SimpleNamespace(step="repeat", what="1", set=None)) and "✓ 1번: 결과가 모두 같음" in capsys.readouterr().out
+
+
+def test_the_input_of_the_last_verified_run_is_kept(ready, market, full, tmp_path, quick):
+    """검증 실험이 읽은 묶음은 새 묶음이 쌓여도 지우지 않는다. 다시 돌려 볼 수 있어야 한다."""
+    assert runner.execute(ready, store.register(ready, replace(plan(), mode="verify")), tmp_path, source(market, full))
+    for d in (1, 2, 3):
+        screen_nightly.put(ready, date(2027, 3, d), fields.build(**made(market)))
+    assert [str(r["as_of"]) for r in ready.execute("SELECT as_of FROM screen_set ORDER BY as_of")] == [full.info["days"][-1], "2027-03-02", "2027-03-03"]
+
+
 def test_a_leak_leaves_no_result(ready, market, full, tmp_path, monkeypatch):
     monkeypatch.setattr(leakage, "check", lambda k: [{"name": "점검", "ok": False, "detail": ""}])
     run = store.register(ready, plan())
@@ -547,23 +720,27 @@ def test_a_leak_leaves_no_result(ready, market, full, tmp_path, monkeypatch):
 def test_confirm_uses_only_days_nobody_has_seen(ready, market, full, tmp_path, quick):
     load = source(market, full)
     assert runner.execute(ready, store.register(ready, plan(horizons=[1, 5])), tmp_path, load)
-    with pytest.raises(BadPlan, match="새 거래일 0일. 125일"):
+    with pytest.raises(BadPlan, match="탐색 실험은 참고용"):
         store.register_confirm(ready, 1)
+    assert lab_view.overview(ready)["runs"][0]["fresh"] is None
+    assert runner.execute(ready, store.register(ready, replace(plan(horizons=[1, 5]), mode="verify")), tmp_path, load)
+    with pytest.raises(BadPlan, match="새 거래일 0일. 125일"):
+        store.register_confirm(ready, 2)
     more = example.make(date(2027, 9, 1), T=1035, n=120)                                       # 여섯 달 남짓 지났다
     screen_nightly.put(ready, date(2027, 9, 1), fields.build(**made(more)))
     assert store.fresh_days(ready, LAST) == 135
-    run = store.register_confirm(ready, 1)
+    run = store.register_confirm(ready, 2)
     r = ready.execute("SELECT * FROM sim_run WHERE id = %s", (run,)).fetchone()
     assert r["kind"] == "CONFIRM" and r["claim"]["model"] == "M2" and r["plan"]["models"] == ["M0", "M1", "M2"] and r["plan"]["horizons"] == [5] and r["before"] == 1
     with pytest.raises(BadPlan, match="한 번만"):
-        store.register_confirm(ready, 1)
+        store.register_confirm(ready, 2)
     later = cube(more)
     assert runner.execute(ready, run, tmp_path, lambda _: (later, more.x, None))
     assert quick.seen[-1][0] == 1 and later.day(quick.seen[-1][1]) == str(LAST)                  # 앞의 실험이 본 마지막 날 뒤부터
     got = ready.execute("SELECT summary FROM sim_run WHERE id = %s", (run,)).fetchone()["summary"]["confirm"]
     assert got["ok"] and got["p"] == 0.02
     with pytest.raises(BadPlan, match="한 번만"):
-        store.register_confirm(ready, 1)
+        store.register_confirm(ready, 2)
     with pytest.raises(BadPlan, match="끝난 연구 실험"):
         store.register_confirm(ready, run)
     time = dataset.plan_time(later, plan(), after=quick.seen[-1][1])
@@ -606,7 +783,7 @@ def test_from_the_screen_to_the_result(ready, web, collector, capsys, market, mo
     out = capsys.readouterr().out
     assert "모델 비교: 순위 일치도" in out and "1번 모델 비교: 시점 40회" in out
     # 명령으로 하는 것도 같은 요청 줄을 지난다
-    assert report.main(c, SimpleNamespace(step="run", what="기준 실험", set=["rounds=20", "stocks=60", "models=M2", "train_years=2"]))
+    assert report.main(c, SimpleNamespace(step="run", what="기준 실험", set=["mode=explore", "rounds=20", "stocks=60", "models=M2", "train_years=2"]))
     assert "실행합니다" in capsys.readouterr().out
     assert ready.execute("SELECT count(*) AS n FROM sim_ask WHERE ok").fetchone()["n"] == 2
     assert not report.main(c, SimpleNamespace(step="confirm", what="1", set=None))
@@ -616,7 +793,7 @@ def test_from_the_screen_to_the_result(ready, web, collector, capsys, market, mo
     assert not lab_view.alive(ready)
     with db.lock(ready, "sim"):                                                                 # 켜져 있으면 명령은 맡기기만 한다
         assert lab_view.alive(ready) and web.get("/api/sim").json()["on"]
-        assert report.main(c, SimpleNamespace(step="run", what="기준 실험", set=["rounds=20", "stocks=50", "models=M2", "train_years=2"]))
+        assert report.main(c, SimpleNamespace(step="run", what="기준 실험", set=["mode=explore", "rounds=20", "stocks=50", "models=M2", "train_years=2"]))
     assert "실험 프로그램에 요청했습니다" in capsys.readouterr().out and len(ready.execute("SELECT 1 FROM sim_run").fetchall()) == 2
 
 

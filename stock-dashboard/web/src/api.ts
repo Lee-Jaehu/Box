@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { poller } from './poll'
 
 export type Bar = { d: string; o: number | null; h: number | null; l: number | null; c: number; v: number; live: boolean
   ma20?: number | null; ma60?: number | null; burst?: boolean }
@@ -217,24 +218,27 @@ export type PaperOn = { run: PaperRun; times: { open: string; close: string; fir
   checks: { rows: { id: 'days' | 'trips' | 'wrong' | 'twice' | 'drills'; value: number; need: number; ok: boolean }[]; counts: boolean; ready: boolean }; log: PaperLog[] }
 
 export type SimPlan = { name: string; market: 'ALL' | 'KOSPI' | 'KOSDAQ'; pick: 'strata' | 'all'; stocks: number; rounds: number; step: number; horizons: number[]; models: string[]; returns: boolean; surge: boolean; ablation: boolean; trading: boolean
-  resamples: number; paths: number; train_years: number; retrain: number; thin: number; capital: number; slip: number; seed: number }
+  resamples: number; paths: number; train_years: number; retrain: number; thin: number; capital: number; slip: number; seed: number; mode?: 'explore' | 'verify' }
+/** 실험을 다시 돌려 볼 수 있게 남긴 것. 이것을 남기기 전의 실험에는 없다 */
+export type SimStamp = { code: { commit: string | null; changed: boolean | null; source: string }; inputs: { [k: string]: string }; as_of: string; seed: number; costs: { fee: number; slippage: number; round_trip: number }; tools: { [k: string]: string | number }; result: string }
 export type SimClaim = { model: string; h: number; ic: number; t: number; gain: number; q: number }
 export type SimSummary = { points: number; wanted: number; first: string; last: string; trained: number; rows: number; predictions: number; per_day: number; symbols: number; gone: number; inputs: number; missing: number[]; main: string
+  mode?: 'explore' | 'verify'; stocks?: { wanted: number | null; low: number; high: number }; scored?: number; dropped?: number; apart?: { [h: string]: number }; stamp?: SimStamp
   candidates: number; tested: number; claim: SimClaim | null; confirm?: { ok: boolean; why: string; p?: number; ic?: number; gain?: number; points?: number }; retest?: { id: number; status: SimIdea['status']; result: SimCrash & { why: string } }[] }
 export type SimStatus = 'WAIT' | 'RUNNING' | 'DONE' | 'FAILED' | 'CANCELED'
 export type SimRun = { id: number; kind: 'RESEARCH' | 'CONFIRM' | 'RETEST'; base_id: number | null; name: string; status: SimStatus; asked_at: string; started_at: string | null; finished_at: string | null; step: string | null; done: number; total: number; cancel: boolean
   error: string | null; as_of: string | null; seen_from: string | null; seen_to: string | null; summary: SimSummary | null }
 export type SimPage = { refuse: string | null; refuse_surge: string | null; on: boolean; data: { T: number; from: string; to: string; markets: { [id: string]: { first: number; per_day: number } } } | null
-  options: { markets: { [id: string]: string }; picks: { [id: string]: string }; horizons: number[]; limits: { [id: string]: [number, number] }; names: { [id: string]: string }; models: { id: string; name: string; ok: boolean }[] }
+  options: { modes: { [id: string]: string }; verify: number; markets: { [id: string]: string }; picks: { [id: string]: string }; horizons: number[]; limits: { [id: string]: [number, number] }; names: { [id: string]: string }; models: { id: string; name: string; ok: boolean }[] }
   presets: { [name: string]: SimPlan }; runs: (SimRun & { fresh: number | null; need: number | null })[]
   asks: SimAsk[] }
 export type SimAsk = { id: number; kind: 'START' | 'CONFIRM' | 'CANCEL' | 'EXPLAIN' | 'IDEA' | 'RETEST'; name: string | null; run: number | null; idea: number | null; at: string; done_at: string | null; ok: boolean | null; result: string | null }
-export type SimCheck = { plan: SimPlan; points: number; wanted: number; first: string; last: string; per_day: number; results: number; blocks: number; fits: number; seen_to: string; notes: string[]; refuse: string | null }
+export type SimCheck = { plan: SimPlan; points: number; wanted: number; first: string; last: string; per_day: number; low: number; apart: number; results: number; blocks: number; fits: number; seen_to: string; notes: string[]; refuse: string | null }
 type Num = number | null
 export type SimCell = { model: string; h: number; points: number; n: number; ic: Num; t: Num; top: Num; base: Num; gain: Num; net: Num; name?: string; how?: string }
 export type SimModel = SimCell & { blocks: number; p: Num; q: Num; right: Num; brier: Num; gain_t: Num; verdict: string }
 export type SimSurge = { level: string; name: string; h: number; model: string; points: number; picks: number; hits: number; rate: Num; base: Num; lift: Num; q?: Num; over_vol?: Num; verdict?: string | null; days: Num; dip: Num; after: Num; kept: Num; early: Num; net: Num; net_all: Num }
-export type SimTrade = { code: string; name: string; how: string; ret: Num; year: Num; final: number; mdd: Num; sharpe: Num; trades: number; won: Num; each: Num; hold: Num; exposure: Num; excess: Num; q: Num; luck: Num; beat: number; of: number
+export type SimTrade = { code: string; name: string; how: string; ret: Num; year: Num; final: number; mdd: Num; sharpe: Num; trades: number; won: Num; each: Num; hold: Num; exposure: Num; excess: Num; q: Num; luck: Num; beat: number; of: number; unsettled?: number; ret_zero?: Num
   slip: { [k: string]: Num }; missed: { [why: string]: number }; why: { [why: string]: number }; left: number; curve: number[] }
 export type SimScene = { code: string; name: string; how: string; low: number; mid: number; high: number; lose: number; mdd: number; mdd_bad: number; deep: number; streak: number; hist: number[] }
 export type SimParts = { checks: { name: string; ok: boolean; detail: string }[]; models: SimModel[]; time: { h: number; from: string[]; to: string[]; models: { [id: string]: Num[] } }; calibration: { [h: string]: { pred: number; real: number; n: number; se: number }[] }
@@ -256,7 +260,7 @@ export type SimIdea = { id: number; label: string; why: string; other: string; f
   result: (SimCrash & { why: string }) | null }
 export type SimDetail = SimRun & { plan: SimPlan; claim: SimClaim | { ideas: { id: number; label: string }[]; known_to: string; h: number } | null; before: number; parts: SimParts; note: { at: string; body: SimNote } | null; no_ai: string | null; on: boolean; ideas: SimIdea[]; asks: SimAsk[]
   retest: { ideas: number; known_to: string; h: number; fresh: number; need: number; run: { id: number; status: SimStatus } | null } | null
-  confirm: { id: number; status: SimStatus; summary: SimSummary | null } | null; model_names: { [id: string]: string }; strategies: { [code: string]: string }; levels: { [id: string]: string }; kept: boolean }
+  confirm: { id: number; status: SimStatus; summary: SimSummary | null } | null; verify: number; model_names: { [id: string]: string }; strategies: { [code: string]: string }; levels: { [id: string]: string }; kept: boolean }
 export type SimSymbol = { symbol: string; name: string; model: string; days: string[]; rows: { [h: string]: [Num, Num][] } }
 
 /** 경제 시나리오. 서버의 brain/scenario.py */
@@ -290,32 +294,26 @@ export async function get<T>(path: string, signal?: AbortSignal, change?: { meth
   return res.json() as Promise<T>
 }
 
-/** 주소를 주기적으로 다시 읽는다. 실패하면 마지막 자료를 남기고 error로 알린다. retry는 기다리지 않고 바로 다시 읽는다 */
-export function usePoll<T>(path: string | null, seconds: number): Loaded<T> {
+// 정규장이 아닐 때는 시세와 잔고가 거의 바뀌지 않는다. /api/state를 읽을 때마다 main.tsx가 알려 준다
+let calm = false
+export const setCalm = (v: boolean) => { calm = v }
+
+/** 주소를 주기적으로 다시 읽는다. rest는 정규장이 아닐 때의 간격. 실패하면 마지막 자료를 남기고 error로 알린다. retry는 기다리지 않고 바로 다시 읽는다 */
+export function usePoll<T>(path: string | null, seconds: number, rest = seconds): Loaded<T> {
   const [state, set] = useState<{ data: T | null; error: string | null; path: string | null }>({ data: null, error: null, path: null })
   const [turn, setTurn] = useState(0)
   useEffect(() => {
     if (!path) return
-    const stop = new AbortController()
-    let timer: number | undefined
-    const load = async () => {
-      window.clearTimeout(timer)
-      try {
-        const data = await get<T>(path, AbortSignal.any([stop.signal, AbortSignal.timeout(15_000)]))
-        set({ data, error: null, path })
-      } catch (e) {
-        if (stop.signal.aborted) return
-        const error = e instanceof TypeError || (e as Error).name === 'TimeoutError' ? '서버 연결 끊김' : (e as Error).message
-        // 다른 종목의 지난 자료를 지금 종목인 것처럼 남기지 않는다
-        set(old => ({ data: old.path === path ? old.data : null, error, path }))
-      }
-      if (!stop.signal.aborted && !document.hidden) timer = window.setTimeout(load, seconds * 1000)
-    }
-    const wake = () => { if (!document.hidden) void load() }
-    void load()
+    const p = poller<T>(signal => get<T>(path, AbortSignal.any([signal, AbortSignal.timeout(15_000)])), data => set({ data, error: null, path }), e => {
+      const error = e instanceof TypeError || (e as Error).name === 'TimeoutError' ? '서버 연결 끊김' : (e as Error).message
+      // 다른 종목의 지난 자료를 지금 종목인 것처럼 남기지 않는다
+      set(old => ({ data: old.path === path ? old.data : null, error, path }))
+    }, () => document.hidden ? null : (calm ? Math.max(rest, seconds) : seconds) * 1000)
+    const wake = () => { if (!document.hidden) void p.load() }
+    void p.load()
     document.addEventListener('visibilitychange', wake)
-    return () => { stop.abort(); window.clearTimeout(timer); document.removeEventListener('visibilitychange', wake) }
-  }, [path, seconds, turn])
+    return () => { p.stop(); document.removeEventListener('visibilitychange', wake) }
+  }, [path, seconds, rest, turn])
   const retry = () => setTurn(t => t + 1)
   return state.path === path ? { data: state.data, error: state.error, retry } : { data: null, error: null, retry }
 }

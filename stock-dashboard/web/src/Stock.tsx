@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import { useKept, usePoll, type Found, type Market, type State, type StockChart, type UsChart } from './api'
 import { AXIS, INK, LineChart, ME, PriceChart, PriceLegend } from './charts'
-import { eok, hm, md, mdk, amt, pct, pp, signed, tone, USD, usd, won, WON, type Money } from './format'
+import { eok, hm, md, mdk, amt, pct, pp, signed, tone, USD, usd, won, WON, PERIODS, type Money } from './format'
 import { Past, Reasons } from './forecast'
 import { Mood } from './Home'
 import { WhyCard } from './Live'
@@ -13,7 +13,6 @@ import { Mono } from './Phone'
 import { Basis, Card, Delta, Fail, Fold, Help, Icon, Kpi, Seg, Table, Tag, usePhone, Wait } from './ui'
 import { shares, usLink } from './Us'
 
-export const PERIODS = [[20, '1개월'], [60, '3개월'], [250, '1년']] as const
 type Span = { days: number; setDays: (v: number) => void }
 
 export function Stock({ symbol, us, state, ...span }: { symbol: string | null; us: string | null; state: State } & Span) {
@@ -30,7 +29,7 @@ const Owned = ({ rows }: { rows: Found[] }) => rows.length > 0 && <section class
   <Mono name={f.name} /><span>{f.name}<small>{f.us && '미국 '}{f.symbol}</small></span><Icon name="next" /></a>)}</section>
 
 function Domestic({ code, state, days, setDays }: { code: string; state: State } & Span) {
-  const chart = usePoll<StockChart>(`/api/symbols/${code}/chart?days=${days}`, 10), market = usePoll<Market>(`/api/market?days=${days}`, 300)
+  const chart = usePoll<StockChart>(`/api/symbols/${code}/chart?days=${days}`, 10, 300), market = usePoll<Market>(`/api/market?days=${days}`, 300)
   const c = useKept(chart.data), m = useKept(market.data)
   return <>
     <StockHead stock={c && { symbol: c.symbol, name: c.name, us: false }} view="stock" />

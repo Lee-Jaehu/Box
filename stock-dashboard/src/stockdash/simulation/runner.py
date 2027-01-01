@@ -4,6 +4,7 @@ import logging
 import shutil
 import time
 from collections.abc import Callable
+from functools import cache
 from pathlib import Path
 
 import numpy as np
@@ -11,16 +12,29 @@ import pandas as pd
 
 from .. import db
 from ..brain import data as brain_data
+from ..brain import stats
 from ..jobs import Collector
 from ..model import panel
 from ..model.rules import MarketRules
 from ..screen.exam import Cube
 from ..surge import cases
 from . import cases as failed
-from . import dataset, evaluation, execution, failures, leakage, montecarlo, portfolio, store, surge, universe
+from . import (
+    dataset,
+    evaluation,
+    execution,
+    failures,
+    leakage,
+    montecarlo,
+    portfolio,
+    stamp,
+    store,
+    surge,
+    universe,
+)
 from .config import LEARNED, Plan
 from .execution import Prices
-from .walk import STEP_H, Walk
+from .walk import STEP_H, Pred, Walk
 
 log = logging.getLogger("stockdash")
 POLL = 10                      # 요청을 확인하는 간격(초)
@@ -42,6 +56,7 @@ def compute(c: Cube, macro: dict[str, np.ndarray], plan: Plan, prices: Callable[
     timing = dataset.plan_time(c, plan, after)
     w = dataset.build(c, macro, plan, timing)
     k = Walk(w, plan, timing, folder)
+    universe.enough(plan, len(timing.points), universe.per_round(k.t, timing.points))
     tasks, blocks = k.tasks(), len(timing.blocks)
     more = 2 + (len(execution.STRATEGIES) + (len(montecarlo.SCENES) if plan.paths else 0) if plan.trading else 0)
     total, done = len(tasks) * blocks + more, 0
@@ -58,6 +73,9 @@ def compute(c: Cube, macro: dict[str, np.ndarray], plan: Plan, prices: Callable[
     k.tick = lambda task: step(task_name(task))
     pred = {t: k.run(t) for t in tasks}
     up = {h: pred[f"up:{h}"] for h in plan.horizons}
+    missing = sorted({b for p in pred.values() for b in p.miss})
+    if missing and plan.mode == "verify":
+        raise universe.Short(f"검증 실험 중단: 자료가 모자라 학습하지 못한 묶음 {len(missing)}/{blocks}개")
     tier, group = w.tier[k.at], w.group[k.at]
     sample = np.ones(len(k.at), dtype=bool) if plan.pick == "all" else universe.sample(k.t, tier, group, plan.stocks, np.random.default_rng([plan.seed, 0]))
     m, near = evaluation.main_model(plan.models), min(plan.horizons, key=lambda h: (abs(h - STEP_H), h))
@@ -101,14 +119,18 @@ def compute(c: Cube, macro: dict[str, np.ndarray], plan: Plan, prices: Callable[
         arrays[f"prob:{h}"] = np.stack([up[h].prob[x] for x in plan.models]).astype(np.float32)
         arrays[f"ret:{h}"] = w.ret[h][k.at]
     arrays |= failed.table(k, up[near], sample, m, near, every)
-    return parts, arrays, summary(c, plan, k, cells, sample, checks, sorted({b for p in pred.values() for b in p.miss}))
+    return parts, arrays, summary(c, plan, k, cells, sample, up, missing)
 
 
-def summary(c: Cube, plan: Plan, k: Walk, cells: list[dict], sample: np.ndarray, checks, missing: list[int]) -> dict:
-    points = k.time.points
+def summary(c: Cube, plan: Plan, k: Walk, cells: list[dict], sample: np.ndarray, up: dict[int, Pred], missing: list[int]) -> dict:
+    points, per = k.time.points, universe.per_round(k.t[sample], k.time.points)
+    known = {h: np.isfinite(k.w.ret[h][k.at][sample]) for h in plan.horizons}                 # 사지 못했거나 결과를 모르는 것은 정답이 없다
+    scored = sum(int((known[h] & np.isfinite(up[h].score[m][sample])).sum()) for h in plan.horizons for m in plan.models)
     good = [x for x in cells if x["verdict"] == "후보" and x["model"] in (*LEARNED, "M9")]
     top = min(good, key=lambda x: (x["q"], -abs(x["t"])), default=None)
-    return {"points": len(points), "wanted": plan.rounds, "first": c.day(int(points[0])), "last": c.day(int(points[-1])), "trained": len(k.time.blocks),
+    return {"points": len(points), "wanted": plan.rounds, "mode": plan.mode, "stocks": {"wanted": plan.stocks if plan.pick == "strata" else None, "low": int(per.min()), "high": int(per.max())},
+            "scored": scored, "dropped": int(sample.sum()) * len(plan.models) * len(plan.horizons) - scored, "apart": {str(h): len(np.unique(stats.block_of(points, h))) for h in plan.horizons},
+            "first": c.day(int(points[0])), "last": c.day(int(points[-1])), "trained": len(k.time.blocks),
             "rows": int(sample.sum()), "predictions": int(sample.sum()) * len(plan.models) * len(plan.horizons), "per_day": round(float(len(k.t) / len(points))),
             "symbols": len(np.unique(k.w.col[k.at[sample]])), "gone": int((np.isnan(k.w.c.parts["open"][-1, np.unique(k.w.col[k.at[sample]])])).sum()),
             "inputs": len(k.w.names), "missing": missing, "main": evaluation.main_model(plan.models), "candidates": len(good),
@@ -176,14 +198,11 @@ def execute(conn, run_id: int, state_dir: Path, load: Callable | None = None) ->
 
     try:
         c, macro, prices = (load or _load)(conn)
-        after = None
-        if r["kind"] == "RETEST":
-            after = int(np.searchsorted(c.info["days"], r["claim"]["known_to"], side="right")) - 1
-        if r["kind"] == "CONFIRM":
-            seen = conn.execute("SELECT seen_to FROM sim_run WHERE id = %s", (r["base_id"],)).fetchone()["seen_to"]
-            after = int(np.searchsorted(c.info["days"], str(seen), side="right")) - 1
+        after, prices = start_after(conn, r, c), prices and cache(prices)
         folder = folder / c.info["days"][-1]           # 자료가 하루라도 달라지면 처음부터 다시 학습한다
         parts, arrays, got = compute(c, macro, plan, prices, before=r["before"], after=after, folder=folder, tell=tell)
+        made = conn.execute("SELECT at FROM screen_set WHERE as_of = %s", (c.info["days"][-1],)).fetchone()
+        got["stamp"] = stamp.make(plan, c.info["days"][-1], made and made["at"], stamp.inputs(c, macro, prices() if prices and plan.trading else None), parts, arrays)
         if r["kind"] == "CONFIRM":
             got["confirm"] = verdict(r["claim"], parts["models"])
         ideas = failed.retest(arrays, r["claim"]["h"], r["claim"]["ideas"]) if r["kind"] == "RETEST" else []
@@ -207,10 +226,47 @@ def execute(conn, run_id: int, state_dir: Path, load: Callable | None = None) ->
     return True
 
 
-def _load(conn):
-    c = cases.load(conn)
+def start_after(conn, r: dict, c: Cube) -> int | None:
+    """새 자료로 보는 실험이 시작하는 날. 이날까지는 앞의 실험이 이미 봤다."""
+    if r["kind"] == "RESEARCH":
+        return None
+    seen = r["claim"]["known_to"] if r["kind"] == "RETEST" else conn.execute("SELECT seen_to FROM sim_run WHERE id = %s", (r["base_id"],)).fetchone()["seen_to"]
+    return int(np.searchsorted(c.info["days"], str(seen), side="right")) - 1
+
+
+def repeat(conn, run_id: int, load: Callable | None = None, tell: Callable[[str, int, int], None] = lambda *_: None) -> tuple[bool, str]:
+    """끝난 실험을 같은 설정으로 처음부터 다시 돌려 결과가 똑같은지 본다. 저장하지 않는다."""
+    r = conn.execute("SELECT * FROM sim_run WHERE id = %s AND status = 'DONE'", (run_id,)).fetchone()
+    if r is None:
+        raise ValueError(f"끝난 {run_id}번 실험이 없습니다")
+    old = r["summary"].get("stamp")
+    if old is None:
+        return False, "재현 정보를 남기기 전의 실험"
+    plan = Plan(**{k: tuple(v) if isinstance(v, list) else v for k, v in r["plan"].items()})
+    if store.payload_hash(store.recipe(plan)) != r["recipe_hash"]:
+        return False, "코드에 정해 둔 설정이 그때와 다름. 그때의 커밋에서 다시 실행 필요: " + old["code"]["commit"]
+    try:
+        c, macro, prices = (load or (lambda x: _load(x, old["as_of"])))(conn)
+    except LookupError:
+        return False, f"{old['as_of']}의 조건 자료가 남아 있지 않음"
+    prices = prices and cache(prices)
+    now = stamp.inputs(c, macro, prices() if prices and "prices" in old["inputs"] else None)
+    if differ := [stamp.NAMES[k] for k in old["inputs"] if now.get(k) != old["inputs"][k]]:
+        return False, f"입력 자료가 그때와 다름: {', '.join(differ)}"
+    parts, arrays, _ = compute(c, macro, plan, prices, before=r["before"], after=start_after(conn, r, c), tell=tell)
+    same, more = stamp.digest(arrays, parts) == old["result"], []
+    if stamp.code()["source"] != old["code"]["source"]:
+        more.append("코드")
+    if changed := [k for k, v in stamp.tools().items() if old["tools"].get(k) != v]:
+        more.append("실행 환경 " + ", ".join(changed))
+    tail = f" (그때와 다른 것: {'; '.join(more)})" if more else ""
+    return same, ("결과가 모두 같음" if same else "결과가 다름") + tail
+
+
+def _load(conn, as_of: str | None = None):
+    c = cases.load(conn, as_of)
     if c is None:
-        raise RuntimeError("조건 자료 없음 (stockdash screen)")
+        raise LookupError(as_of) if as_of else RuntimeError("조건 자료 없음 (stockdash screen)")
     return c, brain_data.drivers(conn, pd.DatetimeIndex(c.info["days"])), lambda: prices_of(conn, c)
 
 
@@ -252,6 +308,7 @@ def drain(c: Collector, load: Callable | None = None) -> int:
 
 def serve(c: Collector) -> None:
     with db.lock(c.conn, "sim"):
+        stamp.code()                   # 켜 둔 동안 새 버전을 받아도 도는 것은 지금 읽은 코드다
         log.info("시뮬레이션 요청을 기다립니다")
         while True:
             drain(c)

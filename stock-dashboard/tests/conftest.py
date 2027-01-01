@@ -33,6 +33,8 @@ def http_kw(fake):
 def fresh_db():
     dsn = os.environ.get("TEST_DATABASE_URL")
     if not dsn:
+        if os.environ.get("CI"):
+            pytest.fail("자동 시험에서는 DB 시험을 건너뛰지 않습니다")
         pytest.skip("TEST_DATABASE_URL이 없습니다")
     # 시험마다 새 스키마를 만들고 지운다. 다른 표는 건드리지 않는다
     name = f"t_{uuid.uuid4().hex[:12]}"

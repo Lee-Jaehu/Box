@@ -1,6 +1,6 @@
 import { usePoll, type StockFactors as Data } from './api'
 import { DOWN, UP } from './charts'
-import { factorLink, MarkTag, step } from './Factors'
+import { factorLink, MarkTag, step } from './marks'
 import { mdk, pct, pp } from './format'
 import { Basis, Card, Fail, Help } from './ui'
 

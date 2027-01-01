@@ -22,6 +22,13 @@ def main(c: Collector, args) -> bool:
         raise ValueError("실험 번호를 적어 주세요. `stockdash sim list`에서 볼 수 있습니다") from None
     if step == "show":
         return show(conn, n)
+    if step == "repeat":
+        if view.alive(conn):
+            raise ValueError("실험 프로그램이 켜져 있습니다. 둘이 함께 학습하면 메모리가 모자랄 수 있으니 끄고 다시 실행하세요")
+        print("같은 설정으로 처음부터 다시 계산합니다. 저장하지 않습니다", flush=True)
+        ok, why = runner.repeat(conn, n)
+        print(f"{'✓' if ok else '✗'} {n}번: {why}")
+        return ok
     if step == "explain":
         if not c.settings.llm_model:
             raise ValueError("LLM_MODEL을 정해야 합니다")
@@ -52,7 +59,7 @@ def parse(pairs: list[str]) -> dict:
             if v not in ("on", "off"):
                 raise BadPlan(f"{k}=on이나 {k}=off로 적어 주세요")
             out[k] = v == "on"
-        elif k in ("name", "market", "pick"):
+        elif k in ("name", "mode", "market", "pick"):
             out[k] = v
         else:
             out[k] = int(v.replace(",", ""))
@@ -122,6 +129,8 @@ def show(conn, n: int) -> bool:
     s, p, name = r["summary"], r["parts"], r["model_names"]
     pct = lambda x, d=1: "·" if x is None else f"{x * 100:.{d}f}%"
     print(f"{n}번 {r['name']}: 시점 {s['points']}회 ({s['first']} ~ {s['last']}), {s['symbols']:,}종목 (지금 거래되지 않는 {s['gone']}종목 포함), 예측 {s['predictions']:,}건")
+    for x in counts(s):
+        print(f"  {x}")
     for x in p["checks"]:
         print(f"  {'✓' if x['ok'] else '✗'} {x['name']}: {x['detail']}")
     print("\n모델 비교: 순위 일치도(t), 상위 10%의 이익 비율과 평소 비율, 평균 대비 초과 수익률")
@@ -154,12 +163,23 @@ def show(conn, n: int) -> bool:
         return True
     if s.get("confirm"):
         print(f"\n확인 결과: {'확인' if s['confirm']['ok'] else '확인 실패'}. {s['confirm']['why']}")
+    elif s["claim"] and s.get("mode") != "verify":
+        print(f"\n신호 후보: {name[s['claim']['model']]} {s['claim']['h']}거래일. 탐색 실험은 참고용이라 확인으로 이어지지 않습니다. `--set mode=verify`로 검증 실험을 실행하세요")
     elif s["claim"]:
         print(f"\n신호 후보: {name[s['claim']['model']]} {s['claim']['h']}거래일. 이 실험이 본 {r['seen_to']}까지의 자료로는 확인할 수 없습니다. "
               f"새 거래일 {store.CONFIRM_DAYS + s['claim']['h']}일이 쌓이면 `stockdash sim confirm {n}`")
     else:
         print("\n신호 후보 없음")
     return show_note(conn, n) if r["note"] else True
+
+
+def counts(s: dict) -> list[str]:
+    """요청한 만큼 했는지, 몇 건을 채점했는지. 이 정보를 남기기 전의 실험은 비어 있다."""
+    if "stocks" not in s:
+        return []
+    k, n = s["stocks"], "" if s["stocks"]["low"] == s["stocks"]["high"] else f"{s['stocks']['low']:,}~"
+    return [f"{config.MODES[s['mode']]}{' (참고용)' if s['mode'] == 'explore' else ''}: 종목 {n}{k['high']:,}/{k['wanted'] or '전체'}, 시점 {s['points']}/{s['wanted']}회",
+            f"채점한 예측 {s['scored']:,}건, 정답이나 예측이 없어 뺀 것 {s['dropped']:,}건, 겹치지 않는 검증 기간 " + ", ".join(f"{h}일 {v}개" for h, v in s["apart"].items())]
 
 
 def show_note(conn, n: int) -> bool:

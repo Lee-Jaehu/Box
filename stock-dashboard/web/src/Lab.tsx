@@ -16,6 +16,7 @@ const TABS = [['', '전체 성과'], ['models', '모델별'], ['phases', '시장
 const IC = '같은 날 종목들의 예측 순위와 실제 수익률 순위가 닮은 정도. 0이면 무작위, 0.03 이상이면 쓸 만한 편'
 const TOP = '날마다 예측 상위 10% 종목 가운데 비용을 빼고도 이익이 난 비율'
 const Q = '여러 모델과 기간, 앞서 한 실험의 수까지 감안한 우연 확률. 0.05 미만이면 신호 후보'
+const MODE = { explore: '탐색 실험', verify: '검증 실험' } as const
 const send = <T,>(path: string, body: unknown) => get<T>(`/api/sim/${path}`, AbortSignal.timeout(20_000), { method: 'POST', body })
 const Verdict = ({ v }: { v: string | null | undefined }) => v == null || v === '비교 기준' ? <span className="faint">비교 기준</span> : <Tag kind={v === '후보' ? 'ok' : v === '반대 방향' ? 'warn' : ''}>{v === '후보' ? '신호 후보' : v}</Tag>
 
@@ -44,9 +45,9 @@ function Runs({ d, reload }: { d: SimPage; reload: () => void }) {
       {asks.map(a => <p key={a.id} className={a.done_at ? 'warnbar' : 'note'}>{a.done_at ? <><b>요청 거절</b> {a.result}</> : `요청 접수 · ${a.name ?? `${a.run}번 실험 ${ASK[a.kind]}`}`}</p>)}
       {d.runs.length > 0 ? <div className="scroll"><table className="list"><thead><tr><th>실험</th><th className="w1">요청일</th><th>예측 시점</th><th className="w1">예측 결과</th><th data-tip={Q}>신호 후보</th><th className="w1" data-tip="신호 후보를 이 실험이 보지 못한 새 자료로 한 번 확인">새 자료 확인</th><th>상태</th></tr></thead>
         <tbody>{d.runs.map(r => { const s = r.summary, done = d.runs.find(x => x.base_id === r.id && x.kind === 'CONFIRM' && x.status !== 'FAILED' && x.status !== 'CANCELED'); return <tr key={r.id}>
-          <th>{s ? <a href={`#/lab/${r.id}`}>{r.name}</a> : r.name} <small>{r.id}번</small></th><td className="w1">{md(r.asked_at)} {hm(r.asked_at)}</td><td>{s ? `${s.points}회` : '−'}</td><td className="w1">{s ? `${won(s.predictions)}건` : '−'}</td>
+          <th>{s ? <a href={`#/lab/${r.id}`}>{r.name}</a> : r.name} <small>{r.id}번{r.kind === 'RESEARCH' && s?.mode !== undefined && ` · ${MODE[s.mode]}`}</small></th><td className="w1">{md(r.asked_at)} {hm(r.asked_at)}</td><td>{s ? `${s.points}회` : '−'}</td><td className="w1">{s ? `${won(s.predictions)}건` : '−'}</td>
           <td>{!s ? '−' : r.kind !== 'RESEARCH' ? <span className="faint">−</span> : s.claim ? <span data-tip={`가장 뚜렷한 것: ${name(s.claim.model)}, ${s.claim.h}거래일`} tabIndex={0}>{s.candidates}/{s.tested}</span> : `0/${s.tested}`}</td>
-          <td className="w1">{r.kind === 'CONFIRM' ? (s?.confirm ? <Result ok={s.confirm.ok} words={['확인', '확인 실패', '']} /> : '−') : r.kind === 'RETEST' ? (s?.retest ? `가설 ${s.retest.filter(x => x.status === '확인').length}/${s.retest.length} 확인` : '−') : done ? <span className="faint">{done.id}번 실험</span> : r.fresh !== null && r.need !== null ? r.fresh >= r.need ? <button className="lk mini" onClick={() => void ask('CONFIRM', r.id)}>새 자료로 확인</button> : <span className="faint">{r.fresh}/{r.need}거래일</span> : '−'}</td>
+          <td className="w1">{r.kind === 'CONFIRM' ? (s?.confirm ? <Result ok={s.confirm.ok} words={['확인', '확인 실패', '']} /> : '−') : r.kind === 'RETEST' ? (s?.retest ? `가설 ${s.retest.filter(x => x.status === '확인').length}/${s.retest.length} 확인` : '−') : done ? <span className="faint">{done.id}번 실험</span> : r.kind === 'RESEARCH' && s?.claim && s.mode !== 'verify' ? <span className="faint" data-tip="탐색 실험의 신호 후보는 참고용. 검증 실험으로 다시 나와야 확인 가능" tabIndex={0}>검증 실험 필요</span> : r.fresh !== null && r.need !== null ? r.fresh >= r.need ? <button className="lk mini" onClick={() => void ask('CONFIRM', r.id)}>새 자료로 확인</button> : <span className="faint">{r.fresh}/{r.need}거래일</span> : '−'}</td>
           <td>{r.status === 'WAIT' ? <>{STATUS.WAIT}<button className="lk mini" onClick={() => void ask('CANCEL', r.id)}>취소</button></> : <span className={r.status === 'DONE' ? '' : 'faint'} data-tip={r.error ?? undefined} tabIndex={r.error ? 0 : undefined}>{STATUS[r.status]}</span>}</td></tr> })}</tbody></table></div>
         : <p className="empty">완료한 실험 없음</p>}
     </Card>
@@ -80,6 +81,8 @@ function Setup({ d, reload }: { d: SimPage; reload: () => void }) {
     <Card title="새 실험" sub={d.data && `자료 ${full(d.data.from)}~${full(d.data.to)}`} className="bare" right={d.runs.length > 0 && <a className="more" href="#/lab">실험 이력</a>}>
       <div className="tools"><Seg label="실험 종류" items={Object.keys(d.presets).map(k => [k, k] as const)} value={preset} pick={k => { setPreset(k); setPlan(d.presets[k]!) }} /></div>
       <div className="set">
+        {line('실험 구분', <><Seg label="실험 구분" items={Object.entries(o.modes) as ['explore' | 'verify', string][]} value={plan.mode ?? 'explore'} pick={mode => change(mode === 'verify' ? { mode, stocks: Math.max(plan.stocks, o.verify), rounds: Math.max(plan.rounds, o.verify) } : { mode })} />
+          <p className="note">{plan.mode === 'verify' ? `${o.verify}종목, ${o.verify}회 이상. 하나라도 모자라면 결과 없이 중단` : '자료가 모자라면 가능한 만큼 실행. 결과는 참고용이며 새 자료 확인 불가'}</p></>)}
         {line('시장', <Seg label="시장" items={Object.entries(o.markets) as [SimPlan['market'], string][]} value={plan.market} pick={market => change({ market })} />)}
         {line('종목 선정', <Seg label="종목 선정" items={Object.entries(o.picks) as [SimPlan['pick'], string][]} value={plan.pick} pick={pick => change({ pick })} />)}
         {plan.pick === 'strata' && line('회차별 종목 수', number('stocks'))}
@@ -95,7 +98,7 @@ function Setup({ d, reload }: { d: SimPage; reload: () => void }) {
     <aside className="est" aria-label="예상 규모">
       {got.error && <p className="warnbar" role="alert">{got.error}</p>}
       {c ? <><div><div className="note">예상 예측 결과</div><div className="v">{won(c.results)}건</div><div className="note">{c.points}회 × {won(c.per_day)}종목 × {c.plan.models.length}모델 × {c.plan.horizons.length}기간</div></div>
-        <div>{([['예측 시점', `${c.points}/${c.wanted}회`], ['시점 범위', `${full(c.first)}~${full(c.last)}`], ['모델 학습', `${won(c.fits)}번`]] as const).map(([k, v]) => <div key={k} className="row"><span>{k}</span><b>{v}</b></div>)}</div>
+        <div>{([['예측 시점', `${c.points}/${c.wanted}회`], ['회차별 종목', plan.pick === 'strata' ? `${won(c.low)}/${won(plan.stocks)}종목` : `${won(c.low)}종목 이상`], ['겹치지 않는 기간', `${c.apart}개`], ['시점 범위', `${full(c.first)}~${full(c.last)}`], ['모델 학습', `${won(c.fits)}번`]] as const).map(([k, v]) => <div key={k} className="row"><span>{k}</span><b>{v}</b></div>)}</div>
         <ul>{c.notes.map(n => <li key={n}>{n}</li>)}<li>같은 날의 종목과 겹치는 기간은 독립된 실험이 아니므로 판정은 시간 묶음 수로 계산</li><li>실행 후 {full(c.seen_to)}까지는 이미 본 기간. 최종 확인은 그 뒤의 새 자료로만 가능</li></ul>
         {c.refuse && <p className="warnbar">{c.refuse}</p>}
         {!d.on && <p className="note">실험 프로그램 꺼짐 · 요청만 저장되며 <code>stockdash sim</code> 실행 시 시작</p>}</> : !got.error && <p className="note" role="status">계산 중</p>}
@@ -111,7 +114,7 @@ function Report({ id, view }: { id: number; view: string }) {
   if (!d.summary) return <Card title={d.name} sub={STATUS[d.status]} right={<a className="more" href="#/lab">실험 이력</a>} className="bare"><p className="empty">{d.error ?? '완료 후 결과 표시'}</p></Card>
   const p = d.parts, tabs = TABS.filter(([k]) => (k !== 'surge' || p.surge) && (k !== 'trades' || p.trades)), at = tabs.some(t => t[0] === view) ? view : ''
   return <>
-    <div className="pick"><div className="head"><div><h2>{d.name}</h2><span className="sub">{id}번 · 예측 시점 {d.summary.points}회 · {full(d.summary.first)}~{full(d.summary.last)}</span></div><a className="more" href="#/lab">실험 이력</a></div>
+    <div className="pick"><div className="head"><div><h2>{d.name}</h2><span className="sub">{id}번 · {d.kind === 'RESEARCH' && d.summary.mode && `${MODE[d.summary.mode]} · `}예측 시점 {d.summary.points}회 · {full(d.summary.first)}~{full(d.summary.last)}</span></div><a className="more" href="#/lab">실험 이력</a></div>
     <Tabs id={id} tabs={tabs} at={at} /></div>
     {at === '' ? <Overall d={d} /> : at === 'models' ? <Models d={d} /> : at === 'phases' ? <Sliced key="p" d={d} rows={p.phases} what="시장 상황" first />
       : at === 'groups' ? <><Sliced key="g" d={d} rows={p.groups} what="업종" first /><Sliced key="t" d={d} rows={p.tiers} what="기업 규모" /></> : at === 'symbols' ? <Symbols d={d} /> : at === 'surge' ? <Surges d={d} /> : at === 'trades' ? <Trades d={d} />
@@ -149,10 +152,32 @@ function Overall({ d }: { d: SimDetail }) {
       <Card title="예측 확률과 실제 비율" right={<Seg label="예측 기간" items={hs(d)} value={h} pick={setH} />}>
         {rows.length ? <CalibrationChart rows={rows as Parameters<typeof CalibrationChart>[0]['rows']} /> : <p className="empty">자료 부족</p>}<p className="note">선에 가까울수록 확률이 정확함. 세로선은 95% 범위</p></Card>
     </div>
+    <Record d={d} />
     <Card title="미래 정보 점검" sub="하나라도 실패하면 결과를 만들지 않음"><table className="cond text"><tbody>{p.checks.map(c => <tr key={c.name}><th>{c.name}</th><td>{c.detail}</td><td><Result ok={c.ok} /></td></tr>)}</tbody></table></Card>
     <Rules />
   </>
 }
+
+/** 요청한 만큼 했는지, 몇 건을 채점했는지, 다시 돌리면 같은지 알 수 있는 정보 */
+function Record({ d }: { d: SimDetail }) {
+  const s = d.summary!, k = s.stocks, x = s.stamp
+  if (!k) return <Card title="실험 규모"><p className="note">요청 대비 실행 수와 재현 정보를 남기기 전의 실험</p></Card>
+  const rows: [string, string, string][] = [
+    ['예측 시점', `${s.points}회`, `요청 ${s.wanted}회`],
+    ['회차별 종목', k.low === k.high ? `${won(k.low)}종목` : `${won(k.low)}~${won(k.high)}종목`, k.wanted === null ? '적격 종목 전체' : `요청 ${won(k.wanted)}종목`],
+    ['실제 종목', `${won(s.symbols)}종목`, '여러 회차에 뽑힌 종목은 한 번만 계산'],
+    ['채점한 예측', `${won(s.scored ?? 0)}건`, `결과나 예측값이 없어 제외 ${won(s.dropped ?? 0)}건`],
+    ['겹치지 않는 기간', Object.entries(s.apart ?? {}).map(([h, n]) => `${h}거래일 ${n}개`).join(', '), '판정에 쓰는 독립 구간 수'],
+  ]
+  return <Card title="실험 규모" sub={s.mode && `${MODE[s.mode]}${s.mode === 'explore' ? ' · 참고용' : ''}`}>
+    <table className="cond text"><tbody>{rows.map(([a, b, c]) => <tr key={a}><th>{a}</th><td><b>{b}</b></td><td className="faint">{c}</td></tr>)}</tbody></table>
+    <p className="note">같은 날의 종목은 함께 움직이고 예측 기간은 서로 겹침. 예측 {won(s.predictions)}건은 독립된 {won(s.predictions)}회가 아님</p>
+    {x && <details><summary><Icon name="next" />재현 정보</summary><table className="cond text"><tbody>{([
+      ['코드', `${x.code.commit?.slice(0, 12) ?? '기록 없음'}${x.code.changed ? ' (저장하지 않은 수정 포함)' : ''}`], ['자료 기준일', full(x.as_of)], ...Object.entries(x.inputs).map(([n, v]) => [INPUT[n] ?? n, v.slice(0, 12)]),
+      ['난수 씨앗', x.seed], ['왕복 비용', pct(x.costs.round_trip).replace('+', '')], ['도구', Object.entries(x.tools).map(([n, v]) => `${n} ${v}`).join(', ')], ['결과 지문', x.result.slice(0, 12)], ['다시 실행', `stockdash sim repeat ${d.id}`]] as [string, string | number][]).map(([a, v]) => <tr key={a}><th>{a}</th><td>{v}</td></tr>)}</tbody></table></details>}
+  </Card>
+}
+const INPUT: { [k: string]: string } = { cube: '조건 자료 지문', macro: '시장 요소 지문', prices: '시세·배당 지문' }
 
 /** 이 결과로 어디까지 말할 수 있는지 */
 function Claim({ d }: { d: SimDetail }) {
@@ -161,6 +186,7 @@ function Claim({ d }: { d: SimDetail }) {
   if (d.kind === 'RETEST') { const names = Object.fromEntries((d.claim as { ideas: { id: number; label: string }[] }).ideas.map(x => [x.id, x.label])); return <Card title="가설 재시험" sub="새 자료의 급락 비율" right={<a className="more" href={`#/lab/${d.base_id}/failures`}>앞의 실험</a>}>
     <table className="cond text"><tbody>{(s.retest ?? []).map(x => <tr key={x.id}><th>{names[x.id]}</th><td>{x.result.rate === null ? x.result.why : `${p1(x.result.rate)}, 그 외 ${p1(x.result.rest)}`}</td><td><Result ok={x.status === '판정 불가' ? null : x.status === '확인'} words={['확인', '확인 실패', '판정 불가']} /></td></tr>)}</tbody></table></Card> }
   if (!c) return <div className="strip"><b>신호 후보 없음</b><span>이 설정에서는 무작위보다 낫다고 말할 근거 부족</span></div>
+  if (s.mode !== 'verify') return <div className="strip"><b>{say}</b><span>탐색 실험의 신호 후보 · 참고용. 새 자료 확인은 검증 실험({d.verify}종목, {d.verify}회 이상)의 신호 후보만 가능</span></div>
   return <div className="strip"><b>{say}</b><span>가장 뚜렷한 신호 후보 · {full(d.seen_to!)}까지는 이미 본 기간이라 새 자료로 확인 필요</span>
     {d.confirm?.summary?.confirm ? <a className="more" href={`#/lab/${d.confirm.id}`}>{d.confirm.summary.confirm.ok ? '확인 완료' : '확인 실패'}</a> : <span className="faint">미확인</span>}</div>
 }
@@ -251,7 +277,7 @@ function Trades({ d }: { d: SimDetail }) {
     <Card title={r.name} sub={r.how}>
       <LineChart days={t.days} series={[{ name: '코스피', color: REF, values: t.kospi.map(v => v / t.capital - 1) }, { name: r.name.slice(0, 5), color: ME, values: r.curve.map(v => v / t.capital - 1), bold: true }]} height={280} label={`${r.name} 가상 계좌와 코스피의 누적 수익률`} format={v => pct(v, 0)} named={full} />
       <dl className="vals">{([['거래당 평균', some(r.each, v => pct(v))], ['평균 보유', some(r.hold, v => `${v.toFixed(1)}거래일`)], ['평균 주식 비중', p1(r.exposure)], ['체결 오차 2배', some(r.slip['2'], v => pct(v, 1))], ['체결 오차 3배', some(r.slip['3'], v => pct(v, 1))], ['무작위 종목 평균', some(r.luck, v => pct(v, 1))]] as const).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
-      <p className="note">매도 이유: {count(r.why) || '없음'}{r.left > 0 && ` · 기간 끝 보유 ${r.left}종목`}{Object.keys(r.missed).length > 0 && <><br />매수하지 못한 이유: {count(r.missed)}</>}</p></Card>
+      <p className="note">매도 이유: {count(r.why) || '없음'}{r.left > 0 && ` · 기간 끝 보유 ${r.left}종목`}{!!r.unsettled && ` · 시세가 끊겼으나 상장폐지 미확인 ${r.unsettled}종목 (모두 0원으로 치면 누적 ${some(r.ret_zero, v => pct(v, 1))})`}{Object.keys(r.missed).length > 0 && <><br />매수하지 못한 이유: {count(r.missed)}</>}</p></Card>
     {m && s && <Card title="위험 시뮬레이션" sub={`${t.rows.find(x => x.code === m.strategy)!.name} 전략의 표본 외 거래를 ${won(m.paths)}번 다시 뽑아 만든 1년`}>
       <div className="pair"><div className="scroll"><table className="list"><thead><tr><th>가정</th><th>하위 5%</th><th>중앙값</th><th className="w1">상위 5%</th><th data-tip="1년 뒤 투자금보다 적을 확률">손실 확률</th><th className="w1" data-tip="1년 동안 20% 넘게 줄어든 적이 있을 확률">20% 이상 하락</th><th className="w1" data-tip="이어진 손실일 수. 100번 중 5번은 이보다 길어짐">연속 손실</th></tr></thead>
         <tbody>{m.scenes.map(x => <tr key={x.code} className={x === s ? 'on' : ''}><th><button aria-pressed={x === s} onClick={() => setScene(x.code)} data-tip={x.how}>{x.name}</button></th><td><Change v={x.low} /></td><td><b><Change v={x.mid} /></b></td><td className="w1"><Change v={x.high} /></td><td>{p1(x.lose)}</td><td className="w1">{p1(x.deep)}</td><td className="w1">{Math.round(x.streak)}일</td></tr>)}</tbody></table></div>
@@ -339,7 +365,8 @@ const Rules = () => <Help>
   <p>이익: 다음 거래일 시가에 사서 예측 기간 마지막 날 종가에 팔고, 비용 0.43%를 빼고도 남은 경우. 시가에 이미 최대 폭으로 올랐거나 거래가 멈춰 살 수 없던 종목은 제외.</p>
   <p>시점: 예측일까지 결과가 나온 자료로만 학습. 학습, 조기 종료, 확률 보정 구간 사이를 예측 기간만큼 비움. 종목은 그날 실제로 상장돼 있던 기업에서 선정.</p>
   <p>판정: 겹치는 날을 시간 묶음으로 모아 확실한 정도를 재고, 모델과 기간의 조합 수와 앞서 한 연구 실험의 수를 함께 감안. 신호 후보는 '더 확인할 것'이라는 뜻이며 매매에 쓰지 않음.</p>
-  <p>확인: 신호 후보 하나를 이 실험이 보지 못한 새 거래일로 한 번만 시험. 같은 기간을 다시 쓰면 확인으로 치지 않음.</p>
+  <p>탐색 실험: 자료가 모자라도 가능한 만큼 실행하는 참고용. 검증 실험: 요청한 종목과 시점이 하나라도 모자라거나 학습에 실패한 구간이 있으면 결과를 내지 않음.</p>
+  <p>확인: 검증 실험의 신호 후보 하나를 이 실험이 보지 못한 새 거래일로 한 번만 시험. 같은 기간을 다시 쓰면 확인으로 치지 않음.</p>
   <p>급락 가설: 채택한 날까지 있던 자료는 모두 본 것으로 치고, 그 뒤의 자료로만 한 번 재시험. 채택한 가설의 수만큼 판정 기준 강화.</p>
   <p>공식 모델 검증과 별개의 연구용 기능. 여기의 결과로 예측 모델을 바꾸려면 새 실험으로 등록한 뒤 새 기간에서 검증 필요.</p>
 </Help>

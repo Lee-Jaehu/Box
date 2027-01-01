@@ -51,6 +51,8 @@ def show_trials(conn) -> bool:
     m = next(r["metrics"] for r in rows if r["trial_no"] == j["shown"])
     if m["trip_mean"] is not None:
         print(f"참고: 왕복 평균 {m['trip_mean']:+.3%}, 상장폐지를 0원으로 보면 {m['trip_mean_zero']:+.3%}")
+    if m.get("unsettled"):
+        print(f"참고: 시세가 끊겼지만 상장폐지로 확인하지 못한 {m['unsettled']}종목은 마지막 종가로 평가했습니다")
     return True
 
 

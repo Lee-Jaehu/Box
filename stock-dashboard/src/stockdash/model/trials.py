@@ -282,7 +282,7 @@ class Runner:
             "first": str(p.days[use[0]].date()), "last": str(p.days[use[1]].date()),
             "returns": [round(float(v), 9) for v in auto.returns], "trips": len(auto.trips), "trip_mean": mean(auto.trips),
             "win_rate": mean(auto.trips > 0), "hold_mean": mean(auto.holds), "missed": auto.missed, "reasons": auto.reasons,
-            "trip_mean_slip2": mean(slip2.trips), "trip_mean_zero": mean(zero.trips),
+            "trip_mean_slip2": mean(slip2.trips), "trip_mean_zero": mean(zero.trips), "unsettled": auto.unsettled,
             "small": {"sharpe": judge.sharpe(small.returns) * judge.YEAR ** 0.5, "trips": len(small.trips),
                       "trip_mean": mean(small.trips)}}
 

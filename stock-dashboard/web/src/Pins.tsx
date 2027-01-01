@@ -1,6 +1,7 @@
 import { useEffect, useId, useState, type ReactNode } from 'react'
 import { get, Refused, usePoll, type Found, type Pin } from './api'
 import { josa, pct, tone } from './format'
+import { moveLink } from './marks'
 import { drop as forget, load } from './saved'
 import { Mono, Turn } from './Phone'
 import { Icon, usePhone } from './ui'
@@ -9,7 +10,6 @@ import { usLink } from './Us'
 type Key = Pick<Pin, 'symbol' | 'us'>
 const OLD = 'stockdash.pins.1'   // 서버로 옮기기 전에 브라우저에 두던 목록
 const href = (p: Key) => (p.us ? usLink(p.symbol) : `#/stock/${p.symbol}`)
-export const moveLink = (symbol: string) => `#/analysis/${symbol}`
 const put = (p: Key) => get<Pin[]>('/api/pins', AbortSignal.timeout(15_000), { method: 'POST', body: { symbol: p.symbol, us: p.us } })
 const take = (p: Key) => get<Pin[]>(`/api/pins?symbol=${encodeURIComponent(p.symbol)}&us=${p.us}`, AbortSignal.timeout(15_000), { method: 'DELETE' })
 
@@ -35,7 +35,7 @@ async function move(): Promise<boolean> {
 /** 종목 화면의 머리. 지금 종목, 찾기, 바로 옮겨 갈 종목들. 시세와 변동 원인이 함께 쓴다 */
 export function StockHead({ stock, sub, view, strip }: { stock: (Key & { name: string }) | null; sub?: string | null; view: 'stock' | 'analysis'; strip?: ReactNode }) {
   const [turn, setTurn] = useState(0), [last, setLast] = useState<Pin[]>([]), [busy, setBusy] = useState(false), [failed, setFailed] = useState<string | null>(null), [edit, setEdit] = useState(false)
-  const list = usePoll<Pin[]>(`/api/pins?turn=${turn}`, 30)   // 바꿀 때마다 새로 읽어, 먼저 떠난 조회가 새 목록을 덮지 않게 한다
+  const list = usePoll<Pin[]>(`/api/pins?turn=${turn}`, 30, 300)   // 바꿀 때마다 새로 읽어, 먼저 떠난 조회가 새 목록을 덮지 않게 한다
   const pins = list.data ?? last
   useEffect(() => {
     let gone = false

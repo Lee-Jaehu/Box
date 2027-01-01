@@ -12,7 +12,7 @@ const key = (o: { symbol: string; side: string }) => o.side + o.symbol
 const most = (o: Offer, qty: number) => qty * (o.cap ?? o.close)
 
 export function ApprovePage() {
-  const got = usePoll<ApprovalPage>('/api/approvals', 10), d = got.data
+  const got = usePoll<ApprovalPage>('/api/approvals', 10, 30), d = got.data
   if (!d) return <Wait got={got} what="승인 자료" />
   return <><Fail got={got} what="승인 자료" />
     {d.day ? <Today key={d.day} d={d as Open} retry={got.retry} /> : <Card className="bare" title={<>주문 승인 <Tag kind="warn">승인 연습</Tag></>}><p className="empty">승인할 예측 없음 · 모델 검증을 통과한 예측이 있으면 전날 21:10부터 표시</p><Only /></Card>}
@@ -52,7 +52,7 @@ function Today({ d, retry }: { d: Open; retry: () => void }) {
         {d.buys.length ? <ul className="give">{d.buys.map(o => <Line key={key(o)} o={o} {...row} />)}</ul> : <p className="empty">모델 선정 종목 없음</p>}
         <Help>승인은 최대 수량과 매수 상한을 정합니다. 주문 직전에 종목 한도 {won(d.room.symbol)}원, 전체 한도 {won(d.room.total)}원, 예수금, 20일 평균 거래대금의 0.1%를 다시 계산해 승인 수량과 비교하고 가장 작은 수량을 씁니다. 매도 1호가가 매수 상한보다 높거나, 승인한 뒤 새 공시·거래 제한·권리락이 생기면 제외합니다.</Help>
       </Card>
-      {!open ? <p className="note">{mdk(d.opens)} {hm(d.opens)}부터 승인 가능</p> : chosen.length > 0 && <div className="total"><div><b>{`${[buys.length && `매수 ${buys.length}`, chosen.length - buys.length && `매도 ${chosen.length - buys.length}`].filter(Boolean).join(' · ')}종목 선택`}</b>
+      {!open ? <p className="note">{mdk(d.opens)} {hm(d.opens)}부터 승인 가능</p> : chosen.length > 0 && <div className="sum"><div><b>{`${[buys.length && `매수 ${buys.length}`, chosen.length - buys.length && `매도 ${chosen.length - buys.length}`].filter(Boolean).join(' · ')}종목 선택`}</b>
         <span className={over ? 'old' : ''}>{over ?? `매수 최대 ${amt(won(sum))}원 · 남은 한도 ${amt(won(d.room.left))}원`}</span></div>
         <button className="go" disabled={!!over || busy} onClick={() => { say(null); box.current!.showModal() }}>승인 내용 확인</button></div>}
     </>}

@@ -16,7 +16,7 @@ const FIRST = 8
 const PROGRAM = { ORDER: ['주문', '새 주문과 취소 없음 · 미체결 주문은 증권사 앱에서 취소'], GUARD: ['감시', '새 주문 없음 · 이미 낸 주문의 체결 확인과 취소는 계속 · 정지 해제 처리 없음'] } as const
 
 export function PaperPageView() {
-  const got = usePoll<PaperPage>('/api/paper', 5), d = got.data
+  const got = usePoll<PaperPage>('/api/paper', 5, 30), d = got.data
   const [said, say] = useState<string | null>(null), [busy, setBusy] = useState(false)
   const send: Send = async (kind, body = {}, note) => {
     setBusy(true); say(null)

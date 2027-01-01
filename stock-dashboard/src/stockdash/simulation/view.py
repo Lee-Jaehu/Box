@@ -4,7 +4,8 @@ import threading
 
 import numpy as np
 
-from . import config, dataset, execution, explain, store, timeline
+from ..brain import stats
+from . import config, dataset, execution, explain, store, timeline, universe
 from .config import BadPlan, Plan
 
 RUNS = 30
@@ -27,7 +28,7 @@ def outline(conn) -> dict | None:
             for m in config.MARKETS:
                 t = part["t"][np.ones(len(part["t"]), dtype=bool) if m == "ALL" else part["f:market"] == (m == "KOSDAQ")]
                 if len(t):
-                    out[m] = {"first": int(t.min()), "per_day": round(len(t[t >= T - 500]) / len(np.unique(t[t >= T - 500])))}
+                    out[m] = {"first": int(t.min()), "per_day": round(len(t[t >= T - 500]) / len(np.unique(t[t >= T - 500]))), "each": np.bincount(t, minlength=T)}
             _seen.update(at=head["at"], got={"T": T, "from": head["days"][0], "to": head["days"][-1], "days": head["days"], "markets": out})
         return _seen["got"]
 
@@ -52,10 +53,16 @@ def check(conn, body: dict) -> dict:
         room = int(t.points[-1]) - m["first"] - plan.train_years * timeline.YEAR
         fit = room // max(1, plan.rounds - 1)
         notes.append(f"자료로 가능한 시점 {n}회. " + (f"이동 간격을 {fit}거래일로 줄이면 {plan.rounds}회 가능" if fit >= 1 else "학습 기간을 줄이거나 자료가 더 쌓여야 함"))
-    per = min(plan.stocks, m["per_day"]) if plan.pick == "strata" else m["per_day"]
-    if plan.pick == "strata" and m["per_day"] < plan.stocks:
-        notes.append(f"하루 적격 종목이 평균 {m['per_day']}종목이라 회차마다 그만큼만 채점")
-    apart = {h: len(np.unique(t.points // max(20, 2 * h))) for h in plan.horizons}
+    each = m["each"][t.points]                         # 시점마다의 적격 종목 수
+    taken = np.minimum(each, plan.stocks) if plan.pick == "strata" else each
+    if lack := int((each < plan.stocks).sum()) if plan.pick == "strata" else 0:
+        notes.append(f"적격 종목이 {plan.stocks}종목보다 적은 시점 {lack}회 (가장 적은 날 {int(each.min())}종목)")
+    try:
+        universe.enough(plan, n, each)
+        stop = None
+    except universe.Short as e:
+        stop = str(e).replace("중단", "불가", 1)
+    apart = {h: len(np.unique(stats.block_of(t.points, h))) for h in plan.horizons}
     if apart[max(plan.horizons)] < 12:
         notes.append(f"{max(plan.horizons)}거래일 예측은 겹치지 않는 구간이 {apart[max(plan.horizons)]}개뿐이라 확실한 판정이 어려움")
     done = conn.execute("SELECT count(*) AS n FROM sim_run WHERE kind = 'RESEARCH' AND status IN ('WAIT','RUNNING','DONE')").fetchone()["n"]
@@ -63,19 +70,19 @@ def check(conn, body: dict) -> dict:
         notes.append(f"지금까지 연구 실험 {done}회. 우연히 좋은 결과를 거르려고 판정 문턱이 {done + 1}배 엄격")
     learned = sum(x in config.LEARNED for x in plan.models)
     targets = len(plan.horizons) * (2 if plan.returns else 1) + (len(dataset.LEVELS) if plan.surge else 0)
-    return {"plan": plan.body(), "points": n, "wanted": plan.rounds, "first": o["days"][int(t.points[0])], "last": o["days"][int(t.points[-1])], "per_day": per,
-            "results": n * per * len(plan.models) * len(plan.horizons), "blocks": len(t.blocks), "fits": len(t.blocks) * (targets * learned + (len(dataset.STEPS) if plan.ablation else 0)),
-            "seen_to": o["to"], "notes": notes, "refuse": store.refuse(conn, plan)}
+    return {"plan": plan.body(), "points": n, "wanted": plan.rounds, "first": o["days"][int(t.points[0])], "last": o["days"][int(t.points[-1])], "per_day": round(float(taken.mean())), "low": int(taken.min()),
+            "apart": apart[max(plan.horizons)], "results": int(taken.sum()) * len(plan.models) * len(plan.horizons), "blocks": len(t.blocks), "fits": len(t.blocks) * (targets * learned + (len(dataset.STEPS) if plan.ablation else 0)),
+            "seen_to": o["to"], "notes": notes, "refuse": store.refuse(conn, plan) or stop}
 
 
 def overview(conn) -> dict:
     o, have = outline(conn), config.tools()
     runs = conn.execute("SELECT id, kind, base_id, name, status, asked_at, started_at, finished_at, step, done, total, cancel, error, as_of, seen_from, seen_to, summary FROM sim_run "
                         "ORDER BY id DESC LIMIT %s", (RUNS,)).fetchall()
-    fresh = {r["id"]: store.fresh_days(conn, r["seen_to"]) for r in runs if r["status"] == "DONE" and r["kind"] == "RESEARCH" and r["summary"].get("claim")}
+    fresh = {r["id"]: store.fresh_days(conn, r["seen_to"]) for r in runs if r["status"] == "DONE" and r["kind"] == "RESEARCH" and r["summary"].get("mode") == "verify" and r["summary"].get("claim")}
     return {"refuse": store.refuse(conn, Plan(surge=False)), "refuse_surge": store.refuse(conn, Plan()), "on": alive(conn),
-            "data": o and {k: o[k] for k in ("T", "from", "to", "markets")},
-            "options": {"markets": config.MARKETS, "picks": config.PICKS, "horizons": config.HORIZONS, "limits": config.LIMITS, "names": config.NAMES,
+            "data": o and {**{k: o[k] for k in ("T", "from", "to")}, "markets": {k: {x: v[x] for x in ("first", "per_day")} for k, v in o["markets"].items()}},
+            "options": {"modes": config.MODES, "verify": config.VERIFY, "markets": config.MARKETS, "picks": config.PICKS, "horizons": config.HORIZONS, "limits": config.LIMITS, "names": config.NAMES,
                         "models": [{"id": k, "name": v[0], "ok": have[k]} for k, v in config.MODELS.items()]},
             "presets": {k: config.preset(k).body() for k in config.PRESETS},
             "runs": [{**r, "fresh": fresh.get(r["id"]), "need": store.need(r["summary"]["claim"]["h"]) if r["id"] in fresh else None} for r in runs],
@@ -103,7 +110,7 @@ def detail(conn, run_id: int) -> dict | None:
     confirm = conn.execute("SELECT id, status, summary FROM sim_run WHERE base_id = %s AND kind = 'CONFIRM' ORDER BY id DESC LIMIT 1", (run_id,)).fetchone()
     return {**r, "parts": parts, "note": store.note(conn, run_id), "confirm": confirm, "no_ai": explain.refuse(conn, run_id), "retest": store.retest_state(conn, run_id), "on": alive(conn),
             "ideas": conn.execute("SELECT id, conds, label, why, other, found, status, at, decided_at, known_to, retest_id, result FROM sim_idea WHERE run_id = %s ORDER BY id", (run_id,)).fetchall(),
-            "asks": [a for a in asks(conn, run_id) if a["kind"] in ("EXPLAIN", "IDEA", "RETEST")], "model_names": {k: v[0] for k, v in config.MODELS.items()} | {"VOL": "변동성이 큰 순서"},
+            "asks": [a for a in asks(conn, run_id) if a["kind"] in ("EXPLAIN", "IDEA", "RETEST")], "verify": config.VERIFY, "model_names": {k: v[0] for k, v in config.MODELS.items()} | {"VOL": "변동성이 큰 순서"},
             "strategies": {s.code: s.name for s in execution.STRATEGIES}, "levels": {k: v[0] for k, v in dataset.LEVELS.items()},
             "kept": conn.execute("SELECT EXISTS (SELECT 1 FROM sim_pred WHERE run_id = %s) AS x", (run_id,)).fetchone()["x"]}
 

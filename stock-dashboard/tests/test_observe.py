@@ -8,7 +8,7 @@ import numpy as np
 import psycopg
 import pytest
 from psycopg.types.json import Jsonb
-from synth import HOURS, index_rows, market, price_rows, store
+from synth import HOURS, index_rows, market, master, price_rows, store, vanish
 
 from stockdash import cal, db, forecast_view, mail, model_view, scorecard, views
 from stockdash.config import KST
@@ -470,3 +470,25 @@ def test_mail(settings, monkeypatch):
     assert mail.send(replace(s, mail_port=587, mail_to="you@example.com"), "제목", "본문")
     assert log == [("smtp.example.com", 587), "tls", "login", ("you@example.com", "제목")]
     assert {"비밀", "me@example.com"} <= set(s.secrets)
+
+
+# ───────────── 상장폐지를 언제 알 수 있었나 ─────────────
+def test_delisting_is_known_from_the_day_the_file_arrived(conn):
+    p = market(4, start="2026-09-01", end="2026-12-31", last="2026-11-30", seed=5, splits=False)
+    for i in (1, 2, 3):
+        vanish(p, i, 30)
+    for t in ("price_raw", "index_raw"):
+        conn.execute(f"ALTER TABLE {t} ALTER COLUMN received_at SET DEFAULT '2026-08-01'")
+    store(conn, p)
+    day = [d.date() for d in p.days]
+    # 1은 정리매매로 적힌 파일을 그날 받았고, 3은 늦게 받았고, 2는 표시 없이 빠졌다
+    for of, got, rows in ((0, 0, [master(i) for i in range(4)]), (25, 25, [master(0), master(1, is_delisting=True), master(2)]), (26, 34, [master(3, is_delisting=True)])):
+        conn.execute(f"ALTER TABLE security_master ALTER COLUMN received_at SET DEFAULT '{day[got]} 07:30+09'")
+        db.save_master(conn, day[of], rows)
+    whole = panel.load(conn, day[-1])
+
+    def first(q):
+        g = q.gone[:, [int(np.flatnonzero(q.symbols == master(i)["symbol"])[0]) for i in range(4)]]
+        return [int(x.argmax()) if x.any() else None for x in g.T]
+    assert first(whole) == [None, 30, 30 + panel.GONE - 1, 34]
+    assert first(panel.load(conn, day[33], known_at=at(day[33], 21).replace(tzinfo=KST))) == [None, 30, None, None]

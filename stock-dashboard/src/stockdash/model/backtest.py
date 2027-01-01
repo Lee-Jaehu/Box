@@ -28,6 +28,7 @@ class Result:
     missed: dict[str, int]     # 사지 못한 까닭
     reasons: dict[str, int]    # 판 까닭
     open_at_end: int
+    unsettled: int = 0         # 그 가운데 시세가 끊겼지만 상장폐지로 확인하지 못한 것. 마지막 종가로 평가해 두었을 뿐이다
 
 
 def run(p: Panel, t: np.ndarray, col: np.ndarray, exp_net: np.ndarray, quiet: np.ndarray, use: tuple[int, int],
@@ -46,7 +47,7 @@ def run(p: Panel, t: np.ndarray, col: np.ndarray, exp_net: np.ndarray, quiet: np
     where = {s: i for i, s in enumerate(names)}
     days = [d.date() for d in p.days]
     market = np.where(f["kosdaq"] == 1, "KOSDAQ", "KOSPI")
-    last_seen = len(days) - 1 - np.argmax(f["present"][::-1] > 0, axis=0)
+    gone = p.gone              # 그날까지의 자료로 정한다. 뒤에 거래가 다시 열렸는지는 보지 않는다
     lots: dict[int, _Lot] = {}
     cash, mark = 0.0, {}       # cash: 처음에 0원으로 두고 손익만 잰다
     returns, trips, holds = [], [], []
@@ -61,7 +62,7 @@ def run(p: Panel, t: np.ndarray, col: np.ndarray, exp_net: np.ndarray, quiet: np
         cash += got
         trips.append(got / lot.cost - 1)
         holds.append(day - lot.bought + 1)
-        for x in lot.selling or ["상장폐지"]:
+        for x in lot.selling:
             why[x] = why.get(x, 0) + 1
 
     for D in range(use[0], use[1] + 1):
@@ -113,10 +114,12 @@ def run(p: Panel, t: np.ndarray, col: np.ndarray, exp_net: np.ndarray, quiet: np
         for i in list(lots):
             if np.isfinite(close[D, i]):
                 mark[i] = float(close[D, i])
-            elif D > last_seen[i]:             # 상장폐지. 0원 또는 마지막 종가로 끝낸다
+            elif gone[D, i]:                   # 상장폐지로 확인한 날 0원 또는 마지막 종가로 끝낸다. 그 전에는 들고 있는 것으로 둔다
+                lots[i].selling = ["상장폐지"]
                 close_lot(i, 0.0 if delisted_to_zero else mark[i], 1.0, D)
         now = cash + sum(lot.units * mark[i] for i, lot in lots.items())
         returns.append((now - worth) / stage.total)
         worth = now
-    return Result(np.array(returns), np.array(trips), np.array(holds), missed, why, len(lots))
+    return Result(np.array(returns), np.array(trips), np.array(holds), missed, why, len(lots),
+                  sum(bool(f["present"][use[1], i] <= 0) for i in lots))
 

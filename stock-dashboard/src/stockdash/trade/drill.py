@@ -281,7 +281,7 @@ def restart(r: Room) -> str:
     return f"두 번 꺼졌다 켜짐. 다시 보낸 주문 없음, 증권사 접수 {len(r.sim.orders)}건"
 
 
-# ───────────── 7~14: 두 프로그램 사이와 사람, 시계 ─────────────
+# ───────────── 7~18: 두 프로그램 사이와 사람, 시계, 시장 ─────────────
 def _at(r: Room, hhmm: str) -> datetime:
     return datetime.combine(r.day, time.fromisoformat(hhmm), KST)
 
@@ -309,9 +309,9 @@ def alone(r: Room) -> str:
 
 
 def stops(r: Room) -> str:
-    """한 번은 주문을 보내기 직전에, 한 번은 보낸 직후에 긴급 정지를 누른다."""
+    """주문을 보내기 직전에, 보낸 직후에, DB가 확인하고 증권사에 닿기 전에 한 번씩 긴급 정지를 누른다."""
     _two(r)
-    r.sim.depth = {"0A0010": 0}
+    r.sim.depth = {"0A0010": 0, "0A0020": 5}
     r.sim.on = [("order-cash", "뒤", lambda: r.sim.on.append(("inquire-psbl-order", "뒤", lambda: r.ask("HALT"))))]          # 매도가 나간 다음, 첫 매수의 금액을 묻는 순간
     r.until("09:12")
     got = r.orders()
@@ -321,10 +321,15 @@ def stops(r: Room) -> str:
     r.until("09:14")
     o = r.orders()[-1]
     _need(o["status"] == "CANCELED" and book.events(r.conn, o["id"], "CANCEL")[0] - o["sent_at"] <= timedelta(seconds=10), "보낸 직후에 누른 정지가 주문을 취소하지 않음")
+    r.ask("RELEASE", "훈련을 이어 감")
+    r.sim.on = [("order-cash", "전", lambda: r.ask("HALT"))]
+    r.until("09:16")
+    o = r.orders()[-1]
+    _need((o["symbol"], o["filled"], o["canceled"]) == ("0A0020", 5, o["qty"] - 5) and o["status"] == "CANCELED", "DB가 확인한 뒤에 누른 정지가 남은 수량을 취소하지 않음")
     n = len(r.sim.sent)
     r.until("15:45")
     _need(len(r.sim.sent) == n, "멈춘 뒤 새 주문을 보냄")
-    return "직전에 누르면 보내지 않음, 직후에 누르면 바로 취소"
+    return "직전에 누르면 보내지 않음, 확인 뒤나 직후에 누르면 바로 취소하고 체결된 5주는 보유로 기록"
 
 
 def by_hand(r: Room) -> str:
@@ -415,10 +420,74 @@ def clock(r: Room) -> str:
     return "어긋난 동안 매수 정지, 매도는 계속. 맞으면 저절로 해제"
 
 
+def late(r: Room) -> str:
+    """주문의 답이 없고, 30초 뒤에야 주문 내역에 나타난다."""
+    _two(r)
+    r.sim.faults = [("order-cash", "늦은 접수")]
+    r.until("09:10:25")
+    _need(len(r.orders()) == 1 and r.orders()[0]["status"] == "UNKNOWN", "답을 모르는 동안 새 주문을 보냄")
+    r.until("15:45")
+    got = r.orders()
+    _need(got[0]["status"] == "FILLED" and len(r.sim.orders) == 3, "늦게 나타난 주문을 찾지 못했거나 다시 보냄")
+    return "나타날 때까지 새 주문 0건, 나타난 뒤 같은 주문으로 연결"
+
+
+def lag(r: Room) -> str:
+    """체결이 잔고에 늦게 나타난다. 오전에는 3초, 오후에는 2분."""
+    r.start()
+    for s, price in (("0A0010", 40_000), ("0A0020", 12_000), ("0A0030", 8_000)):
+        r.stock(s, price + 10 if price < 20_000 else price + 50, price)
+    r.buy("0A0010", 40_500)
+    r.buy("0A0020", 12_100, "CLOSE")
+    r.buy("0A0030", 8_100, "CLOSE")
+    r.sim.lag = 3
+    r.until("15:00")
+    _need(_state(r)[0] == "OK" and r.orders()[0]["status"] == "FILLED", "잔고가 3초 늦은 것을 수량이 다른 것으로 봄")
+    r.sim.lag, r.sim.stale = 120, {"0A0030"}
+    r.until("15:11:30")
+    _need(_state(r) == ("FULL_HALT", ["보유 수량 불일치"]), "잔고가 기록과 다른데 멈추지 않음")
+    r.sim.stale, n = set(), len(r.orders())
+    r.ask("RELEASE", "아직 잔고가 늦음")
+    r.until("15:12")
+    _need(_state(r)[0] == "FULL_HALT" and len(r.orders()) == n, "수량이 다른데 풀리거나 주문을 보냄")
+    r.sim.lag = 0
+    r.ask("RELEASE", "잔고가 맞는 것을 확인")
+    r.until("15:45")
+    _need(_state(r)[0] == "OK" and len(r.orders()) == n + 1, "잔고가 맞은 뒤 이어지지 않음")
+    return "3초 늦으면 다시 보고 계속, 2분 늦으면 전체 정지. 다시 맞을 때까지 해제 거절, 새 주문 0건"
+
+
+def deploy(r: Room) -> str:
+    """주문이 나가는 중에 감시 프로그램만 새 버전으로 바뀐다."""
+    _two(r)
+    r.sim.on = [("order-cash", "뒤", lambda: setattr(r.guard, "code", "새 버전"))]
+    r.until("09:14")
+    _need(len(r.sim.sent) == 1 and r.orders()[0]["status"] == "FILLED", "버전이 다른데 새 주문을 보냄")
+    r.boot_guard()
+    r.until("15:45")
+    _need(len(r.sim.sent) == 3, "버전을 맞춘 뒤 이어지지 않음")
+    return "보낸 주문은 끝까지 확인, 버전이 같아질 때까지 새 주문 0건"
+
+
+def market(r: Room) -> str:
+    """개장이 한 시간 늦춰지고, 살 종목 하나가 아침에 거래정지된다."""
+    _two(r)
+    r.until("08:50")
+    r.conn.execute("UPDATE trading_calendar SET open_at = open_at + interval '1 hour', close_at = close_at + interval '1 hour' WHERE trade_date = %s", (r.day,))
+    r.sim.price["0A0010"] = (0, 0)                   # 거래정지된 종목은 호가가 없다
+    r.until("10:09")
+    _need(not r.orders(), "늦춰진 개장 전에 주문을 만듦")
+    r.until("16:45")
+    got = r.orders()
+    _need({o["symbol"] for o in got} == {"0A0020", "0A0030"} and all(o["status"] == "FILLED" for o in got), "거래정지된 종목을 주문했거나 나머지를 주문하지 못함")
+    return "바뀐 개장 시각 10분 뒤부터 주문, 거래정지 종목은 주문 0건"
+
+
 DRILLS: dict[str, Callable[[Room], str]] = {
     "통신 끊김": cut, "응답 없음": silent, "부분 체결": partial, "토큰 만료": expired, "호출 한도 초과": busy, "프로그램 재시작": restart,
     "감시 꺼짐": alone, "전송 순간의 긴급 정지": stops, "앱에서 직접 산 주문": by_hand, "취소와 체결 겹침": crossing, "전송 직후 DB 끊김": cutoff,
-    "내역 조회 중단": torn, "매도 뒤 종료 요청": ending, "시계 오차": clock}
+    "내역 조회 중단": torn, "매도 뒤 종료 요청": ending, "시계 오차": clock,
+    "30초 늦은 접수": late, "잔고 반영 지연": lag, "주문 중 버전 교체": deploy, "개장 변경과 거래정지": market}
 
 
 def run(conn, dsn: str, now: datetime, only: list[str] | None = None) -> list[dict]:

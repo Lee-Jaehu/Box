@@ -34,3 +34,6 @@ export const josa = (word: string, withFinal: string, without: string) => {
   const code = word.charCodeAt(word.length - 1) - 0xac00
   return code >= 0 && code < 11172 && code % 28 > 0 ? withFinal : without
 }
+
+/** 차트의 조회 기간(거래일) */
+export const PERIODS = [[20, '1개월'], [60, '3개월'], [250, '1년']] as const

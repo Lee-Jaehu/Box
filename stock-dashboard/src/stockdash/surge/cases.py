@@ -102,9 +102,9 @@ def grid(c: Cube, v: np.ndarray) -> np.ndarray:
     return out
 
 
-def load(conn) -> Cube | None:
-    """가장 새 조건 자료 묶음 전부. 밤 작업에서만 쓴다."""
-    head = conn.execute("SELECT as_of, info FROM screen_set ORDER BY as_of DESC LIMIT 1").fetchone()
+def load(conn, as_of: str | None = None) -> Cube | None:
+    """가장 새 조건 자료 묶음 전부. 날짜를 주면 그날의 것. 밤 작업에서만 쓴다."""
+    head = conn.execute("SELECT as_of, info FROM screen_set WHERE %s::date IS NULL OR as_of = %s ORDER BY as_of DESC LIMIT 1", (as_of, as_of)).fetchone()
     if head is None:
         return None
     parts = {}

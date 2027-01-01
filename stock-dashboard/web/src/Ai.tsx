@@ -11,7 +11,7 @@ const MOVE = { '찾음': '관련 소식 확인', '짐작': '간접 소식', '못
 const CHOICE: Record<string, '' | 'me' | 'ok' | 'warn'> = { '호출': 'me', '표본': 'me', '재사용': 'ok', '규칙': '', '변화 없음': '', '한도': 'warn' }
 
 export function AiUsage() {
-  const got = usePoll<AiPage>('/api/ai', 60), d = got.data
+  const got = usePoll<AiPage>('/api/ai', 300), d = got.data
   if (!d) return <Wait got={got} what="AI 사용 내역" />
   const t = d.total, month = `${+d.month.slice(5, 7)}월`, skipped = t.reused + t.rule, asked = t.calls + skipped
   return <>

@@ -3,23 +3,15 @@ import { usePoll, type Signal, type Signals, type State, type StockChart } from 
 import { PriceChart, PriceLegend } from './charts'
 import { eok, hm, mdk, pct, tone, won } from './format'
 import { Lean, Reasons } from './forecast'
-import { Term } from './terms'
+import { nowTag } from './marks'
 import { Card, Fail, Help, Row, Tag, Wait } from './ui'
 
 const LIMIT = { symbol: '종목당 한도', total: '전체 한도', volume: '거래대금 1%' }
 const p0 = (v: number) => `${(v * 100).toFixed(0)}%`
 
-/** 지금 가격과 거래 제한으로 본 상태 */
-export function nowTag(r: Signal, current: boolean) {
-  if (r.status === 'out') return <span className="faint">{r.reason ?? '제외'}</span>
-  if (!current) return <span className="faint">지난 기록</span>
-  if (r.status === 'over') return <b className="old"><Term id="chase" /></b>
-  return r.price === null ? <span className="faint">시세 대기</span> : '상한 이내'
-}
-
 export function SignalsPage({ state }: { state: State }) {
   const [day, setDay] = useState<string | null>(null), [pick, setPick] = useState<string | null>(null)
-  const got = usePoll<Signals>(`/api/signals${day ? `?date=${day}` : ''}`, 10), d = got.data
+  const got = usePoll<Signals>(`/api/signals${day ? `?date=${day}` : ''}`, 10, 300), d = got.data
   if (!d) return <Wait got={got} what="예측" />
   if (!d.date) return <p className="empty">저장된 예측 없음 · 모델 검증 통과 후 매일 21:00 저장</p>
   const on = d.rows.find(r => r.symbol === pick) ?? d.rows[0], today = d.date === state.now.slice(0, 10)
@@ -50,7 +42,7 @@ export function SignalsPage({ state }: { state: State }) {
 }
 
 function Detail({ r, stage }: { r: Signal; stage: string }) {
-  const chart = usePoll<StockChart>(`/api/symbols/${r.symbol}/chart?days=60`, 10), c = chart.data
+  const chart = usePoll<StockChart>(`/api/symbols/${r.symbol}/chart?days=60`, 10, 300), c = chart.data
   return <>
     <Card title={r.name} sub="최근 3개월과 5거래일 예측" right={<a className="more" href={`#/stock/${r.symbol}`}>종목 상세</a>}>
       {(r.news.length > 0 || r.ex_dates.length > 0) && <div className="chips">

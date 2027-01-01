@@ -7,6 +7,8 @@ from ..parse import payload_hash
 
 HORIZONS = (1, 3, 5, 10, 20, 60)
 MARKETS = {"ALL": "코스피와 코스닥", "KOSPI": "코스피", "KOSDAQ": "코스닥"}
+MODES = {"explore": "탐색 실험", "verify": "검증 실험"}
+VERIFY = 100                   # 검증 실험의 최소 종목 수와 최소 시점 수
 PICKS = {"strata": "규모·업종 층화추출", "all": "적격 종목 전체"}
 # 이름, 필요한 도구. 도구가 깔려 있지 않으면 고를 수 없다
 MODELS = {"M0": ("무작위", None), "M1": ("단순 모멘텀", None), "M2": ("로지스틱 회귀", None), "M3": ("Random Forest", "sklearn"), "M4": ("XGBoost", "xgboost"),
@@ -23,6 +25,7 @@ class BadPlan(ValueError):
 @dataclass(frozen=True)
 class Plan:
     name: str = "모델 비교"
+    mode: str = "explore"          # verify면 종목이나 시점이 하나라도 모자랄 때 결과를 내지 않는다
     market: str = "ALL"
     pick: str = "strata"
     stocks: int = 300              # 회차마다 채점할 종목. 전체로 하면 쓰지 않는다
@@ -58,7 +61,7 @@ class Plan:
 
 _SMALL = {"models": ("M0", "M1", "M2", "M5", "M9"), "horizons": (5,), "returns": False, "surge": False, "ablation": False, "trading": False, "resamples": 0, "paths": 0}
 PRESETS: dict[str, dict] = {
-    "기준 실험": _SMALL | {"stocks": 100, "rounds": 100},
+    "기준 실험": _SMALL | {"mode": "verify", "stocks": 100, "rounds": 100},
     "모델 비교": {"surge": False, "ablation": False, "trading": False, "paths": 0},
     "급등·급락 전조": _SMALL | {"pick": "all", "surge": True},
     "변수 제거": _SMALL | {"ablation": True},
@@ -95,6 +98,10 @@ def clean(body: dict) -> Plan:
         raise BadPlan("이름은 1~40자")
     if got["market"] not in MARKETS or got["pick"] not in PICKS:
         raise BadPlan("시장과 종목 선정 방식 확인 필요")
+    if got["mode"] not in MODES:
+        raise BadPlan("실험 구분 확인 필요")
+    if got["mode"] == "verify" and (got["rounds"] < VERIFY or (got["pick"] == "strata" and got["stocks"] < VERIFY)):
+        raise BadPlan(f"검증 실험은 {VERIFY}종목, {VERIFY}회 이상 필요")
     hs, ms = got["horizons"], got["models"]
     if any(not isinstance(v, int | str) for x in (hs, ms) if isinstance(x, list | tuple) for v in x):
         raise BadPlan("예측 기간과 모델 확인 필요")
