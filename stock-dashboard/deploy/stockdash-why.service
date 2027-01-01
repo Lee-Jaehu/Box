@@ -1,0 +1,28 @@
+# 크게 움직인 종목의 이유를 찾는다. AI를 쓸 때만 켠다. 켜지 않아도 나눈 숫자와 공시·뉴스 제목은 나온다
+# llm.conf를 /etc/systemd/system/stockdash-why.service.d/ 에 두어야 일한다. 모델이 없으면 안내만 남기고 끝난다
+[Unit]
+Description=stockdash why
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+User=stockdash
+WorkingDirectory=/opt/stock-dashboard
+ExecStart=/opt/stock-dashboard/.venv/bin/stockdash why
+Environment=DATABASE_URL=dbname=stockdash KIS_ENV=real STOCKDASH_STATE_DIR=/var/lib/stockdash
+StateDirectory=stockdash
+StateDirectoryMode=0700
+Restart=on-failure
+RestartSec=60
+# 찾기 바로 전에 공시와 뉴스 제목을 한 번 더 받는다. 계좌는 보지 않으므로 계좌번호를 주지 않는다
+LoadCredential=KIS_APP_KEY:/etc/stockdash/KIS_APP_KEY
+LoadCredential=KIS_APP_SECRET:/etc/stockdash/KIS_APP_SECRET
+LoadCredential=DART_KEY:/etc/stockdash/DART_KEY
+
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

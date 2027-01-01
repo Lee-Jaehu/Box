@@ -1,0 +1,10 @@
+[Unit]
+Description=stockdash news
+
+[Timer]
+OnCalendar=*-*-* *:05:00 Asia/Seoul
+Unit=stockdash@news.service
+Persistent=true
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,24 @@
+# 휴대폰 알림. DB에 새로 쌓인 기록의 수만 세어 브라우저 회사의 알림 서버로 보낸다. 꺼져 있어도 수집과 주문에는 영향이 없다
+[Unit]
+Description=stockdash push
+After=postgresql.service
+
+[Service]
+User=stockdash
+WorkingDirectory=/opt/stock-dashboard
+ExecStart=/opt/stock-dashboard/.venv/bin/stockdash push
+Environment=DATABASE_URL=dbname=stockdash STOCKDASH_STATE_DIR=/var/lib/stockdash
+# 알림에 서명하는 개인키(push_key.pem)를 여기에 만든다. 지우면 휴대폰마다 알림을 다시 켜야 한다
+StateDirectory=stockdash
+StateDirectoryMode=0700
+Restart=always
+RestartSec=30
+# 증권사, 자료 기관, 메일, AI의 키를 주지 않는다
+
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

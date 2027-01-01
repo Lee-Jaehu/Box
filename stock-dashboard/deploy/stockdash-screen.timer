@@ -1,0 +1,12 @@
+[Unit]
+Description=stockdash screen
+
+# 저녁 시세(20:30), 수급(21:10), 영향 요인 점검(22:20)이 끝난 뒤. 두 번째는 앞의 것이 실패했을 때만 일한다
+[Timer]
+OnCalendar=Mon..Fri *-*-* 22:40:00 Asia/Seoul
+OnCalendar=Mon..Fri *-*-* 23:40:00 Asia/Seoul
+Unit=stockdash@screen.service
+Persistent=true
+
+[Install]
+WantedBy=timers.target

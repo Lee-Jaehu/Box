@@ -1,0 +1,164 @@
+-- 분석엔진(세컨브레인) 표의 설계 초안. docs/04_분석엔진_설계서.md 3.8절.
+-- 아직 `stockdash init-db`가 읽지 않는다. 구현할 때 db/로 옮기고 db.py의 SCHEMAS에 더한다.
+-- schema.sql, 004_observe.sql, 008_factors.sql 다음에 실행한다. 관계 시험과 AI 비용 한도는 008_factors.sql로 옮겨 이미 쓰고 있다.
+
+-- ───────────── 1. 영향 항목과 관측값 ─────────────
+CREATE TABLE factor (                    -- config/factors.csv를 그대로 옮긴 것
+  id text PRIMARY KEY, area int NOT NULL CHECK (area BETWEEN 0 AND 20), area_name text NOT NULL, name text NOT NULL,
+  grade text NOT NULL CHECK (grade IN ('A','B','C','D','E','X')),
+  source text NOT NULL, cycle text NOT NULL,
+  past text NOT NULL CHECK (past IN ('있음','수정값','확인','없음')),
+  horizon text NOT NULL CHECK (horizon IN ('초단기','단기','중장기')),
+  first boolean NOT NULL, top20 int, note text NOT NULL DEFAULT '',
+  UNIQUE (area, name)
+);
+
+CREATE TABLE factor_obs (                -- 값 하나. 나중에 고쳐 발표하면 지우지 않고 revision을 올려 더한다
+  factor_id  text NOT NULL REFERENCES factor,
+  scope      text NOT NULL DEFAULT '',   -- 시장 전체면 빈 값, 아니면 종목코드나 업종코드
+  period     text NOT NULL,              -- 이 값이 가리키는 때: 2026-12, 2026Q3, 2026-12-24
+  revision   int  NOT NULL DEFAULT 0 CHECK (revision >= 0),
+  actual     numeric NOT NULL,
+  expected   numeric,                    -- 발표 전 예상. 없으면 빈 값으로 둔다. 짐작해서 채우지 않는다
+  surprise   numeric GENERATED ALWAYS AS (actual - expected) STORED,
+  known_at   timestamptz NOT NULL,       -- 세상에 알려진 때. 모르면 받은 때를 적는다
+  received_at timestamptz NOT NULL DEFAULT now(),
+  as_first   boolean NOT NULL,           -- 그때 발표된 값 그대로면 참. 나중에 고친 값을 되받은 것이면 거짓이고 실험에 쓰지 못한다
+  source_ref text NOT NULL,
+  PRIMARY KEY (factor_id, scope, period, revision),
+  CHECK (known_at <= received_at + interval '1 minute')
+);
+CREATE INDEX ON factor_obs (factor_id, scope, known_at DESC);
+
+-- ───────────── 2. 지식 그래프 ─────────────
+CREATE TABLE kb_node (
+  id   bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  kind text NOT NULL CHECK (kind IN ('요인','변수','중간','특성','업종','종목')),
+  name text NOT NULL, factor_id text REFERENCES factor, symbol text,
+  UNIQUE (kind, name),
+  CHECK ((kind = '요인') = (factor_id IS NOT NULL)), CHECK ((kind = '종목') = (symbol IS NOT NULL))
+);
+
+CREATE TABLE kb_edge (                   -- '무엇이 무엇에 어떤 길로 영향을 준다'는 주장 하나
+  id        bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  src       bigint NOT NULL REFERENCES kb_node, dst bigint NOT NULL REFERENCES kb_node,
+  sign      text NOT NULL CHECK (sign IN ('+','-','?')),
+  channel   text NOT NULL CHECK (channel IN ('수익성','성장성','위험','기대','자금')),
+  lag       text NOT NULL CHECK (lag IN ('즉시','수일','1~3개월','1~4분기','1년 이상')),
+  lasts     text NOT NULL CHECK (lasts IN ('일시','지속')),
+  why       text NOT NULL CHECK (length(why) >= 5),          -- 길을 말로 적지 못하는 관계는 등록하지 않는다
+  condition text,                                            -- 방향이 조건부면 꼭 적는다
+  basis     text NOT NULL CHECK (basis IN ('원리','연구','통계','사용자')),
+  source_url text,
+  origin    text NOT NULL CHECK (origin IN ('처음 목록','사용자','에이전트')),
+  status    text NOT NULL DEFAULT '가설' CHECK (status IN ('제안','가설','확인','기각','보류')),
+  hypo_id   text REFERENCES factor_hypo,                     -- 이 관계를 수익률로 재는 가설. 할인율 같은 중간 단계는 잴 수 없어 비어 있다
+  approved_by text, valid_from date NOT NULL DEFAULT current_date, valid_to date,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  CHECK (src <> dst), CHECK (sign <> '?' OR coalesce(condition, '') <> ''),
+  CHECK (basis <> '연구' OR source_url IS NOT NULL),
+  CHECK (origin <> '에이전트' OR status = '제안' OR approved_by IS NOT NULL)   -- 에이전트의 제안은 사람이 받아들여야 쓰인다
+);
+CREATE UNIQUE INDEX kb_edge_live ON kb_edge (src, dst) WHERE valid_to IS NULL;
+
+CREATE TABLE kb_edge_log (               -- 상태가 바뀐 기록
+  id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, edge_id bigint NOT NULL REFERENCES kb_edge,
+  was text NOT NULL, now text NOT NULL, by text, at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE FUNCTION kb_edge_guard() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF (NEW.src, NEW.dst, NEW.sign, NEW.channel, NEW.why, NEW.condition, NEW.basis, NEW.origin, NEW.created_at)
+     IS DISTINCT FROM (OLD.src, OLD.dst, OLD.sign, OLD.channel, OLD.why, OLD.condition, OLD.basis, OLD.origin, OLD.created_at) THEN
+    RAISE EXCEPTION '관계의 내용은 고치지 않습니다. 끝내고(valid_to) 새로 적으세요';
+  END IF;
+  IF NEW.status = '확인' AND OLD.status <> '확인' AND NOT EXISTS (SELECT 1 FROM factor_hypo h WHERE h.id = NEW.hypo_id AND h.status = '확인'
+       AND (NEW.sign = '?' OR h.sign = (NEW.sign || '1')::int)) THEN
+    RAISE EXCEPTION '검증 에이전트가 적어 둔 방향으로 확인하지 않은 관계는 확인으로 바꿀 수 없습니다';
+  END IF;
+  IF NEW.status <> OLD.status THEN INSERT INTO kb_edge_log (edge_id, was, now, by) VALUES (NEW.id, OLD.status, NEW.status, NEW.approved_by); END IF;
+  RETURN NEW;
+END $$;
+CREATE TRIGGER guard BEFORE UPDATE ON kb_edge FOR EACH ROW EXECUTE FUNCTION kb_edge_guard();
+CREATE FUNCTION kb_edge_new() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF NEW.status = '확인' OR (NEW.origin = '에이전트' AND NEW.status <> '제안') THEN RAISE EXCEPTION '새 관계는 가설이나 제안으로만 시작합니다'; END IF;
+  RETURN NEW;
+END $$;
+CREATE TRIGGER start_low BEFORE INSERT ON kb_edge FOR EACH ROW EXECUTE FUNCTION kb_edge_new();
+
+-- ───────────── 3. 사건 ─────────────
+CREATE TABLE event (                     -- 본문은 저장하지 않는다. 제목, 링크, 뽑아낸 사실만 둔다
+  id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  type text NOT NULL, factor_id text REFERENCES factor,
+  source text NOT NULL CHECK (source IN ('공시','뉴스','일정','사용자')),
+  certainty text NOT NULL CHECK (certainty IN ('확정','보도','예정')),
+  source_ref text NOT NULL, url text,
+  title text NOT NULL CHECK (length(title) <= 300),
+  facts jsonb NOT NULL DEFAULT '{}', quote text,             -- quote: 사실을 뽑은 원문 조각
+  known_at timestamptz NOT NULL, received_at timestamptz NOT NULL DEFAULT now(),
+  same_as bigint REFERENCES event,       -- 같은 일을 다룬 앞선 기사
+  run_id bigint REFERENCES agent_run,
+  UNIQUE (source, source_ref),
+  CHECK (source <> '뉴스' OR certainty <> '확정'),           -- 기사만으로는 확정이라고 적지 않는다
+  CHECK (source <> '뉴스' OR quote IS NULL OR position(quote IN title) > 0),
+  CHECK (length(quote) <= 300)
+);
+CREATE INDEX ON event (known_at DESC);
+CREATE TABLE event_symbol (event_id bigint NOT NULL REFERENCES event, symbol text NOT NULL, relation text NOT NULL CHECK (relation IN ('직접','같은 업종')), PRIMARY KEY (event_id, symbol));
+CREATE INDEX ON event_symbol (symbol);
+CREATE TABLE event_reaction (            -- 시장과 업종을 뺀 수익률. 사건 뒤 h거래일
+  event_id bigint NOT NULL, symbol text NOT NULL, h int NOT NULL CHECK (h IN (1, 5)), rest numeric NOT NULL,
+  at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY (event_id, symbol, h), FOREIGN KEY (event_id, symbol) REFERENCES event_symbol
+);
+
+-- 4. 움직임과 설명은 B단계에서 만들었다: db/010_moves.sql의 move, move_fact, explanation, claim
+
+-- ───────────── 5. 종목 노트와 내 생각 ─────────────
+CREATE TABLE stock_note (                -- 저녁에 바뀐 종목만 새 판을 더한다
+  symbol text NOT NULL, version int NOT NULL CHECK (version > 0), body jsonb NOT NULL, run_id bigint NOT NULL REFERENCES agent_run,
+  at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY (symbol, version)
+);
+CREATE TABLE thesis (                    -- 내가 산 이유와 틀렸다고 볼 조건. 처음에는 에이전트에게 보여주지 않는다
+  id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, symbol text NOT NULL, why text NOT NULL,
+  wrong_if text NOT NULL,                -- 틀렸다고 볼 조건을 적지 않으면 저장되지 않는다
+  rule jsonb,                            -- 기계가 확인할 수 있으면: {"factor_id":…, "op":"<", "value":…}
+  hit_at timestamptz, closed_at timestamptz, created_at timestamptz NOT NULL DEFAULT now(),
+  CHECK (length(wrong_if) >= 5)
+);
+
+-- ───────────── 6. 장중에 갱신한 확률 ─────────────
+CREATE TABLE intraday_forecast (         -- 잠근 아침 예측은 그대로 두고 여기에 따로 더한다. 주문에 쓰지 않는다
+  trade_date date NOT NULL, version text NOT NULL, symbol text NOT NULL, at timestamptz NOT NULL,
+  method text NOT NULL CHECK (method IN ('계산','모델')),    -- 계산: 지금까지의 움직임만 반영한 산수
+  since_open numeric NOT NULL, var_left numeric NOT NULL CHECK (var_left > 0 AND var_left <= 1),
+  prob_open numeric NOT NULL CHECK (prob_open BETWEEN 0 AND 1),   -- 아침 시가에 산 사람의 확률
+  prob_now  numeric NOT NULL CHECK (prob_now  BETWEEN 0 AND 1),   -- 지금 가격에 사는 사람의 확률
+  q10 numeric NOT NULL, q50 numeric NOT NULL, q90 numeric NOT NULL, CHECK (q10 <= q50 AND q50 <= q90),
+  PRIMARY KEY (trade_date, version, symbol, method, at),
+  FOREIGN KEY (trade_date, version, symbol) REFERENCES prediction (trade_date, version, symbol)
+);
+CREATE FUNCTION intraday_guard() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM prediction_digest d WHERE d.trade_date = NEW.trade_date AND d.version = NEW.version) THEN
+    RAISE EXCEPTION '잠그지 않은 예측은 장중에 갱신할 수 없습니다';
+  END IF;
+  RETURN NEW;
+END $$;
+CREATE TRIGGER needs_lock BEFORE INSERT ON intraday_forecast FOR EACH ROW EXECUTE FUNCTION intraday_guard();
+
+-- ───────────── 7. 추가만 되는 표, 에이전트의 권한 ─────────────
+DO $$ DECLARE t text; BEGIN
+  FOREACH t IN ARRAY ARRAY['factor_obs','kb_edge_log','event_symbol','event_reaction','stock_note','intraday_forecast'] LOOP
+    EXECUTE format('CREATE TRIGGER no_change BEFORE UPDATE OR DELETE ON %I FOR EACH ROW EXECUTE FUNCTION forbid_change()', t);
+    EXECUTE format('CREATE TRIGGER no_truncate BEFORE TRUNCATE ON %I FOR EACH STATEMENT EXECUTE FUNCTION forbid_change()', t);
+  END LOOP;
+  FOREACH t IN ARRAY ARRAY['kb_edge','event','thesis'] LOOP
+    EXECUTE format('CREATE TRIGGER no_delete BEFORE DELETE ON %I FOR EACH ROW EXECUTE FUNCTION forbid_change()', t);
+  END LOOP;
+  -- 에이전트의 도구가 쓰는 계정. 잔고, 주문, 승인 표는 읽을 수도 없다
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'stockdash_agent') THEN
+    GRANT SELECT ON factor, factor_obs, kb_node, kb_edge, factor_hypo, factor_run, factor_exam, factor_stock, factor_watch, event, event_symbol, event_reaction, move, move_fact, explanation, claim, stock_note, intraday_forecast,
+                    price_raw, index_raw, quote_now, disclosure, prediction, price_range_forecast, prediction_reason TO stockdash_agent;
+  END IF;
+END $$;
