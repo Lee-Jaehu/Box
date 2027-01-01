@@ -33,7 +33,8 @@ PAPER = {"guard": "감시 프로그램: 계좌와 기록을 맞춰 보고 멈추
          "check": "주문 없이 접속만 확인한다", "drill": "고장 훈련 열여덟 가지. 모두 통과해야 시작할 수 있고, 주문이나 감시 코드가 바뀌면 다시 한다", "start": "전략을 정해 시작한다. 전략을 빼면 고를 수 있는 것을 보인다",
          "end": "매수를 멈추고 다음 매도 시각에 모두 판 뒤 끝낸다. --now면 팔지 않고 바로 끝낸다", "halt": "긴급 정지. 새 주문을 막고 미체결 주문을 모두 취소한다",
          "release": "정지를 푼다. --why에 사유를 5자 이상 적는다", "show": "상태, 오늘의 계획, 심사 조건"}
-SIM = {"run": "실험을 하나 돌린다. 종류: 기준 실험, 모델 비교, 급등·급락 전조, 변수 제거, 매매 전략, 전체", "list": "실험 목록과 진행", "show": "결과 읽기 (번호)",
+SIM = {"ready": "실제 자료로 검증 실험을 돌려도 되는지 확인하고 모자란 것을 알려 준다 (종류를 적지 않으면 대규모 검증)",
+       "run": "실험을 하나 돌린다. 종류: 기준 실험, 대규모 검증, 모델 비교, 급등·급락 전조, 변수 제거, 매매 전략, 전체", "list": "실험 목록과 진행", "show": "결과 읽기 (번호)",
        "cancel": "기다리거나 도는 실험을 멈춘다 (번호)", "repeat": "끝난 실험을 다시 계산해 결과가 똑같은지 본다 (번호)", "confirm": "신호 후보를 그 실험이 보지 못한 새 자료로 한 번 확인한다 (번호)", "explain": "급락으로 끝난 예측을 AI가 분석한다. 실험마다 한 번 (번호)",
        "adopt": "AI가 제안한 가설을 채택한다 (가설 번호)", "reject": "가설을 기각한다 (가설 번호)", "retest": "채택한 가설을 새 자료로 한 번 시험한다 (번호)"}
 AI = {"limit": "한도를 바꾼다. 예: limit --month 10 --day 2, limit '변동 원인' --month 5", "forget": "저장한 답을 다시 쓰지 않게 한다 (실행 번호)"}
@@ -86,8 +87,8 @@ def main(argv: list[str] | None = None) -> int:
     q = sub.add_parser("sim", help="시뮬레이션 실험실: 과거 시점으로 돌아가 예측하고 채점한다. 요청을 기다린다 (계속 켜 둔다)", formatter_class=argparse.RawDescriptionHelpFormatter,
                        epilog="\n".join(f"{k:8} {v}" for k, v in SIM.items()))
     q.add_argument("step", choices=[*SIM], nargs="?")
-    q.add_argument("what", nargs="?", help="run: 실험 종류, adopt와 reject: 가설 번호, 나머지: 실험 번호")
-    q.add_argument("--set", action="append", metavar="이름=값", help="run: 설정을 바꾼다. 예: --set stocks=100 --set horizons=1,5,20 --set trading=on")
+    q.add_argument("what", nargs="?", help="ready와 run: 실험 종류, adopt와 reject: 가설 번호, 나머지: 실험 번호")
+    q.add_argument("--set", action="append", metavar="이름=값", help="ready와 run: 설정을 바꾼다. 예: --set stocks=100 --set horizons=1,5,20 --set trading=on")
     y = sub.add_parser("why", help="크게 움직인 이유 찾기 (계속 켜 둔다)")
     y.add_argument("--once", action="store_true", help="남은 것만 하고 끝낸다")
     i = sub.add_parser("ai", help="AI 사용 현황: 이번 달 비용, 기능별 호출과 재사용", formatter_class=argparse.RawDescriptionHelpFormatter, epilog="\n".join(f"{k:8} {v}" for k, v in AI.items()))

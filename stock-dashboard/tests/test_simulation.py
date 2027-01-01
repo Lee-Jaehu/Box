@@ -43,6 +43,7 @@ from stockdash.simulation import (
     timeline,
     universe,
 )
+from stockdash.simulation import ready as ready_check
 from stockdash.simulation import view as lab_view
 from stockdash.simulation.config import BadPlan
 from stockdash.simulation.walk import Walk
@@ -542,7 +543,7 @@ def test_verify_stops_when_anything_is_short(market, full):
         config.clean(SMALL | {"mode": "verify"})
     with pytest.raises(BadPlan, match="실험 구분"):
         config.clean(SMALL | {"mode": "official"})
-    assert config.preset("기준 실험").mode == "verify" and {config.preset(k).mode for k in config.PRESETS if k != "기준 실험"} == {"explore"}
+    assert config.preset("기준 실험").mode == "verify" and {config.preset(k).mode for k in config.PRESETS if k not in ("기준 실험", "대규모 검증")} == {"explore"}
     v = replace(plan(rounds=40), mode="verify")
     got = runner.compute(full, market.x, v)[2]
     assert got["mode"] == "verify" and got["points"] == 40 and got["stocks"] == {"wanted": 60, "low": 60, "high": 60}
@@ -610,6 +611,39 @@ def test_nothing_runs_before_the_official_trials(conn, settings, market, quick):
     with pytest.raises(BadPlan, match="급등 모델 실험 등록 후"):
         store.register(conn, plan(surge=True))
     assert not conn.execute("SELECT 1 FROM sim_run").fetchone()
+
+
+def test_big_check_fits_seven_years_of_data():
+    """2020년부터의 자료(1,700거래일)로 정말 채울 수 있는 크기여야 한다. 상장 130거래일이 지나야 대상이 된다"""
+    p = config.clean(config.preset("대규모 검증").body())
+    t = timeline.build(1700, 130, p.rounds, p.step, p.train_years, p.retrain, max(p.horizons))
+    assert len(t.points) == p.rounds >= config.VERIFY and p.stocks >= config.VERIFY and p.mode == "verify" and p.trading
+    assert t.points[0] - 130 >= p.train_years * timeline.YEAR
+
+
+def test_ready_names_what_is_missing(ready, collector, market, monkeypatch, capsys):
+    """막힌 줄마다 다음 명령을 말하고, 다 채워진 뒤에만 실행 가능하다고 한다."""
+    ask = lambda *a: (report.main(collector(datetime(2027, 2, 25, 9)), SimpleNamespace(step="ready", what="기준 실험", set=["step=2", "train_years=2", *a])), capsys.readouterr().out)
+    ok, text = ask()
+    assert not ok and "✗ 공식 시세 없음" in text and "stockdash backfill" in text
+    q = priced(n=4, start="2026-06-01", end="2027-03-31", last=str(LAST), splits=False)
+    monkeypatch.setattr(ready_check, "FIRST_DAY", q.days[0].date())
+    hole = len(q.days) - 40
+    put_prices(ready, q, [d for d in range(len(q.days)) if d != hole])
+    ok, text = ask()
+    assert not ok and f"빠진 날 1일: {q.days[hole].date()}" in text and "사라진 종목이 하나도 없음" in text
+    vanish(q, 3, 0)                            # 빠진 날을 채운다. 넷째 종목은 처음부터 끝까지 지운다
+    put_prices(ready, q, [hole])
+    assert "빠진 날" not in ask()[1]
+    ready.execute("INSERT INTO price_raw (source, trade_date, symbol, name, market, open, high, low, close, diff, volume, value, shares, revision, payload_hash) "
+                  "SELECT source, trade_date, '999990', '사라진 종목', market, open, high, low, close, diff, volume, value, shares, revision, payload_hash FROM price_raw WHERE symbol = '000000' AND trade_date = %s", (q.days[5].date(),))
+    ok, text = ask()
+    assert ok and "지금은 거래되지 않는 종목 1개 포함" in text and 'stockdash sim run "기준 실험" --set step=2 --set train_years=2' in text and "✗" not in text
+    ok, text = ask("rounds=1000")
+    assert not ok and "검증 실험 불가" in text
+    ready.execute("DELETE FROM screen_set")
+    ok, text = ask()
+    assert not ok and "✗ 조건 자료 없음" in text and "stockdash screen" in text
 
 
 def test_a_registered_run_cannot_be_changed(ready, market, full, tmp_path, quick, monkeypatch):

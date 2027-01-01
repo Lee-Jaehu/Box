@@ -2,7 +2,7 @@
 
 from .. import db
 from ..jobs import Collector
-from . import config, explain, runner, store, view
+from . import config, explain, ready, runner, store, view
 from .config import BadPlan
 
 STATUS = {"WAIT": "대기", "RUNNING": "실행 중", "DONE": "완료", "FAILED": "실패", "CANCELED": "취소"}
@@ -14,6 +14,11 @@ def main(c: Collector, args) -> bool:
         runner.serve(c)
     if step == "list":
         return listing(conn)
+    if step == "ready":
+        name = args.what or "대규모 검증"
+        ok = ready.check(c, config.preset(name).body() | parse(args.set or []))
+        print(f'\n실행 가능: stockdash sim run "{name}"' + "".join(f" --set {x}" for x in args.set or []) if ok else "\n✗ 줄을 위에서부터 해결한 뒤 다시 확인하세요")
+        return ok
     if step == "run":
         return start(c, args.what or "기준 실험", args.set or [])
     try:

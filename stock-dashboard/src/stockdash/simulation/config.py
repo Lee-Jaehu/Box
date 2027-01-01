@@ -62,6 +62,8 @@ class Plan:
 _SMALL = {"models": ("M0", "M1", "M2", "M5", "M9"), "horizons": (5,), "returns": False, "surge": False, "ablation": False, "trading": False, "resamples": 0, "paths": 0}
 PRESETS: dict[str, dict] = {
     "기준 실험": _SMALL | {"mode": "verify", "stocks": 100, "rounds": 100},
+    # 2020년부터의 자료로 채울 수 있는 크기. 모델의 성능과 전략의 수익률을 한 번의 실험으로 견준다 (시험 횟수를 아낀다)
+    "대규모 검증": {"mode": "verify", "stocks": 300, "rounds": 150, "horizons": (1, 5, 20), "returns": False, "surge": False, "ablation": False},
     "모델 비교": {"surge": False, "ablation": False, "trading": False, "paths": 0},
     "급등·급락 전조": _SMALL | {"pick": "all", "surge": True},
     "변수 제거": _SMALL | {"ablation": True},
