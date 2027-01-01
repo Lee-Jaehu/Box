@@ -116,18 +116,22 @@ def run(m: Market, s: Strategy, signals: dict[int, list[int]], span: tuple[int, 
                 income += sell(i, p.open[D, i], D, lots[i].why)
         # ③ 매수. 장중의 매도보다 먼저다. 시가가 지난 뒤에 판 자리와 종목을 그 시가로 다시 살 수는 없다
         wanted: list[tuple[int, float | None]] = []
-        if picks is not None:
-            if s.entry in ("open", "limit"):
-                wanted = [(i, float(p.held[y, i]) if s.entry == "limit" else None) for i in picks[:s.rebalance or room]]
-            else:
-                watch |= {i: y for i in picks[:room] if i not in lots}
+        if picks is not None and s.entry in ("open", "limit"):
+            wanted = [(i, float(p.held[y, i]) if s.entry == "limit" else None) for i in picks[:s.rebalance or room]]
         if s.entry in ("volume", "break"):
+            # 오늘 다시 뽑혀도 어제까지 쌓인 감시 기간은 먼저 검사한다.
+            confirmed = set()
             for i, since in list(watch.items()):
                 if y - since > WAIT:
                     del watch[i]
                 elif y > since and _confirmed(p, s.entry, y, i):
                     wanted.append((i, None))
+                    confirmed.add(i)
                     del watch[i]
+            if picks is not None:
+                for i in picks[:room]:
+                    if i not in lots and i not in confirmed:
+                        watch[i] = y
         for i, limit in wanted:
             held = lots.get(i)
             if held and not s.rebalance:
@@ -146,6 +150,12 @@ def run(m: Market, s: Strategy, signals: dict[int, list[int]], span: tuple[int, 
                 continue
             price, budget = p.open[D, i], worth * weight
             if limit is not None:
+                if not np.isfinite(limit) or limit <= 0:
+                    note("전일 종가 미수신")
+                    continue
+                if price > limit and (not np.isfinite(p.low[D, i]) or p.low[D, i] <= 0):
+                    note("저가 미수신")
+                    continue
                 if p.low[D, i] >= limit and price > limit:      # 지정가보다 아래로 내려온 적이 있어야 체결로 본다
                     note("지정가에 닿지 않음")
                     continue

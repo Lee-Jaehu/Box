@@ -299,6 +299,34 @@ def test_stop_comes_first_when_both_are_touched():
     assert r.trades[0][3] < -0.10
 
 
+@pytest.mark.parametrize("code", ["D", "E"])
+def test_repeat_pick_still_checks_previous_window(code):
+    """연속 선정일에도 전날까지 등록된 신호의 조건을 확인한다."""
+    flat = np.full((24, 1), 10000.0)
+    flat[21:] = 10200
+    p = shop(flat, opens=np.full_like(flat, 10000.0))
+    p.volume[21, 0] = 3e6
+    _, once = trade(p, code, {20: [0]})
+    _, again = trade(p, code, {20: [0], 21: [0]})
+    assert once.left == again.left == 1
+    np.testing.assert_array_equal(once.equity, again.equity)
+    assert again.turnover[21] > 0 and np.count_nonzero(again.turnover) == 1
+
+
+def test_limit_needs_evidence_of_fill():
+    flat = np.full((3, 1), 10000.0)
+    p = shop(flat, opens=flat + 100, high=flat + 100)
+    p.low[1, 0] = np.nan
+    _, r = trade(p, "C", {0: [0]})
+    assert not r.left and not r.trades and r.missed == {"저가 미수신": 1}
+    p.open[1, 0] = 9900                       # 시가 자체가 지정가보다 낮으면 매수 가능
+    _, r = trade(p, "C", {0: [0]})
+    assert r.left == 1
+    p.held[0, 0] = np.nan
+    _, r = trade(p, "C", {0: [0]})
+    assert not r.left and r.missed == {"전일 종가 미수신": 1}
+
+
 def test_limit_order_needs_the_price_to_come_down():
     flat = np.full((8, 1), 10000.0)
     up = flat + 100
